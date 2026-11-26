@@ -227,8 +227,8 @@ private final class CursorSession {
                                   protectedCorners: cornerSupport.protectedCorners(previous: previous, flags: event.flags.rawValue))
         }
         let destination: CGPoint
-        func enteredCorner(at point: CGPoint) -> Bool {
-            if let corner = hotCorners.activation(previous: previous, point: point, flags: event.flags.rawValue) {
+        func enteredCorner(at point: CGPoint, pushed: Bool) -> Bool {
+            if let corner = hotCorners.activation(previous: previous, point: point, flags: event.flags.rawValue, pushed: pushed) {
                 cornerBarrier.arm(corner)
                 return true
             }
@@ -236,7 +236,7 @@ private final class CursorSession {
         }
         switch result {
         case .none:
-            if enteredCorner(at: point) { activateCorner() }
+            if enteredCorner(at: point, pushed: false) { activateCorner() }
             return Unmanaged.passUnretained(event)
         case .move(let target):
             guard let screen = router.screens.first(where: { $0.bounds.contains(target) }),
@@ -265,7 +265,7 @@ private final class CursorSession {
             }
             pointerPlacements += 1
             continuity.observe(target)
-            if enteredCorner(at: target) { activateCorner() }
+            if enteredCorner(at: target, pushed: true) { activateCorner() }
             return nil
 
         }
@@ -294,7 +294,7 @@ private final class CursorSession {
 
     private func saveDiagnostics() {
         // Summary counts only; never record pointer coordinates or other input.
-        let values: [String: Any] = ["version": "0.2.11", "mouseEvents": moves,
+        let values: [String: Any] = ["version": "0.2.12", "mouseEvents": moves,
             "convertedTimestamps": convertedTimestamps, "unknownTimestamps": unknownTimestamps,
             "pointerPlacements": pointerPlacements,
             "tapLocation": "hid", "positionCorrection": router.configuration.correctCursor,

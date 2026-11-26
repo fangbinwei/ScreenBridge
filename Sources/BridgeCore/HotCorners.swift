@@ -32,8 +32,12 @@ public struct HotCornerTarget {
     public init(corner: ScreenCorner, modifiers: UInt64) { self.corner = corner; self.modifiers = modifiers }
 }
 
-/// One activation per visit. The active area follows the visible protection setting.
+/// One activation per visit. Free movement must reach the corner itself, like the
+/// native hot corner, so controls near the corner stay usable. A crossing that the
+/// router holds at a covered corner counts across the whole protection band,
+/// because the covered corner point itself cannot be reached.
 public struct HotCornerGate {
+    public static let touchReach = 4.0
     private let bounds: CGRect
     private let targets: [HotCornerTarget]
     private let radius: Double
@@ -50,15 +54,17 @@ public struct HotCornerGate {
             if abs(point.x - p.x) > radius + 16 || abs(point.y - p.y) > radius + 16 { latched.remove(corner) }
         }
     }
-    public mutating func visit(previous: CGPoint, point: CGPoint, flags: UInt64) -> Bool {
-        activation(previous: previous, point: point, flags: flags) != nil
+    public mutating func visit(previous: CGPoint, point: CGPoint, flags: UInt64, pushed: Bool = false) -> Bool {
+        activation(previous: previous, point: point, flags: flags, pushed: pushed) != nil
     }
-    public mutating func activation(previous: CGPoint, point: CGPoint, flags: UInt64) -> ScreenCorner? {
+    /// `pushed` is true only when the router held an outward crossing at the corner.
+    public mutating func activation(previous: CGPoint, point: CGPoint, flags: UInt64, pushed: Bool = false) -> ScreenCorner? {
         rearmIfAway(point: point)
         guard radius > 0, bounds.contains(previous), bounds.contains(point) else { return nil }
+        let reach = pushed ? radius : min(radius, Self.touchReach)
         for target in targets where !latched.contains(target.corner) {
             let p = target.corner.point(in: bounds)
-            if abs(point.x - p.x) < radius && abs(point.y - p.y) < radius && flags & target.modifiers == target.modifiers {
+            if abs(point.x - p.x) < reach && abs(point.y - p.y) < reach && flags & target.modifiers == target.modifiers {
                 latched.insert(target.corner)
                 return target.corner
             }

@@ -41,10 +41,27 @@ func runHotCornerChecks() -> Int {
         var fresh = HotCornerGate(bounds: main, targets: [.init(corner: .topRight, modifiers: 0)])
         if fresh.visit(previous: CGPoint(x: 2050, y: 0), point: point, flags: 0) { XCTFail("Landing activated corner") }
     }
-    check("Entering the enlarged corner area activates before the exact corner") {
+    check("Free movement near, but not at, the corner does not activate") {
+        // e.g. clicking a title-bar button 20-40 pt from the corner.
         var fresh = HotCornerGate(bounds: main, targets: [.init(corner: .topRight, modifiers: 0)])
-        if !fresh.visit(previous: CGPoint(x: 2000, y: 60), point: CGPoint(x: 2020, y: 30), flags: 0) {
-            XCTFail("Enlarged region did not activate")
+        for target in [CGPoint(x: 2020, y: 30), CGPoint(x: 2040, y: 10), CGPoint(x: 2047, y: 20), CGPoint(x: 2030, y: 0)] {
+            if fresh.visit(previous: CGPoint(x: 2000, y: 60), point: target, flags: 0) {
+                XCTFail("Free movement activated away from the corner at \(target)")
+            }
+        }
+        if !fresh.visit(previous: CGPoint(x: 2040, y: 5), point: CGPoint(x: 2045, y: 2), flags: 0) {
+            XCTFail("Reaching the corner itself did not activate")
+        }
+    }
+    check("A crossing held at the covered corner activates across the protection band") {
+        var fresh = HotCornerGate(bounds: main, targets: [.init(corner: .topRight, modifiers: 0)])
+        let held = CornerStop.point(CGPoint(x: 2047, y: 30), in: main)
+        if !fresh.visit(previous: CGPoint(x: 2040, y: 30), point: held, flags: 0, pushed: true) {
+            XCTFail("Pushing into the covered corner did not activate")
+        }
+        var outside = HotCornerGate(bounds: main, targets: [.init(corner: .topRight, modifiers: 0)])
+        if outside.visit(previous: previous, point: CGPoint(x: 2024, y: 49), flags: 0, pushed: true) {
+            XCTFail("Held crossing outside the band activated")
         }
     }
     check("Disabled fallback never performs an action") {
