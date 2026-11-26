@@ -1,0 +1,117 @@
+import Foundation
+
+/// Leave enough room for the rendered pointer, whose hotspot alone can be
+/// inside a display while most of its image lies on the neighboring display.
+public enum CornerStop {
+    public static func point(_ point: CGPoint, in bounds: CGRect, clearance: Double = 24) -> CGPoint {
+        let inset = min(max(1, clearance), min(bounds.width, bounds.height) / 4)
+        return CGPoint(x: min(max(point.x, bounds.minX + inset), bounds.maxX - inset),
+                       y: min(max(point.y, bounds.minY + inset), bounds.maxY - inset))
+    }
+}
+
+public enum ScreenCorner: String, CaseIterable {
+    case topLeft = "tl", topRight = "tr", bottomLeft = "bl", bottomRight = "br"
+    public func point(in bounds: CGRect) -> CGPoint {
+        CGPoint(x: self == .topRight || self == .bottomRight ? bounds.maxX - 1 : bounds.minX,
+                y: self == .bottomLeft || self == .bottomRight ? bounds.maxY - 1 : bounds.minY)
+    }
+    public func isCovered(in bounds: CGRect, by neighbors: [CGRect]) -> Bool {
+        let p = point(in: bounds)
+        let right = self == .topRight || self == .bottomRight
+        let bottom = self == .bottomLeft || self == .bottomRight
+        let outsideX = CGPoint(x: right ? bounds.maxX + 0.5 : bounds.minX - 0.5, y: p.y)
+        let outsideY = CGPoint(x: p.x, y: bottom ? bounds.maxY + 0.5 : bounds.minY - 0.5)
+        return neighbors.contains { $0.contains(outsideX) || $0.contains(outsideY) }
+    }
+}
+
+public struct HotCornerTarget {
+    public let corner: ScreenCorner
+    public let modifiers: UInt64
+    public init(corner: ScreenCorner, modifiers: UInt64) { self.corner = corner; self.modifiers = modifiers }
+}
+
+/// One activation per visit. The active area follows the visible protection setting.
+public struct HotCornerGate {
+    private let bounds: CGRect
+    private let targets: [HotCornerTarget]
+    private let radius: Double
+    private var latched: Set<ScreenCorner> = []
+    public init(bounds: CGRect, targets: [HotCornerTarget], radius: Double = 48) {
+        self.bounds = bounds; self.targets = targets
+        self.radius = max(0, min(radius, min(bounds.width, bounds.height) / 2))
+    }
+    public mutating func rearmIfAway(point: CGPoint) {
+        // Moving farther outside the main screen must not toggle Mission Control again.
+        guard bounds.contains(point) else { return }
+        for corner in Array(latched) {
+            let p = corner.point(in: bounds)
+            if abs(point.x - p.x) > radius + 16 || abs(point.y - p.y) > radius + 16 { latched.remove(corner) }
+        }
+    }
+    public mutating func visit(previous: CGPoint, point: CGPoint, flags: UInt64) -> Bool {
+        activation(previous: previous, point: point, flags: flags) != nil
+    }
+    public mutating func activation(previous: CGPoint, point: CGPoint, flags: UInt64) -> ScreenCorner? {
+        rearmIfAway(point: point)
+        guard radius > 0, bounds.contains(previous), bounds.contains(point) else { return nil }
+        for target in targets where !latched.contains(target.corner) {
+            let p = target.corner.point(in: bounds)
+            if abs(point.x - p.x) < radius && abs(point.y - p.y) < radius && flags & target.modifiers == target.modifiers {
+                latched.insert(target.corner)
+                return target.corner
+            }
+        }
+        return nil
+    }
+}
+
+/// Once a protected corner is entered, an outward event cannot transfer ownership
+/// to its neighbor. Release by moving inward past the band, never by pushing farther
+/// outward. This state is independent of Mission Control's foreground window.
+public struct CornerBarrier {
+    private let bounds: CGRect
+    private let band: Double
+    public private(set) var active: ScreenCorner?
+    private var releasing: ScreenCorner?
+    public init(bounds: CGRect, band: Double) {
+        self.bounds = bounds
+        self.band = max(0, min(band, min(bounds.width, bounds.height) / 2))
+    }
+    public mutating func arm(_ corner: ScreenCorner) { if band > 0 && releasing == nil { active = corner } }
+    public mutating func clear() { active = nil; releasing = nil }
+
+    /// Device motion is the escape signal even if the absolute coordinate still
+    /// belongs to the neighboring screen after a warp. Skip the router as well,
+    /// so its ordinary corner hold cannot immediately capture the pointer again.
+    public mutating func shouldBypass(point: CGPoint, delta: CGPoint, escape: Bool) -> Bool {
+        if let corner = active {
+            let right = corner == .topRight || corner == .bottomRight
+            let bottom = corner == .bottomLeft || corner == .bottomRight
+            let horizontal = abs(delta.x) >= abs(delta.y) && (right ? delta.x < 0 : delta.x > 0)
+            let vertical = abs(delta.y) >= abs(delta.x) && (bottom ? delta.y < 0 : delta.y > 0)
+            if escape || horizontal || vertical {
+                releasing = corner; active = nil
+            }
+        }
+        if let corner = releasing {
+            let p = corner.point(in: bounds)
+            if bounds.contains(point) && (abs(point.x - p.x) > band + 16 || abs(point.y - p.y) > band + 16) {
+                releasing = nil
+            }
+            return true
+        }
+        return escape
+    }
+    public mutating func constrain(_ point: CGPoint) -> CGPoint? {
+        guard let corner = active, point.x.isFinite, point.y.isFinite else { return nil }
+        let right = corner == .topRight || corner == .bottomRight
+        let bottom = corner == .bottomLeft || corner == .bottomRight
+        let leftBand = right ? point.x < bounds.maxX - band : point.x >= bounds.minX + band
+        let verticalBand = bottom ? point.y < bounds.maxY - band : point.y >= bounds.minY + band
+        if bounds.contains(point) && (leftBand || verticalBand) { active = nil; return nil }
+        let held = CornerStop.point(point, in: bounds, clearance: min(24, band / 2))
+        return held == point ? nil : held
+    }
+}

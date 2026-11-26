@@ -1,0 +1,207 @@
+import Foundation
+import CoreGraphics
+
+public struct PhysicalSize: Codable, Equatable {
+    public var width: Double
+    public var height: Double
+    public init(width: Double, height: Double) { self.width = width; self.height = height }
+    public var valid: Bool { [width, height].allSatisfy { $0.isFinite && $0 >= 50 && $0 <= 3000 } }
+}
+
+public struct ScreenNode {
+    public let id: String
+    public let bounds: CGRect
+    public let size: PhysicalSize
+    public init(id: String, bounds: CGRect, size: PhysicalSize) {
+        self.id = id; self.bounds = bounds; self.size = size
+    }
+}
+
+public struct PairCalibration: Codable, Equatable {
+    public var alignment: String
+    public var offset: Double
+    public init(alignment: String = "auto", offset: Double = 0) {
+        self.alignment = alignment; self.offset = offset
+    }
+}
+
+public struct BridgeConfiguration: Codable, Equatable {
+    public var sizes: [String: PhysicalSize] = [:]
+    public var pairs: [String: PairCalibration] = [:]
+    public var corner = 48.0
+    public var correctCursor = false
+    public init() {}
+
+    private enum CodingKeys: String, CodingKey { case sizes, pairs, corner, correctCursor }
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        sizes = try values.decode([String: PhysicalSize].self, forKey: .sizes)
+        pairs = try values.decode([String: PairCalibration].self, forKey: .pairs)
+        corner = try values.decode(Double.self, forKey: .corner)
+        // Existing installations switch to corner protection without losing calibration.
+        correctCursor = try values.decodeIfPresent(Bool.self, forKey: .correctCursor) ?? false
+    }
+
+    public static func load(_ data: Data?) -> BridgeConfiguration {
+        guard let data else { return .init() }
+        let decoder = JSONDecoder()
+        if let current = try? decoder.decode(Self.self, from: data) { return current }
+        struct Legacy: Decodable {
+            let leftID: String, rightID: String
+            let leftHeight: Double, rightHeight: Double
+            let alignment: String
+            let offset: Double, corner: Double
+        }
+        guard let old = try? decoder.decode(Legacy.self, from: data) else { return .init() }
+        var migrated = Self()
+        migrated.corner = old.corner
+        migrated.pairs[ScreenLink.key(old.leftID, old.rightID, vertical: false)] = PairCalibration(
+            alignment: old.alignment == "top" ? "start" : old.alignment == "bottom" ? "end" : "center",
+            offset: old.offset)
+        // Width zero marks legacy height-only calibration, resolved against the current
+        // display's physical aspect ratio by the app before validation or routing.
+        migrated.sizes[old.leftID] = PhysicalSize(width: 0, height: old.leftHeight)
+        migrated.sizes[old.rightID] = PhysicalSize(width: 0, height: old.rightHeight)
+        return migrated
+    }
+}
+
+public struct ScreenLink: Identifiable {
+    public let first: ScreenNode
+    public let second: ScreenNode
+    public let vertical: Bool
+    public let sharedStart: Double
+    public let sharedEnd: Double
+    public var id: String { Self.key(first.id, second.id, vertical: vertical) }
+    public static func key(_ first: String, _ second: String, vertical: Bool) -> String {
+        "\(vertical ? "v" : "h"):\(first):\(second)"
+    }
+    public func contains(_ id: String) -> Bool { first.id == id || second.id == id }
+    public func other(_ id: String) -> String { first.id == id ? second.id : first.id }
+    public var firstLength: Double { vertical ? first.size.width : first.size.height }
+    public var secondLength: Double { vertical ? second.size.width : second.size.height }
+    public func secondOrigin(calibration: PairCalibration, branching: Bool) -> Double {
+        let base: Double
+        switch calibration.alignment {
+        case "start": base = 0
+        case "end": base = firstLength - secondLength
+        case "auto" where branching:
+            // With several neighbors on an edge, match the center of the actual shared
+            // segment instead of centering every neighbor on the whole source screen.
+            let middle = (sharedStart + sharedEnd) / 2
+            let a = vertical ? first.bounds.minX : first.bounds.minY
+            let b = vertical ? second.bounds.minX : second.bounds.minY
+            let al = vertical ? first.bounds.width : first.bounds.height
+            let bl = vertical ? second.bounds.width : second.bounds.height
+            base = (middle - a) / al * firstLength - (middle - b) / bl * secondLength
+        default: base = (firstLength - secondLength) / 2
+        }
+        return base + calibration.offset
+    }
+}
+
+/// Discover every shared edge. Corner-only contact has no traversable edge. Never
+/// create a shortcut through an intervening screen or modify the desktop layout.
+public enum Topology {
+    public static func links(_ screens: [ScreenNode]) -> [ScreenLink] {
+        var result: [ScreenLink] = []
+        for a in screens {
+            for b in screens where a.id != b.id {
+                let y0 = max(a.bounds.minY, b.bounds.minY), y1 = min(a.bounds.maxY, b.bounds.maxY)
+                if abs(a.bounds.maxX - b.bounds.minX) <= 1 && y1 - y0 > 1 {
+                    result.append(ScreenLink(first: a, second: b, vertical: false, sharedStart: y0, sharedEnd: y1))
+                }
+                let x0 = max(a.bounds.minX, b.bounds.minX), x1 = min(a.bounds.maxX, b.bounds.maxX)
+                if abs(a.bounds.maxY - b.bounds.minY) <= 1 && x1 - x0 > 1 {
+                    result.append(ScreenLink(first: a, second: b, vertical: true, sharedStart: x0, sharedEnd: x1))
+                }
+            }
+        }
+        return result.sorted { $0.id < $1.id }
+    }
+}
+
+public struct ScreenRouter {
+    public let screens: [ScreenNode]
+    public let links: [ScreenLink]
+    public let configuration: BridgeConfiguration
+    public init(screens: [ScreenNode], configuration: BridgeConfiguration) {
+        self.screens = screens; self.links = Topology.links(screens); self.configuration = configuration
+    }
+    private func sameEdge(_ a: ScreenLink, _ b: ScreenLink, screen: String) -> Bool {
+        a.vertical == b.vertical && b.contains(screen) && (a.first.id == screen) == (b.first.id == screen)
+    }
+    public func branching(_ link: ScreenLink) -> Bool {
+        links.contains { $0.id != link.id && (sameEdge(link, $0, screen: link.first.id) || sameEdge(link, $0, screen: link.second.id)) }
+    }
+    public var validation: String? {
+        guard screens.count >= 2 else { return "请连接至少两块扩展显示器。" }
+        guard !links.isEmpty else { return "未发现可跨越的共享边缘，请检查系统显示器排列。" }
+        guard configuration.corner.isFinite,
+              configuration.corner >= 0, configuration.corner <= 200 else {
+            return "角落防穿越范围应为 0–200 pt。"
+        }
+        guard configuration.correctCursor else { return nil }
+        guard screens.allSatisfy({ $0.size.valid }) else { return "屏幕尺寸应为 50–3000 mm。" }
+        for link in links {
+            let calibration = configuration.pairs[link.id] ?? .init()
+            guard calibration.offset.isFinite, abs(calibration.offset) <= 3000 else { return "跨屏微调超出有效范围。" }
+            let origin = link.secondOrigin(calibration: calibration, branching: branching(link))
+            guard max(0, origin) < min(link.firstLength, origin + link.secondLength) else {
+                return "有一组屏幕的实际区域不再重叠，请重置该连接的微调。"
+            }
+        }
+        return nil
+    }
+    public func cross(previous: CGPoint, proposed: CGPoint, delta: CGPoint,
+                      protectedCorners: Set<ScreenCorner> = []) -> Crossing {
+        guard let source = screens.first(where: { $0.bounds.contains(previous) }) else { return .none }
+        var candidates: [(time: Double, native: Bool, id: String, result: Crossing)] = []
+        for link in links where link.contains(source.id) {
+            let forward = link.first.id == source.id
+            let tangent = link.vertical ? proposed.x : proposed.y
+            let competing = links.contains { $0.id != link.id && sameEdge(link, $0, screen: source.id) }
+            // On a split edge, honor macOS's routing segments. A single neighbor can
+            // use the exposed part of that edge too, preserving offset hot-corner layouts.
+            if competing && !(tangent >= link.sharedStart && tangent < link.sharedEnd) { continue }
+            let calibration = configuration.pairs[link.id] ?? .init()
+            let origin = link.secondOrigin(calibration: calibration, branching: branching(link))
+            func transformed(_ rect: CGRect) -> CGRect {
+                link.vertical ? CGRect(x: rect.minY, y: rect.minX, width: rect.height, height: rect.width) : rect
+            }
+            func transformed(_ point: CGPoint) -> CGPoint {
+                link.vertical ? CGPoint(x: point.y, y: point.x) : point
+            }
+            let p = transformed(previous), q = transformed(proposed)
+            let d = link.vertical ? delta.y : delta.x
+            let a = Surface(bounds: transformed(link.first.bounds), heightMM: link.firstLength, topMM: 0)
+            let b = Surface(bounds: transformed(link.second.bounds), heightMM: link.secondLength, topMM: origin)
+            // Rotation swaps the normal and tangent axes. Only the configured
+            // corners on the source side of this edge can hold a crossing.
+            let start: ScreenCorner = link.vertical
+                ? (forward ? .bottomLeft : .topLeft) : (forward ? .topRight : .topLeft)
+            let end: ScreenCorner = link.vertical
+                ? (forward ? .bottomRight : .topRight) : (forward ? .bottomRight : .bottomLeft)
+            let result = Mapper.cross(previous: p, proposed: q, deltaX: d, left: a, right: b,
+                                      corner: configuration.corner, correctPosition: configuration.correctCursor,
+                                      protectStart: protectedCorners.contains(start), protectEnd: protectedCorners.contains(end))
+            let mapped: Crossing
+            switch result {
+            case .none: continue
+            case .hold(let point): mapped = .hold(transformed(point))
+            case .move(let point): mapped = .move(transformed(point))
+            }
+            let bounds = transformed(source.bounds)
+            let distance = forward ? bounds.maxX - p.x : p.x - bounds.minX
+            let movement = max(abs(q.x - p.x), abs(d), 0.001)
+            let destination = forward ? link.second : link.first
+            candidates.append((max(0, distance) / movement, destination.bounds.contains(proposed), link.id, mapped))
+        }
+        // First boundary wins for diagonal movement; native target breaks ties.
+        return candidates.sorted {
+            if abs($0.time - $1.time) > 0.000001 { return $0.time < $1.time }
+            if $0.native != $1.native { return $0.native }
+            return $0.id < $1.id
+        }.first?.result ?? .none
+    }
+}

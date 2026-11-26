@@ -1,0 +1,203 @@
+import Foundation
+import BridgeCore
+
+func runHotCornerChecks() -> Int {
+    var count = 0
+    func check(_ name: String, _ body: () -> Void) {
+        count += 1
+        let before = failures
+        body()
+        print("\(failures == before ? "PASS" : "FAIL"): \(name)")
+    }
+    let main = CGRect(x: 0, y: 0, width: 2048, height: 1152)
+    let right = CGRect(x: 2048, y: -318, width: 1080, height: 1920)
+    let point = CGPoint(x: 2047, y: 0)
+    let previous = CGPoint(x: 2045, y: 2)
+    check("Current centered portrait layout covers main top-right corner") {
+        if !ScreenCorner.topRight.isCovered(in: main, by: [right]) { XCTFail("Missed obstructed corner") }
+        if ScreenCorner.topLeft.isCovered(in: main, by: [right]) { XCTFail("Misidentified exposed corner") }
+    }
+    check("Offset layout leaves the native top-right corner alone") {
+        let offset = CGRect(x: 2048, y: 185, width: 1080, height: 1920)
+        if ScreenCorner.topRight.isCovered(in: main, by: [offset]) { XCTFail("Native corner must not be taken over") }
+    }
+    var gate = HotCornerGate(bounds: main, targets: [.init(corner: .topRight, modifiers: 0)])
+    check("Touching corner activates once, holding does not toggle it repeatedly") {
+        if !gate.visit(previous: previous, point: point, flags: 0) { XCTFail("Missing activation") }
+        for _ in 0..<1000 {
+            if gate.visit(previous: point, point: point, flags: 0) { XCTFail("Repeated activation") }
+        }
+    }
+    check("Leaving and returning rearms the corner") {
+        gate.rearmIfAway(point: CGPoint(x: 1900, y: 200))
+        if !gate.visit(previous: previous, point: point, flags: 0) { XCTFail("Corner did not rearm") }
+    }
+    check("Required modifier is respected") {
+        var modified = HotCornerGate(bounds: main, targets: [.init(corner: .topRight, modifiers: 1 << 20)])
+        if modified.visit(previous: previous, point: point, flags: 0) { XCTFail("Ignored modifier requirement") }
+        if !modified.visit(previous: previous, point: point, flags: 1 << 20) { XCTFail("Modifier did not activate") }
+    }
+    check("Arriving from another display cannot activate the main corner") {
+        var fresh = HotCornerGate(bounds: main, targets: [.init(corner: .topRight, modifiers: 0)])
+        if fresh.visit(previous: CGPoint(x: 2050, y: 0), point: point, flags: 0) { XCTFail("Landing activated corner") }
+    }
+    check("Entering the enlarged corner area activates before the exact corner") {
+        var fresh = HotCornerGate(bounds: main, targets: [.init(corner: .topRight, modifiers: 0)])
+        if !fresh.visit(previous: CGPoint(x: 2000, y: 60), point: CGPoint(x: 2020, y: 30), flags: 0) {
+            XCTFail("Enlarged region did not activate")
+        }
+    }
+    check("Disabled fallback never performs an action") {
+        var empty = HotCornerGate(bounds: main, targets: [])
+        if empty.visit(previous: previous, point: point, flags: 0) { XCTFail("Unexpected action") }
+    }
+    check("Triggered corner continues to block right and upward motion") {
+        var barrier = CornerBarrier(bounds: main, band: 20)
+        barrier.arm(.topRight)
+        for candidate in [CGPoint(x: 2050, y: 0), CGPoint(x: 2300, y: -100), CGPoint(x: 2046, y: -3)] {
+            guard let held = barrier.constrain(candidate) else { return XCTFail("Escaped active corner") }
+            if !main.contains(held) { XCTFail("Hold outside main display") }
+        }
+    }
+    check("A system transition into the right screen does not release corner ownership") {
+        var barrier = CornerBarrier(bounds: main, band: 20)
+        barrier.arm(.topRight)
+        for _ in 0..<1000 {
+            guard let held = barrier.constrain(CGPoint(x: 2060, y: 3)) else { return XCTFail("Lost barrier") }
+            XCTAssertEqual(held.x, 2038)
+            XCTAssertEqual(held.y, 10)
+        }
+    }
+    check("Moving down out of the protection band allows normal crossing") {
+        var barrier = CornerBarrier(bounds: main, band: 20)
+        barrier.arm(.topRight)
+        if barrier.constrain(CGPoint(x: 2047, y: 20)) != nil { XCTFail("Did not release downward") }
+        if barrier.constrain(CGPoint(x: 2055, y: 10)) != nil { XCTFail("Barrier stayed latched") }
+    }
+    check("Moving left into the screen releases protection") {
+        var barrier = CornerBarrier(bounds: main, band: 20)
+        barrier.arm(.topRight)
+        _ = barrier.constrain(CGPoint(x: 2000, y: 1))
+        if barrier.active != nil { XCTFail("Did not release inward") }
+    }
+    check("Standing at the inset stop requires no repeated repositioning") {
+        var barrier = CornerBarrier(bounds: main, band: 48)
+        barrier.arm(.topRight)
+        for _ in 0..<1000 {
+            if barrier.constrain(CGPoint(x: 2024, y: 24)) != nil { XCTFail("Unnecessary corner correction") }
+        }
+        if barrier.active == nil { XCTFail("Legal point released barrier") }
+    }
+    check("Barrier behavior is symmetric for all four corners") {
+        let negative = CGRect(x: -2048, y: -1152, width: 2048, height: 1152)
+        for corner in ScreenCorner.allCases {
+            var barrier = CornerBarrier(bounds: negative, band: 20)
+            barrier.arm(corner)
+            let origin = corner.point(in: negative)
+            let right = corner == .topRight || corner == .bottomRight
+            let bottom = corner == .bottomLeft || corner == .bottomRight
+            guard let held = barrier.constrain(CGPoint(x: origin.x + (right ? 50 : -50),
+                                                       y: origin.y + (bottom ? 50 : -50))) else {
+                XCTFail("No barrier for \(corner)"); continue
+            }
+            if !negative.contains(held) { XCTFail("Held outside negative-coordinate screen") }
+        }
+    }
+    check("Disabled corner protection and explicit release leave movement alone") {
+        var disabled = CornerBarrier(bounds: main, band: 0)
+        disabled.arm(.topRight)
+        if disabled.constrain(CGPoint(x: 2050, y: 0)) != nil { XCTFail("Disabled barrier applied") }
+        var cleared = CornerBarrier(bounds: main, band: 20)
+        cleared.arm(.topRight); cleared.clear()
+        if cleared.constrain(CGPoint(x: 2050, y: 0)) != nil { XCTFail("Drag still restricted") }
+    }
+    check("Zero or reversed device delta cannot bypass an observed corner crossing") {
+        let a = Surface(bounds: main, heightMM: 330, topMM: 0)
+        let b = Surface(bounds: right, heightMM: 600, topMM: -135)
+        for delta in [0.0, -10.0] {
+            let result = Mapper.cross(previous: previous, proposed: CGPoint(x: 2050, y: 0),
+                                      deltaX: delta, left: a, right: b, corner: 20)
+            guard case .hold(let p) = result else { return XCTFail("System delta bypassed corner protection") }
+            XCTAssertEqual(p.x, 2047)
+        }
+    }
+    check("Expanded region stays inactive outside its boundary and with zero radius") {
+        var expanded = HotCornerGate(bounds: main, targets: [.init(corner: .topRight, modifiers: 0)], radius: 48)
+        if expanded.visit(previous: previous, point: CGPoint(x: 2047, y: 49), flags: 0) { XCTFail("Activated outside region") }
+        var disabled = HotCornerGate(bounds: main, targets: [.init(corner: .topRight, modifiers: 0)], radius: 0)
+        if disabled.visit(previous: previous, point: point, flags: 0) { XCTFail("Zero radius activated") }
+    }
+    check("Outside cursor relocation cannot rearm Mission Control") {
+        var protected = HotCornerGate(bounds: main, targets: [.init(corner: .topRight, modifiers: 0)])
+        _ = protected.visit(previous: previous, point: point, flags: 0)
+        protected.rearmIfAway(point: CGPoint(x: 2400, y: 200))
+        if protected.visit(previous: previous, point: point, flags: 0) { XCTFail("Outward move rearmed action") }
+    }
+    check("Diagonal outward movement cannot unlock an active barrier") {
+        var barrier = CornerBarrier(bounds: main, band: 48)
+        barrier.arm(.topRight)
+        guard let held = barrier.constrain(CGPoint(x: 2200, y: 80)) else { return XCTFail("Diagonal escape unlocked barrier") }
+        if !main.contains(held) { XCTFail("Did not return to main screen") }
+        _ = barrier.constrain(CGPoint(x: 2040, y: 80))
+        if barrier.active != nil { XCTFail("Moving inside below corner did not release") }
+    }
+    check("Inward device movement releases even with stale outside coordinates") {
+        var barrier = CornerBarrier(bounds: main, band: 48)
+        barrier.arm(.topRight)
+        if !barrier.shouldBypass(point: CGPoint(x: 2100, y: 24), delta: CGPoint(x: -2, y: 0), escape: false) {
+            XCTFail("Stale absolute coordinates trapped inward movement")
+        }
+        if barrier.active != nil { XCTFail("Barrier still armed") }
+        for _ in 0..<100 {
+            if !barrier.shouldBypass(point: CGPoint(x: 2049, y: 24), delta: CGPoint(x: -1, y: 0), escape: false) {
+                XCTFail("Router could recapture release")
+            }
+            barrier.arm(.topRight)
+            if barrier.active != nil { XCTFail("Rearmed before recovery") }
+        }
+        _ = barrier.shouldBypass(point: CGPoint(x: 1900, y: 100), delta: CGPoint(x: -1, y: 0), escape: false)
+        barrier.arm(.topRight)
+        if barrier.active == nil { XCTFail("Did not recover after returning inside") }
+    }
+    check("Inward release works on both axes of every corner") {
+        for corner in ScreenCorner.allCases {
+            let right = corner == .topRight || corner == .bottomRight
+            let bottom = corner == .bottomLeft || corner == .bottomRight
+            for delta in [CGPoint(x: right ? -3 : 3, y: 0), CGPoint(x: 0, y: bottom ? -3 : 3)] {
+                var barrier = CornerBarrier(bounds: main, band: 48)
+                barrier.arm(corner)
+                if !barrier.shouldBypass(point: corner.point(in: main), delta: delta, escape: false) {
+                    XCTFail("Inward axis did not release")
+                }
+            }
+        }
+    }
+    check("Outward motion and zero-delta notifications retain protection") {
+        var barrier = CornerBarrier(bounds: main, band: 48)
+        barrier.arm(.topRight)
+        for delta in [CGPoint.zero, CGPoint(x: 10, y: 1), CGPoint(x: 1, y: -10)] {
+            if barrier.shouldBypass(point: point, delta: delta, escape: false) { XCTFail("Outward move released") }
+        }
+    }
+    check("Explicit escape bypasses immediately and until clear of the corner") {
+        var barrier = CornerBarrier(bounds: main, band: 48)
+        barrier.arm(.topRight)
+        if !barrier.shouldBypass(point: point, delta: .zero, escape: true) { XCTFail("Escape ignored") }
+        if !barrier.shouldBypass(point: point, delta: CGPoint(x: 10, y: 0), escape: false) { XCTFail("Escape recaptured") }
+    }
+    check("Held cursor has visible clearance inside the main display") {
+        let held = CornerStop.point(CGPoint(x: 2047, y: 0), in: main)
+        XCTAssertEqual(held.x, 2024)
+        XCTAssertEqual(held.y, 24)
+        if !main.insetBy(dx: 23, dy: 23).contains(held) { XCTFail("Pointer too close to neighbor") }
+    }
+    check("Visible clearance applies to negative-coordinate displays and all corners") {
+        let bounds = CGRect(x: -1600, y: -900, width: 1600, height: 900)
+        for corner in ScreenCorner.allCases {
+            if !bounds.insetBy(dx: 23, dy: 23).contains(CornerStop.point(corner.point(in: bounds), in: bounds)) {
+                XCTFail("Pointer escaped source display inset")
+            }
+        }
+    }
+    return count
+}

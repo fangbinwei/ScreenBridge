@@ -1,0 +1,277 @@
+{
+  "limitation": "Synthetic input verifies sampled desktop cursor coordinates and immediate inward release. Mission Control opening and remaining open were checked by paired Dock fullscreen overview surfaces (0 -> 2 -> 2 -> 0), an observed OS implementation detail. Physical-device acceleration, perceived latency, and sub-frame flicker are not measured. Older tests used absolute relocation to release the barrier and missed the relative-input defect.",
+  "results": {
+    "0.2.4-absolute": {
+      "escapedSamples": 0,
+      "heldX": 2047,
+      "heldY": 24,
+      "mainRightEdge": 2048,
+      "maxOutsidePoints": 0,
+      "normalCrossingAllowed": true,
+      "passed": true,
+      "samples": 40,
+      "testInput": "synthetic mouse movements; physical-device latency is not measured"
+    },
+    "0.2.4-relative": {
+      "testInput": "IOHID relative movement",
+      "escapedSamples": 0,
+      "movedSamples": 2,
+      "samples": 40,
+      "maxOutsidePoints": 0.0,
+      "heldX": 2047.0,
+      "heldY": 24.0,
+      "postError": 0,
+      "releaseError": 0,
+      "normalCrossingAllowed": true,
+      "passed": true
+    },
+    "0.2.5-relative-stress": {
+      "testInput": "IOHID relative movement",
+      "escapedSamples": 0,
+      "movedSamples": 2,
+      "samples": 400,
+      "maxOutsidePoints": 0.0,
+      "heldX": 2047.0,
+      "heldY": 24.0,
+      "postError": 0,
+      "releaseError": 0,
+      "normalCrossingAllowed": true,
+      "passed": true
+    },
+    "0.2.5-session": {
+      "cornerBarrierHolds": 303,
+      "corrections": 0,
+      "cursorWarps": 303,
+      "endedAt": "2026-09-27T16:27:42Z",
+      "failed": false,
+      "failureReason": "",
+      "holds": 303,
+      "maxCallbackMS": 6.587292,
+      "mouseEvents": 705,
+      "positionCorrection": false,
+      "staleEvents": 0,
+      "tapLocation": "hid",
+      "version": "0.2.5"
+    },
+    "0.2.7-production-left": {
+      "testInput": "IOHID relative movement",
+      "escapedSamples": 0,
+      "movedSamples": 0,
+      "samples": 40,
+      "maxOutsidePoints": 0.0,
+      "heldX": 2024.0,
+      "heldY": 24.0,
+      "postError": 0,
+      "releaseError": 0,
+      "normalCrossingAllowed": true,
+      "releaseDirection": "left",
+      "firstInwardProgress": true,
+      "relativeRelease": true,
+      "unexpectedMotionEvents": 80,
+      "passed": true
+    },
+    "0.2.7-production-down": {
+      "testInput": "IOHID relative movement",
+      "escapedSamples": 0,
+      "movedSamples": 0,
+      "samples": 40,
+      "maxOutsidePoints": 0.0,
+      "heldX": 2024.0,
+      "heldY": 24.0,
+      "postError": 0,
+      "releaseError": 0,
+      "normalCrossingAllowed": true,
+      "releaseDirection": "down",
+      "firstInwardProgress": true,
+      "relativeRelease": true,
+      "unexpectedMotionEvents": 80,
+      "passed": true
+    },
+    "0.2.7-overview-transition": {
+      "baseline": {
+        "displayCount": 2,
+        "dockFound": true,
+        "overviewSurfaceCount": 0
+      },
+      "afterCornerEntry": {
+        "displayCount": 2,
+        "dockFound": true,
+        "overviewSurfaceCount": 2
+      },
+      "duringOutwardPush": {
+        "displayCount": 2,
+        "dockFound": true,
+        "overviewSurfaceCount": 2
+      },
+      "pointer": {
+        "testInput": "IOHID relative movement",
+        "escapedSamples": 0,
+        "movedSamples": 0,
+        "samples": 40,
+        "maxOutsidePoints": 0.0,
+        "heldX": 2024.0,
+        "heldY": 24.0,
+        "postError": 0,
+        "releaseError": 0,
+        "normalCrossingAllowed": true,
+        "releaseDirection": "left",
+        "firstInwardProgress": true,
+        "relativeRelease": true,
+        "unexpectedMotionEvents": 80,
+        "passed": true
+      },
+      "afterRelease": {
+        "displayCount": 2,
+        "dockFound": true,
+        "overviewSurfaceCount": 2
+      },
+      "exitProgress": "Exit progress: 12.0 24.0 36.0 48.0 60.0 72.0 84.0 96.0 108.0 120.0 132.0 144.0 156.0 168.0 180.0 192.0 204.0 216.0 228.0 240.0",
+      "afterSystemToggle": {
+        "displayCount": 2,
+        "dockFound": true,
+        "overviewSurfaceCount": 0
+      }
+    },
+    "0.2.7-production-session": {
+      "cornerBarrierHolds": 160,
+      "corrections": 0,
+      "endedAt": "2026-09-27T16:48:58Z",
+      "failed": false,
+      "failureReason": "",
+      "holds": 160,
+      "maxCallbackMS": 1.29075,
+      "mouseEvents": 268,
+      "pointerPlacements": 160,
+      "positionCorrection": false,
+      "staleEvents": 0,
+      "tapLocation": "hid",
+      "version": "0.2.7"
+    },
+    "0.2.8-harness-crossing": {
+      "at": "2026-09-27T17:14:53.134609+00:00",
+      "scope": "synthetic relative input on the real desktop",
+      "engineSHA256": "86929c93b7afb013483a686b7d170f5815a570470c7a289dc27a0149aa7f24d5",
+      "results": [
+        {
+          "mode": "native",
+          "intervalUs": 25000,
+          "startValid": true,
+          "stalls": 0,
+          "backtracks": 0,
+          "unexpectedYChanges": 0,
+          "crossings": 2,
+          "postErrors": 0,
+          "expectedLandingY": 346.0,
+          "observedLandingY": 346.0,
+          "returnYError": 0.0,
+          "restoreError": 0.461,
+          "passed": true,
+          "engineAliveAtEnd": true,
+          "fixture": {
+            "correctCursor": false,
+            "mainHeight": 1152,
+            "mainHeightMM": 330.63050350900426,
+            "mainY": 0,
+            "ready": true,
+            "rightHeight": 1920,
+            "rightHeightMM": 598.380359111388,
+            "rightY": -318
+          }
+        },
+        {
+          "mode": "corrected",
+          "intervalUs": 25000,
+          "startValid": true,
+          "stalls": 0,
+          "backtracks": 0,
+          "unexpectedYChanges": 0,
+          "crossings": 2,
+          "postErrors": 0,
+          "expectedLandingY": 430.192,
+          "observedLandingY": 430.0,
+          "returnYError": 0.0,
+          "restoreError": 0.0,
+          "passed": true,
+          "engineAliveAtEnd": true,
+          "fixture": {
+            "correctCursor": true,
+            "mainHeight": 1152,
+            "mainHeightMM": 330.63050350900426,
+            "mainY": 0,
+            "ready": true,
+            "rightHeight": 1920,
+            "rightHeightMM": 598.380359111388,
+            "rightY": -318
+          }
+        }
+      ],
+      "passed": true
+    },
+    "0.2.8-packaged-crossing": {
+      "mode": "corrected",
+      "intervalUs": 25000,
+      "startValid": true,
+      "stalls": 0,
+      "backtracks": 0,
+      "unexpectedYChanges": 0,
+      "crossings": 2,
+      "postErrors": 0,
+      "expectedLandingY": 430.192,
+      "observedLandingY": 430.0,
+      "returnYError": 0.0,
+      "restoreError": 0.0,
+      "passed": true
+    },
+    "0.2.8-packaged-session": {
+      "cornerBarrierHolds": 0,
+      "corrections": 2,
+      "endedAt": "2026-09-27T17:16:06Z",
+      "failed": false,
+      "failureReason": "",
+      "holds": 0,
+      "maxCallbackMS": 0.730667,
+      "mouseEvents": 84,
+      "pointerPlacements": 2,
+      "positionCorrection": true,
+      "staleEvents": 0,
+      "tapLocation": "hid",
+      "version": "0.2.8"
+    },
+    "0.2.8-physical-mouse-reported-jump": {
+      "cornerBarrierHolds": 0,
+      "corrections": 2,
+      "endedAt": "2026-09-27T17:19:45Z",
+      "failed": false,
+      "failureReason": "",
+      "holds": 0,
+      "maxCallbackMS": 0.629333,
+      "mouseEvents": 7038,
+      "pointerPlacements": 2,
+      "positionCorrection": true,
+      "staleEvents": 1303,
+      "tapLocation": "hid",
+      "version": "0.2.8"
+    },
+    "0.2.8-physical-timestamp-observation": {
+      "events": 271,
+      "sourcePID": 0,
+      "minAgeMS": 30120972.876878,
+      "maxAgeMS": 30133923.187941,
+      "meanAgeMS": 30124647.548263382,
+      "over50MS": 271,
+      "machNanosecondsPerTick": 41.666666666666664,
+      "description": "Read-only HID mouse observation; no pointer movement, trajectory, or keys recorded. Clock normalization still requires physical confirmation."
+    },
+    "0.2.9-physical-timestamp-conversion": {
+      "events": 891,
+      "sourcePID": 0,
+      "minAgeMS": 0.129875,
+      "maxAgeMS": 10.883083,
+      "meanAgeMS": 1.8351444401041652,
+      "over50MS": 0,
+      "futureEvents": 0,
+      "nanosecondsPerTick": 41.666666666666664,
+      "scope": "Read-only hardware timing confirmation; does not prove crossing smoothness"
+    }
+  }
+}

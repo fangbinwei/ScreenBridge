@@ -1,0 +1,130 @@
+#!/usr/bin/env python3
+"""Prepare without moving the pointer; --move-pointer runs the authorized live fixture."""
+import argparse
+import hashlib
+import json
+import math
+from pathlib import Path
+import subprocess
+import sys
+from datetime import datetime, timezone
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / '.build/live-checks'
+
+
+def run(argv, **kwargs):
+    return subprocess.run([str(a) for a in argv], cwd=ROOT, check=True, **kwargs)
+
+
+def expected_height(facts):
+    # Independent physical-center calculation; do not call the production Mapper.
+    start = math.floor(facts['mainY'] + facts['mainHeight'] * .3 + .5)
+    mm = (start - facts['mainY']) / facts['mainHeight'] * facts['mainHeightMM']
+    mm += (facts['rightHeightMM'] - facts['mainHeightMM']) / 2
+    corrected = facts['rightY'] + mm / facts['rightHeightMM'] * facts['rightHeight']
+    return start, corrected
+
+
+def check_fixture(native, mach_timestamps=False, control=False, interval_us=25000):
+    command = [str(OUT / ('EngineHarnessUnnormalized' if control else 'EngineHarness')), '--live-engine'] + ([] if native else ['--correct'])
+    engine = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        facts = json.loads(engine.stdout.readline())
+        if not facts.get('ready') or facts['correctCursor'] == native:
+            raise RuntimeError('Engine did not start in the requested mode')
+        start, corrected = expected_height(facts)
+        command = [str(OUT / 'CrossingProbe'), '--move-pointer', '--expected-y', str(start if native else corrected)]
+        command += ['--interval-us', str(interval_us)]
+        if native:
+            command += ['--native']
+        if mach_timestamps:
+            command += ['--mach-timestamps']
+        probe = subprocess.run(command, capture_output=True, text=True, timeout=8)
+        name = ('control-' if control else '') + ('native' if native else 'corrected') + ('-mach' if mach_timestamps else '-standard') + f'-{interval_us}us'
+        (OUT / f'{name}-trace.txt').write_text(probe.stderr)
+        result = json.loads(probe.stdout)
+        result['case'] = name
+        result['engineAliveAtEnd'] = engine.poll() is None
+        result['fixture'] = facts
+        result['passed'] = result['passed'] and probe.returncode == 0 and result['engineAliveAtEnd']
+        return result
+    finally:
+        if engine.poll() is None:
+            engine.terminate()
+        output, errors = engine.communicate(timeout=3)
+        if 'result' in locals():
+            (OUT / f'{name}-engine-trace.txt').write_text(errors)
+            sessions = [line[8:] for line in output.splitlines() if line.startswith('SESSION ')]
+            result['session'] = json.loads(sessions[-1]) if sessions else None
+            result['passed'] = result['passed'] and engine.returncode == 0 and result['session'] is not None and not result['session']['failed']
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--move-pointer', action='store_true', help='Only after explicit consent and hands off the mouse/trackpad')
+    args = parser.parse_args()
+    OUT.mkdir(parents=True, exist_ok=True)
+    run(['swift', 'build'])
+    run(['swift', 'run', 'MappingChecks'])
+    run(['clang', 'Tests/LiveChecks/CrossingProbe.c', '-framework', 'ApplicationServices', '-framework', 'IOKit',
+         '-Wno-deprecated-declarations', '-o', OUT / 'CrossingProbe'])
+    run([OUT / 'CrossingProbe', '--self-check'])
+    objects = sorted((ROOT / '.build/debug/BridgeCore.build').glob('*.o'))
+    objects += sorted((ROOT / '.build/debug/PointerTransport.build').glob('*.o'))
+    compile_base = ['swiftc', '-I', '.build/debug/Modules', '-Xcc',
+                    '-fmodule-map-file=.build/debug/PointerTransport.build/module.modulemap',
+                    '-I', 'Sources/PointerTransport/include', *objects]
+    compile_tail = ['Sources/ScreenBridge/HotCornerSupport.swift', 'Tests/LiveChecks/EngineHarness.swift', '-framework', 'IOKit']
+    # In-memory trace in test builds only; emit after stopping, not in callbacks.
+    source = (ROOT / 'Sources/ScreenBridge/CursorEngine.swift').read_text()
+    source = source.replace('    private var continuity =', '    private var testTrace: [String] = []\n    private var continuity =')
+    source = source.replace('        let began = DispatchTime.now().uptimeNanoseconds', '''        let began = DispatchTime.now().uptimeNanoseconds
+        if type == .mouseMoved && testTrace.count < 300 {
+            testTrace.append("EVENT raw=\\(event.timestamp) at=\\(began) point=\\(event.location) pending=\\(String(describing: pendingPlacement?.point))")
+        }''')
+    source = source.replace('            discarded += 1', '            testTrace.append("DROP raw=\\(event.timestamp) normalized=\\(String(describing: timestamp)) at=\\(began)")\n            discarded += 1')
+    source = source.replace('    private func saveDiagnostics() {', '    private func saveDiagnostics() {\n        for row in testTrace { fputs(row + "\\n", stderr) }')
+    instrumented = OUT / 'CursorEngineInstrumented.swift'
+    instrumented.write_text(source)
+    run([*compile_base, instrumented, *compile_tail, '-o', OUT / 'EngineHarness'])
+    # Causal control: same engine, with only the clock normalization bypassed.
+    needle = 'let timestamp = eventClock.normalize(event.timestamp, now: began)'
+    if source.count(needle) != 1:
+        raise RuntimeError('Control fixture no longer matches the engine; inspect before continuing')
+    control = OUT / 'CursorEngineUnnormalized.swift'
+    control.write_text(source.replace(needle, 'let timestamp: UInt64? = event.timestamp'))
+    run([*compile_base, control, *compile_tail, '-o', OUT / 'EngineHarnessUnnormalized'])
+    if not args.move_pointer:
+        print('Prepared. No pointer movement; the installed application was not changed.')
+        return 0
+    if subprocess.run(['pgrep', '-x', 'ScreenBridge'], capture_output=True).returncode == 0:
+        raise RuntimeError('Quit ScreenBridge before running: two event filters would invalidate the result.')
+    report = {'at': datetime.now(timezone.utc).isoformat(), 'scope': 'synthetic relative input on the real desktop',
+              'engineSHA256': hashlib.sha256((OUT / 'EngineHarness').read_bytes()).hexdigest(), 'results': []}
+    try:
+        cases = [(True, True, False), (False, False, True), (False, True, True),
+                 (False, False, False), (False, True, False)]
+        for native, mach_timestamps, control in cases:
+            result = check_fixture(native, mach_timestamps, control)
+            expected_pass = not (control and mach_timestamps)
+            result['expectedToPass'] = expected_pass
+            result['expectationMet'] = result['passed'] == expected_pass
+            if not expected_pass:
+                result['expectationMet'] = (result['expectationMet'] and result['stampedEvents'] >= 75
+                                            and result['returnYError'] > 2 and result['engineAliveAtEnd'])
+            report['results'].append(result)
+            print(json.dumps(result, ensure_ascii=False), flush=True)
+            if not result['expectationMet']:
+                break
+        report['passed'] = len(report['results']) == len(cases) and all(r['expectationMet'] for r in report['results'])
+    except Exception as error:
+        report['passed'] = False
+        report['error'] = str(error)
+    (OUT / 'latest-crossing.json').write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n')
+    print('Result:', OUT / 'latest-crossing.json')
+    return 0 if report['passed'] else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

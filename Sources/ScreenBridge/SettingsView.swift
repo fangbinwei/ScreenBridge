@@ -1,0 +1,160 @@
+import SwiftUI
+import BridgeCore
+
+struct SettingsView: View {
+    @ObservedObject var model: Model
+    let closeSettings: () -> Void
+    @State private var tuning = false
+    @State private var advanced = false
+    @State private var selectedLink = ""
+    @State private var selectedDisplay = ""
+    private var link: ScreenLink? { model.links.first { $0.id == selectedLink } ?? model.links.first }
+    private var display: Display? { model.displays.first { $0.id == selectedDisplay } ?? model.displays.first }
+
+    private func number(_ title: String, value: Binding<Double>, unit: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            TextField(title, value: value, format: .number.precision(.fractionLength(0...1)))
+                .labelsHidden().multilineTextAlignment(.trailing).frame(width: 85)
+            Text(unit).foregroundStyle(.secondary).frame(width: 24)
+        }
+    }
+    private var header: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "display.2").font(.system(size: 32)).foregroundStyle(.blue)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("ScreenBridge").font(.title2.bold())
+                Text("保护触发角，自由跨屏").foregroundStyle(.secondary)
+            }
+            Spacer()
+            Text(model.enabled ? "运行中" : "已暂停").font(.caption.bold())
+                .padding(7).background(model.enabled ? Color.green.opacity(0.15) : Color.gray.opacity(0.12))
+                .clipShape(Capsule())
+        }
+    }
+    private var screens: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("已识别 \(model.displays.count) 块屏幕 · \(model.links.count) 处跨屏连接").font(.headline)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 190))], alignment: .leading, spacing: 16) {
+                    ForEach(model.displays) { screen in
+                        HStack(spacing: 10) {
+                            Image(systemName: screen.bounds.height > screen.bounds.width ? "rectangle.portrait" : "display")
+                                .font(.title2).foregroundStyle(.blue)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(model.displayLabel(screen.id)).font(.callout.weight(.medium)).lineLimit(2)
+                                Text(model.links.contains { $0.contains(screen.id) } ? "自动加入保护" : "暂无共享边缘")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                Text("左右、上下跨屏均自动识别，无需切换屏幕组合。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.padding(10)
+        }
+    }
+    private var pairTuning: some View {
+        DisclosureGroup("某次跨屏有偏差？", isExpanded: $tuning) {
+            VStack(alignment: .leading, spacing: 12) {
+                if let link {
+                    Picker("微调对象", selection: Binding(get: { self.link?.id ?? "" }, set: { selectedLink = $0 })) {
+                        ForEach(model.links) { Text(model.title(for: $0)).tag($0.id) }
+                    }
+                    Text(link.vertical ? "从上屏进入下屏，调整下屏的鼠标落点：" : "从左屏进入右屏，调整右屏的鼠标落点：")
+                        .font(.caption).foregroundStyle(.secondary)
+                    HStack {
+                        Button { model.nudge(2, link: link.id) } label: {
+                            Label(link.vertical ? "往左一点" : "往上一点", systemImage: link.vertical ? "arrow.left" : "arrow.up")
+                        }
+                        Button { model.nudge(-2, link: link.id) } label: {
+                            Label(link.vertical ? "往右一点" : "往下一点", systemImage: link.vertical ? "arrow.right" : "arrow.down")
+                        }
+                        Spacer()
+                        Button("恢复自动") { model.resetPair(link.id) }
+                            .disabled(model.config.pairs[link.id] == nil)
+                    }
+                    Picker("实际对齐", selection: Binding(get: { model.calibration(for: link.id).alignment },
+                                                           set: { model.setAlignment($0, link: link.id) })) {
+                        Text("自动").tag("auto")
+                        Text(link.vertical ? "左边" : "顶边").tag("start")
+                        Text("中心").tag("center")
+                        Text(link.vertical ? "右边" : "底边").tag("end")
+                    }.pickerStyle(.segmented)
+                    Text("双向同时生效；切换微调对象不会停用其他连接。")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text("连接至少两块具有共享边缘的扩展显示器后，可在这里微调。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }.padding(.top, 12)
+        }.font(.callout)
+    }
+    private var advancedSettings: some View {
+        DisclosureGroup("高级设置", isExpanded: $advanced) {
+            VStack(alignment: .leading, spacing: 12) {
+                if model.config.correctCursor, let display {
+                    Picker("屏幕尺寸", selection: Binding(get: { self.display?.id ?? "" }, set: { selectedDisplay = $0 })) {
+                        ForEach(model.displays) { Text(model.displayLabel($0.id)).tag($0.id) }
+                    }
+                    number("可视区域宽度", value: Binding(get: { model.size(for: display).width },
+                                                      set: { model.setDimension($0, display: display, width: true) }), unit: "mm")
+                    number("可视区域高度", value: Binding(get: { model.size(for: display).height },
+                                                      set: { model.setDimension($0, display: display, width: false) }), unit: "mm")
+                    Button("恢复自动读取尺寸") { model.config.sizes.removeValue(forKey: display.id) }
+                        .disabled(model.config.sizes[display.id] == nil)
+                    Text("越靠近边缘偏差越大时，才需要测量并修改尺寸；不含边框。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                number("触发与保护范围", value: $model.config.corner, unit: "pt")
+                Text("仅保护已配置并接管的主屏调度中心触发角；未配置角落可正常跨屏。默认 48，设为 0 可关闭。进入保护区域即可触发；向屏幕内部移动即释放。按住 Shift 移动可随时越过保护。其他触发角动作仍由系统处理。")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.padding(.top, 12)
+        }.font(.callout)
+    }
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let error = model.validation { Text(error).font(.caption).foregroundStyle(.orange) }
+            HStack {
+                Text(model.status).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                if model.trusted {
+                    Button(model.enabled ? "暂停" : "启用") { model.toggle() }
+                        .buttonStyle(.borderedProminent).disabled(!model.enabled && model.validation != nil)
+                } else {
+                    Button("授予辅助功能权限") { model.authorize() }.buttonStyle(.borderedProminent)
+                }
+                Button("关闭设置", action: closeSettings)
+                    .keyboardShortcut("w", modifiers: .command)
+                    .help("关闭窗口，ScreenBridge 继续在菜单栏运行")
+            }
+        }
+    }
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    header
+                    screens
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("跨屏位置校正", isOn: $model.config.correctCursor)
+                        Text(model.config.correctCursor
+                             ? "按屏幕实际尺寸校正跨屏落点，默认中心对齐。触发角保护同时生效。"
+                             : "只保留触发角保护，普通跨屏移动沿用 macOS。")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if model.config.correctCursor { pairTuning }
+                    Divider()
+                    advancedSettings
+                    Text("不会修改系统排列。\(model.cornerSummary)拖拽沿用系统规则。")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }.padding(24)
+            }
+            Divider()
+            controls.padding(20)
+        }
+        .frame(minWidth: 540, idealWidth: 540, minHeight: 580, idealHeight: 620)
+        .onChange(of: model.config) { _ in model.saveAndApply() }
+    }
+}
