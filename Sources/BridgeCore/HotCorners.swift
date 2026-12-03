@@ -91,12 +91,19 @@ public struct CornerBarrier {
     private let band: Double
     public private(set) var active: ScreenCorner?
     private var releasing: ScreenCorner?
+    /// Inward device travel since the last event that had an outward component.
+    private var inwardTravel = 0.0
+    /// Enough for one ordinary inward event, but not for a lone single-axis event
+    /// that a mouse interleaves into a diagonal toward the neighbor.
+    public static let releaseTravel = 2.0
     public init(bounds: CGRect, band: Double) {
         self.bounds = bounds
         self.band = max(0, min(band, min(bounds.width, bounds.height) / 2))
     }
-    public mutating func arm(_ corner: ScreenCorner) { if band > 0 && releasing == nil { active = corner } }
-    public mutating func clear() { active = nil; releasing = nil }
+    public mutating func arm(_ corner: ScreenCorner) {
+        if band > 0 && releasing == nil { active = corner; inwardTravel = 0 }
+    }
+    public mutating func clear() { active = nil; releasing = nil; inwardTravel = 0 }
 
     /// Device motion is the escape signal even if the absolute coordinate still
     /// belongs to the neighboring screen after a warp. Skip the router as well,
@@ -107,21 +114,22 @@ public struct CornerBarrier {
         if let corner = active {
             let right = corner == .topRight || corner == .bottomRight
             let bottom = corner == .bottomLeft || corner == .bottomRight
-            let inwardX = right ? delta.x < 0 : delta.x > 0, outwardX = right ? delta.x > 0 : delta.x < 0
-            let inwardY = bottom ? delta.y < 0 : delta.y > 0, outwardY = bottom ? delta.y > 0 : delta.y < 0
-            // A diagonal toward the neighbor is not a release (README 0.2.4). Motion
-            // with any outward component stays in constrain(), which lets it slide
-            // inside the main display and releases once it leaves the band.
-            guard escape || ((inwardX || inwardY) && !outwardX && !outwardY) else { return false }
-            releasing = corner; active = nil
+            let x = right ? -delta.x : delta.x, y = bottom ? -delta.y : delta.y   // > 0 is inward
+            // A diagonal toward the neighbor is not a release (README 0.2.4), also when
+            // the device reports it as alternating single-axis events. Motion with
+            // an outward component stays in constrain(), which lets it slide inside
+            // the main display and releases once it leaves the band.
+            if x < 0 || y < 0 { inwardTravel = 0 } else { inwardTravel += x + y }
+            guard escape || inwardTravel >= Self.releaseTravel else { return false }
+            releasing = corner; active = nil; inwardTravel = 0
             return true
         } else if let corner = releasing {
             let p = corner.point(in: bounds)
             if abs(point.x - p.x) > band + 16 || abs(point.y - p.y) > band + 16 {
-                // Clear anywhere, including on the neighbor. While still outside the
-                // main display, pass this one event so a fast flick is not recaptured.
+                // Clear anywhere, including on the neighbor. Still pass this event:
+                // its predecessor can be a stale coordinate on the neighbor, which the
+                // router would misread as a crossing back into the main display.
                 releasing = nil
-                return !bounds.contains(point)
             }
             return true
         }

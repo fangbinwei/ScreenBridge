@@ -120,10 +120,19 @@ private final class CursorSession {
         guard let loop, !stopping else { return false }
         CFRunLoopPerformBlock(loop, CFRunLoopMode.commonModes.rawValue) { [self] in
             guard !failed else { return }
+            // Keep the one-activation latch and an active barrier when the corner
+            // setup is unchanged (most settings edits), so a pointer resting in the
+            // corner does not toggle Mission Control again.
+            let sameCorners = corners.bounds == cornerSupport.bounds
+                && corners.targets.map { "\($0.corner.rawValue):\($0.modifiers)" }
+                    == cornerSupport.targets.map { "\($0.corner.rawValue):\($0.modifiers)" }
+                && router.configuration.corner == self.router.configuration.corner
             self.router = router
             cornerSupport = corners
-            hotCorners = HotCornerGate(bounds: corners.bounds, targets: corners.targets, radius: router.configuration.corner)
-            cornerBarrier = CornerBarrier(bounds: corners.bounds, band: router.configuration.corner)
+            if !sameCorners {
+                hotCorners = HotCornerGate(bounds: corners.bounds, targets: corners.targets, radius: router.configuration.corner)
+                cornerBarrier = CornerBarrier(bounds: corners.bounds, band: router.configuration.corner)
+            }
             resetMotionState()
             configurationUpdates += 1
         }
@@ -131,10 +140,11 @@ private final class CursorSession {
         return true
     }
 
-    /// Forget coordinates that may describe a previous layout or a lost stretch of input.
+    /// Forget a placement or burst that may describe a previous layout or a lost
+    /// stretch of input. Restart from where the pointer really is, so the next
+    /// move is still routed instead of passing through unchecked.
     private func resetMotionState() {
-        cornerBarrier.clear()
-        continuity = PointerContinuity()
+        continuity = PointerContinuity(previous: CGEvent(source: nil)?.location)
         pendingPlacement = nil
         burstCount = 0
     }
@@ -183,7 +193,8 @@ private final class CursorSession {
     /// only when it keeps happening. Wall-clock time keeps counting across sleep.
     private func recoverFromTimeout() -> Bool {
         let now = CFAbsoluteTimeGetCurrent()
-        timeoutTimes = timeoutTimes.filter { now - $0 < 60 } + [now]
+        // A backward clock step must not pin old entries in the window.
+        timeoutTimes = timeoutTimes.filter { (0..<60).contains(now - $0) } + [now]
         guard timeoutTimes.count <= 3, let tap else { return false }
         CGEvent.tapEnable(tap: tap, enable: true)
         guard CGEvent.tapIsEnabled(tap: tap) else { return false }
@@ -210,7 +221,7 @@ private final class CursorSession {
             if !isStopping && !failed {
                 if type == .tapDisabledByTimeout && recoverFromTimeout() { return Unmanaged.passUnretained(event) }
                 fail(type == .tapDisabledByTimeout
-                     ? "鼠标监听多次超时，已恢复正常鼠标移动。"
+                     ? "鼠标监听超时且无法恢复，已恢复正常鼠标移动。"
                      : "系统已停用鼠标监听，已恢复正常鼠标移动。")
             }
             return Unmanaged.passUnretained(event)
@@ -273,10 +284,11 @@ private final class CursorSession {
         guard let previous else { return Unmanaged.passUnretained(event) }
         let delta = CGPoint(x: event.getDoubleValueField(.mouseEventDeltaX),
                             y: event.getDoubleValueField(.mouseEventDeltaY))
-        // An active corner is released the same way the router stops protecting it:
-        // Shift held for a corner that does not require it, or its modifiers let go.
-        let escape = cornerBarrier.active.map { active in
-            !(cornerSupport.targets.first { $0.corner == active }?.matches(flags: event.flags.rawValue) ?? false)
+        // Shift escapes an active corner unless that corner itself requires Shift.
+        // Letting go of the corner's other modifiers does not: pushing outward
+        // after Mission Control opened must never release the barrier.
+        let escape = event.flags.contains(.maskShift) && cornerBarrier.active.map { active in
+            !(cornerSupport.targets.first { $0.corner == active }?.requiresShift ?? false)
         } ?? false
         if cornerBarrier.shouldBypass(point: point, delta: delta, escape: escape) {
             hotCorners.rearmIfAway(point: point)
@@ -309,7 +321,7 @@ private final class CursorSession {
                 return nil
             }
             guard SBPointerPlace(pointerConnection, target.x, target.y) == 0 else {
-                fail("无法同步触发角指针位置，保护已暂停。")
+                fail(corner ? "无法同步触发角指针位置，保护已暂停。" : "无法同步屏幕边缘指针位置，已自动暂停。")
                 return Unmanaged.passUnretained(event)
             }
             // Same cutoff as a crossing: input queued before the placement still

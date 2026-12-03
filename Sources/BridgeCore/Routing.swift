@@ -184,14 +184,13 @@ public struct ScreenRouter {
             let competing = links.contains { $0.id != link.id && sameEdge(link, $0, screen: source.id) }
             // On a split edge, honor macOS's routing segments. A single neighbor can
             // use the exposed part of that edge too, preserving offset hot-corner layouts.
-            // Judge the segment where the movement meets the edge, not where it ends:
-            // a diagonal through the corner can end beyond the source's tangent range.
-            if competing && !destination.bounds.contains(proposed) {
-                let edge = forward ? bounds.maxX : bounds.minX
-                let t = q.x == p.x ? 1 : min(1, max(0, (edge - p.x) / (q.x - p.x)))
-                let tangent = min(max(p.y + t * (q.y - p.y), bounds.minY), bounds.maxY - 0.001)
-                if !(tangent >= link.sharedStart && tangent < link.sharedEnd) { continue }
-            }
+            // A diagonal through the corner can end beyond the source's tangent range
+            // but already on this neighbor; macOS placed it there, so the link applies.
+            // (macOS clamps locations to the displays, so a crossing that ends on no
+            // screen does not occur; a clamped event keeps its tangent on the source.)
+            let tangent = q.y
+            if competing && !destination.bounds.contains(proposed)
+                && !(tangent >= link.sharedStart && tangent < link.sharedEnd) { continue }
             let calibration = configuration.pairs[link.id] ?? .init()
             let origin = link.secondOrigin(calibration: calibration, branching: branching(link))
             let a = Surface(bounds: transformed(link.first.bounds), heightMM: link.firstLength, topMM: 0)

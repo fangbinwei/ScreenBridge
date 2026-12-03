@@ -28,7 +28,7 @@ struct SettingsView: View {
                 Text("保护触发角，自由跨屏").foregroundStyle(.secondary)
             }
             Spacer()
-            Text(model.enabled ? "运行中" : "已暂停").font(.caption.bold())
+            Text(model.enabled ? "运行中" : model.waitingForDisplays ? "等待显示器" : "已暂停").font(.caption.bold())
                 .padding(7).background(model.enabled ? Color.green.opacity(0.15) : Color.gray.opacity(0.12))
                 .clipShape(Capsule())
         }
@@ -120,8 +120,8 @@ struct SettingsView: View {
                 Text(model.status).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 if model.trusted {
-                    Button(model.enabled ? "暂停" : "启用") { model.toggle() }
-                        .buttonStyle(.borderedProminent).disabled(!model.enabled && model.validation != nil)
+                    Button(model.enabled || model.waitingForDisplays ? "暂停" : "启用") { model.toggle() }
+                        .buttonStyle(.borderedProminent).disabled(!model.enabled && !model.waitingForDisplays && model.validation != nil)
                 } else {
                     Button("授予辅助功能权限") { model.authorize() }.buttonStyle(.borderedProminent)
                 }

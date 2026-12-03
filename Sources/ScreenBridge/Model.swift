@@ -16,7 +16,7 @@ final class Model: ObservableObject {
     /// Paused only because the display arrangement was temporarily unusable (sleep,
     /// wake, replug often report one display first). Resume once it recovers.
     /// Any other pause — by the user, a failure, or lost permission — clears it.
-    private var resumeAfterDisplayChange = false
+    @Published private(set) var waitingForDisplays = false
 
     init() {
         config = BridgeConfiguration.load(UserDefaults.standard.data(forKey: "configuration"))
@@ -31,7 +31,7 @@ final class Model: ObservableObject {
             // Publish only real changes; every assignment redraws the settings window.
             let trusted = AXIsProcessTrusted()
             if trusted != self.trusted { self.trusted = trusted }
-            if (self.enabled || self.resumeAfterDisplayChange) && !trusted {
+            if (self.enabled || self.waitingForDisplays) && !trusted {
                 self.pause(message: "辅助功能权限已撤销，已暂停。")
             }
         }
@@ -81,13 +81,16 @@ final class Model: ObservableObject {
                                                        height: saved.height, landscape: display.landscape)
             }
         }
-        guard !initial && (enabled || resumeAfterDisplayChange) else { return saveAndApply() }
-        guard validation == nil && AXIsProcessTrusted() else {
-            pause(message: "显示器配置已变化，当前排列无法保护；排列恢复后会自动继续。")
-            resumeAfterDisplayChange = true
+        guard !initial && (enabled || waitingForDisplays) else { return saveAndApply() }
+        guard AXIsProcessTrusted() else {
+            pause(message: "辅助功能权限已撤销，已暂停。")
             return saveAndApply()
         }
-        resumeAfterDisplayChange = false
+        guard validation == nil else {
+            pause(message: "显示器配置已变化，当前排列无法保护；排列恢复后会自动继续。")
+            waitingForDisplays = true
+            return saveAndApply()
+        }
         if enabled {
             saveAndApply()   // Hands the running session the new arrangement.
         } else {
@@ -107,19 +110,21 @@ final class Model: ObservableObject {
         stateChanged?()
     }
     func toggle() {
-        if enabled { pause(); return }
+        // While waiting for the displays, the button is "暂停": cancel the automatic resume.
+        if enabled || waitingForDisplays { pause(); return }
         if let error = validation { status = error; return }
         guard AXIsProcessTrusted() else { status = "请先授权辅助功能，再点击启用。"; return }
         saveAndApply(); start()
     }
     private func start() {
+        waitingForDisplays = false
         engine.router = router
         enabled = engine.start()
         status = enabled ? runningStatus : "无法监听鼠标，请检查辅助功能权限后重新打开。"
         stateChanged?()
     }
     func pause(message: String = "已暂停 · 系统排列保持不变") {
-        resumeAfterDisplayChange = false
+        waitingForDisplays = false
         engine.stop(); enabled = false; status = message; stateChanged?()
     }
     func authorize() {

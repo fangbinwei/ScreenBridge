@@ -26,8 +26,10 @@ func runReviewChecks() -> Int {
         var barrier = CornerBarrier(bounds: main, band: 48)
         barrier.arm(.topRight)
         if !barrier.shouldBypass(point: CGPoint(x: 2047, y: 0), delta: .zero, escape: true) { XCTFail("Escape ignored") }
-        // The clearing event itself still passes natively while outside main.
-        _ = barrier.shouldBypass(point: CGPoint(x: 2600, y: 600), delta: CGPoint(x: 5, y: 0), escape: false)
+        // The clearing event itself still passes natively.
+        if !barrier.shouldBypass(point: CGPoint(x: 2600, y: 600), delta: CGPoint(x: 5, y: 0), escape: false) {
+            XCTFail("Clearing event on the neighbor was routed")
+        }
         if barrier.shouldBypass(point: CGPoint(x: 2605, y: 600), delta: CGPoint(x: 5, y: 0), escape: false) {
             XCTFail("Release state stuck after leaving the corner on the neighbor")
         }
@@ -43,6 +45,44 @@ func runReviewChecks() -> Int {
                 XCTFail("Diagonal \(delta) released the barrier")
             }
         }
+    }
+    check("A diagonal sent as alternating single-axis events keeps the barrier") {
+        var barrier = CornerBarrier(bounds: main, band: 48)
+        barrier.arm(.topRight)
+        for delta in [CGPoint(x: 0, y: 1), CGPoint(x: 3, y: 0), CGPoint(x: 0, y: 1), CGPoint(x: 2, y: 0), CGPoint(x: 0, y: 1)] {
+            if barrier.shouldBypass(point: CGPoint(x: 2024, y: 24), delta: delta, escape: false) || barrier.active == nil {
+                return XCTFail("Interleaved \(delta) released the barrier")
+            }
+        }
+        // Steady inward motion still releases quickly.
+        _ = barrier.shouldBypass(point: CGPoint(x: 2023, y: 24), delta: CGPoint(x: -1, y: 0), escape: false)
+        if !barrier.shouldBypass(point: CGPoint(x: 2022, y: 24), delta: CGPoint(x: -1, y: 0), escape: false) {
+            XCTFail("Two inward points did not release")
+        }
+    }
+    check("Clearing the release inside main still passes that event (stale predecessor)") {
+        var barrier = CornerBarrier(bounds: main, band: 48)
+        barrier.arm(.topRight)
+        if !barrier.shouldBypass(point: CGPoint(x: 2060, y: 10), delta: CGPoint(x: -5, y: 0), escape: false) {
+            return XCTFail("Inward release not bypassed")
+        }
+        if !barrier.shouldBypass(point: CGPoint(x: 1979, y: 24), delta: CGPoint(x: -5, y: 0), escape: false) {
+            XCTFail("Clearing event inside main was routed against a stale neighbor position")
+        }
+        if barrier.shouldBypass(point: CGPoint(x: 1974, y: 24), delta: CGPoint(x: -5, y: 0), escape: false) {
+            XCTFail("Routing stayed bypassed after clearing")
+        }
+    }
+    check("Split edge: a clamped event in the exposed gap still crosses nowhere") {
+        var config = BridgeConfiguration()
+        config.correctCursor = true
+        let m = node("m", 0, 0, 2048, 1152)
+        let upper = node("u", 2048, -300, 1080, 500)
+        let lower = node("l", 2048, 500, 1080, 652)
+        let router = ScreenRouter(screens: [m, upper, lower], configuration: config)
+        // macOS keeps the pointer on main's exposed edge between the neighbors.
+        if case .none = router.cross(previous: CGPoint(x: 2046, y: 300), proposed: CGPoint(x: 2047.5, y: 300),
+                                     delta: CGPoint(x: 5, y: 0)) {} else { XCTFail("Gap between split neighbors was crossed") }
     }
     check("Split edge: a diagonal crossing at the covered corner is still protected") {
         let m = node("m", 0, 0, 2048, 1152)

@@ -52,10 +52,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     private func refreshMenu() {
         let menu = NSMenu()
-        let state = NSMenuItem(title: model.enabled ? "● \(model.runningStatus)" : "○ 已暂停", action: nil, keyEquivalent: "")
+        let state = NSMenuItem(title: model.enabled ? "● \(model.runningStatus)" : model.waitingForDisplays ? "○ 等待显示器恢复" : "○ 已暂停", action: nil, keyEquivalent: "")
         menu.addItem(state)
         add(menu, "设置…", #selector(showSettings), ",")
-        add(menu, model.enabled ? "暂停" : "启用", #selector(toggle), "")
+        add(menu, model.enabled || model.waitingForDisplays ? "暂停" : "启用", #selector(toggle), "")
         menu.addItem(.separator())
         add(menu, "退出 ScreenBridge", #selector(quit), "q")
         item.menu = menu
