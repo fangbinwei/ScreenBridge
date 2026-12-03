@@ -40,7 +40,11 @@ int main(int argc, char **argv) {
     IOObjectRelease(service);
     if (err) { printf("IOServiceOpen failed: 0x%x\n", err); return 2; }
     pthread_t observer; pthread_create(&observer, NULL, listen, NULL);
-    int count = argc > 2 && !strcmp(argv[2], "--stress") ? 400 : 40;
+    // --diagonal: after the corner triggers, push down-right toward the neighbor as
+    // a mouse often reports it, combined (12,1) alternating with single-axis (0,1).
+    // 20 steps keep the pointer inside the 48 pt band, so no sample may escape.
+    bool diagonal = argc > 2 && !strcmp(argv[2], "--diagonal");
+    int count = argc > 2 && !strcmp(argv[2], "--stress") ? 400 : diagonal ? 20 : 40;
     int interval = count == 400 ? 2000 : 25000;
     bool downExit = argc > 2 && !strcmp(argv[2], "--down-exit");
     CGPoint original = position(); CGRect main = CGDisplayBounds(CGMainDisplayID());
@@ -53,8 +57,10 @@ int main(int argc, char **argv) {
     atomic_store(&pushing, 1);
     for (int i = 0; i < count; i++) {
         CGPoint before = position();
-        NXEventData data = {0}; data.mouseMove.dx = 12;
-        err = IOHIDPostEvent(connection, NX_MOUSEMOVED, (IOGPoint){12,0}, &data, kNXEventDataVersion, 0, kIOHIDSetRelativeCursorPosition);
+        // The first push is always straight right: it is what triggers the corner.
+        short dx = diagonal && i > 0 && i % 2 == 0 ? 0 : 12, dy = diagonal && i > 0 ? 1 : 0;
+        NXEventData data = {0}; data.mouseMove.dx = dx; data.mouseMove.dy = dy;
+        err = IOHIDPostEvent(connection, NX_MOUSEMOVED, (IOGPoint){dx,dy}, &data, kNXEventDataVersion, 0, kIOHIDSetRelativeCursorPosition);
         if (err) break;
         usleep(interval); CGPoint after = position();
         if (fabs(after.x-before.x) > 0.01) movedSamples++;
@@ -63,7 +69,9 @@ int main(int argc, char **argv) {
     }
     atomic_store(&pushing, 0);
     CGPoint held = position();
-    bool heldInside = fabs(held.x - (edge - 24)) < 0.5 && fabs(held.y - (top + 24)) < 0.5;
+    // A diagonal slides down inside the band while x stays at the corner stop.
+    bool heldInside = fabs(held.x - (edge - 24)) < 0.5 && (diagonal
+        ? held.y >= top + 24 - 0.5 && held.y < top + 48 : fabs(held.y - (top + 24)) < 0.5);
     bool firstInwardProgress = false;
     double exitSteps[20] = {0};
     for (int i = 0; i < 20; i++) {
@@ -86,7 +94,7 @@ int main(int argc, char **argv) {
     kern_return_t releaseErr = IOHIDPostEvent(connection, NX_MOUSEMOVED, (IOGPoint){40,0}, &data, kNXEventDataVersion, 0, kIOHIDSetRelativeCursorPosition);
     usleep(100000); bool normalCross = position().x >= edge;
     absolute(source, CGPointMake(edge - 120, CGRectGetMidY(main))); absolute(source, original);
-    printf("{\"testInput\":\"IOHID relative movement\",\"escapedSamples\":%d,\"movedSamples\":%d,\"samples\":%d,\"maxOutsidePoints\":%.2f,\"heldX\":%.2f,\"heldY\":%.2f,\"postError\":%u,\"releaseError\":%u,\"normalCrossingAllowed\":%s,\"releaseDirection\":\"%s\",\"firstInwardProgress\":%s,\"relativeRelease\":%s,\"unexpectedMotionEvents\":%d,\"passed\":%s}\n",escapes,movedSamples,count,maxOutside,held.x,held.y,err,releaseErr,normalCross?"true":"false",downExit?"down":"left",firstInwardProgress?"true":"false",relativeRelease?"true":"false",atomic_load(&unexpected),!err&&!releaseErr&&!escapes&&heldInside&&normalCross&&firstInwardProgress&&relativeRelease?"true":"false");
+    printf("{\"testInput\":\"IOHID relative movement\",\"escapedSamples\":%d,\"movedSamples\":%d,\"samples\":%d,\"maxOutsidePoints\":%.2f,\"heldX\":%.2f,\"heldY\":%.2f,\"postError\":%u,\"releaseError\":%u,\"normalCrossingAllowed\":%s,\"releaseDirection\":\"%s\",\"firstInwardProgress\":%s,\"relativeRelease\":%s,\"unexpectedMotionEvents\":%d,\"passed\":%s}\n",escapes,movedSamples,count,maxOutside,held.x,held.y,err,releaseErr,normalCross?"true":"false",diagonal?"left-after-diagonal":downExit?"down":"left",firstInwardProgress?"true":"false",relativeRelease?"true":"false",atomic_load(&unexpected),!err&&!releaseErr&&!escapes&&heldInside&&normalCross&&firstInwardProgress&&relativeRelease?"true":"false");
     CFRelease(source); IOServiceClose(connection);
     return !err&&!releaseErr&&!escapes&&heldInside&&normalCross&&firstInwardProgress&&relativeRelease ? 0 : 1;
 }

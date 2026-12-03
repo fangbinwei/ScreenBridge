@@ -94,3 +94,11 @@ An earlier fixed-engine run had one stationary sample at the first crossing; it 
 The generic shared-edge guard previously protected both ends even when Dock had no action at one end. Routing now defaults to no protected corners; the running session passes only its configured, covered main-screen Mission Control targets with satisfied modifiers. The existing corner activation and sustained barrier use those same targets. Native and unsupported actions remain under macOS control.
 
 67 core checks pass, including top-right protected while bottom-right passes, an empty target set passing, horizontal reverse-edge selection, and vertical corner selection. On this machine Dock reports top-right action 2 and bottom-right action 1 (none). The packaged diagnostic identifies only top-right as a fallback target. This regression was checked without moving the user's pointer; deployment requires refreshing the existing Accessibility grant after the ad-hoc signature changes.
+
+## 0.2.13 packaged acceptance
+
+See `results-0.2.13.json`. Packaged app with correction enabled, 48 pt band, top-right covered by a portrait display on the right. All five pointer probes passed: zero escaped samples, hold at (2024, 24), immediate inward release left and down. The new `--diagonal` mode (combined (12,1) alternating with single-axis (0,1) after the corner triggers) slid to (2024, 43) inside the band and never crossed.
+
+Free movement 28–40 pt from the corner did not open Mission Control; sliding to the corner point (2046, 0) and pushing into the covered corner did (verified by screenshot). `OverviewState` reported 0 while Mission Control was visibly open, so its layer-18 heuristic no longer works on macOS 27.2; use a screenshot or another signal instead.
+
+The first crossing run failed one native step (the next event arrived 59 ms late; the engine passed events unchanged) after the previous test had left the pointer at the corner. It is preserved as a failure. With the pointer parked mid-screen the rerun met all five expectations, including the intentional control failure. `check-crossing.py` now links against the Swift 6.4 build layout (`.build/out/Products`) and refuses build products older than the current build; previously it could have picked up stale September objects.

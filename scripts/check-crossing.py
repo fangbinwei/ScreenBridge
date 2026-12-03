@@ -13,6 +13,30 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / '.build/live-checks'
 
 
+def engine_link_flags():
+    """Link the harness against the BridgeCore/PointerTransport that `swift build` just produced.
+
+    SwiftPM's newer build system (Swift 6.4+) writes .build/debug -> out/Products/Debug with one
+    prelinked object per target; the older one wrote per-file objects under .build/debug. An old
+    layout can linger next to the new one, so never fall back to objects older than this build.
+    """
+    debug = (ROOT / '.build/debug').resolve()
+    if (debug / 'BridgeCore.o').exists():
+        objects = [debug / 'BridgeCore.o', debug / 'PointerTransport.o']
+        modulemap = ROOT / '.build/out/Intermediates.noindex/GeneratedModuleMaps/PointerTransport.modulemap'
+        include = debug
+    else:
+        objects = sorted((debug / 'BridgeCore.build').glob('*.o')) + sorted((debug / 'PointerTransport.build').glob('*.o'))
+        modulemap = debug / 'PointerTransport.build/module.modulemap'
+        include = debug / 'Modules'
+    built = (debug / 'MappingChecks').stat().st_mtime
+    stale = [o for o in objects if not o.exists() or o.stat().st_mtime < built - 600]
+    if not objects or stale or not modulemap.exists():
+        raise RuntimeError(f'Build products missing or older than this build: {stale or modulemap}')
+    return ['swiftc', '-I', include, '-Xcc', f'-fmodule-map-file={modulemap}',
+            '-I', 'Sources/PointerTransport/include', *objects]
+
+
 def run(argv, **kwargs):
     return subprocess.run([str(a) for a in argv], cwd=ROOT, check=True, **kwargs)
 
@@ -70,11 +94,7 @@ def main():
     run(['clang', 'Tests/LiveChecks/CrossingProbe.c', '-framework', 'ApplicationServices', '-framework', 'IOKit',
          '-Wno-deprecated-declarations', '-o', OUT / 'CrossingProbe'])
     run([OUT / 'CrossingProbe', '--self-check'])
-    objects = sorted((ROOT / '.build/debug/BridgeCore.build').glob('*.o'))
-    objects += sorted((ROOT / '.build/debug/PointerTransport.build').glob('*.o'))
-    compile_base = ['swiftc', '-I', '.build/debug/Modules', '-Xcc',
-                    '-fmodule-map-file=.build/debug/PointerTransport.build/module.modulemap',
-                    '-I', 'Sources/PointerTransport/include', *objects]
+    compile_base = engine_link_flags()
     compile_tail = ['Sources/ScreenBridge/HotCornerSupport.swift', 'Tests/LiveChecks/EngineHarness.swift', '-framework', 'IOKit']
     # In-memory trace in test builds only; emit after stopping, not in callbacks.
     source = (ROOT / 'Sources/ScreenBridge/CursorEngine.swift').read_text()

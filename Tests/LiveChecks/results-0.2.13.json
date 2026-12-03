@@ -1,0 +1,206 @@
+{
+  "version": "0.2.13",
+  "date": "2026-12-04",
+  "app": "dist/ScreenBridge.app (ad-hoc signed), correction enabled, corner 48 pt, tr = Mission Control",
+  "layout": "built-in left (-1512,0,1512,982); main Studio Display (0,0,2048,1152); DELL portrait right (2048,-291,1080,1920)",
+  "pointerProbes": {
+    "relative-left": {
+      "passed": true,
+      "escapedSamples": 0,
+      "samples": 40,
+      "held": [
+        2024,
+        24
+      ],
+      "firstInwardProgress": true
+    },
+    "relative-down": {
+      "passed": true,
+      "escapedSamples": 0,
+      "samples": 40,
+      "held": [
+        2024,
+        24
+      ],
+      "firstInwardProgress": true
+    },
+    "relative-diagonal": {
+      "passed": true,
+      "escapedSamples": 0,
+      "samples": 20,
+      "held": [
+        2024,
+        43
+      ],
+      "note": "(12,1) alternating with (0,1) after trigger; slid down inside the 48 pt band, never crossed"
+    },
+    "relative-stress": {
+      "passed": true,
+      "escapedSamples": 0,
+      "samples": 400,
+      "held": [
+        2024,
+        24
+      ]
+    },
+    "absolute": {
+      "passed": true,
+      "escapedSamples": 0,
+      "samples": 40,
+      "held": [
+        2024,
+        24
+      ]
+    }
+  },
+  "missionControl": {
+    "nearCornerFreeMovement": "12 moves 28-40 pt from the corner: Mission Control stayed closed (screenshot)",
+    "touchCornerPoint": "slide along the top edge to (2046,0): Mission Control opened (screenshot)",
+    "pushIntoCoveredCorner": "opened; 7 activations over all runs left it open, consistent with exactly one activation per visit",
+    "overviewStateProbe": "reported 0 while Mission Control was visibly open; the layer-18 heuristic no longer works on macOS 27.2"
+  },
+  "crossingRun1": {
+    "passed": false,
+    "note": "native case: 1 stall at the first step after crossing (next event delivered 59 ms later, engine passed events unchanged); the pointer had been left at the corner by the previous test, so restoring it triggered Mission Control. Preserved as a failure.",
+    "results": [
+      {
+        "case": "native-mach-25000us",
+        "passed": false,
+        "expectedToPass": true,
+        "expectationMet": false,
+        "stalls": 1,
+        "backtracks": 0,
+        "crossings": 2,
+        "expectedLandingY": 346.0,
+        "observedLandingY": 346.0,
+        "returnYError": 0.0,
+        "restoreError": 0.0,
+        "stampedEvents": 78,
+        "session": {
+          "corrections": 0,
+          "holds": 1,
+          "cornerBarrierHolds": 1,
+          "staleEvents": 0,
+          "failed": false,
+          "maxCallbackMS": 0.230541
+        }
+      }
+    ]
+  },
+  "crossingRun2": {
+    "passed": true,
+    "note": "pointer parked mid-screen first; all 5 cases met expectations, the unnormalized control failed as designed",
+    "results": [
+      {
+        "case": "native-mach-25000us",
+        "passed": true,
+        "expectedToPass": true,
+        "expectationMet": true,
+        "stalls": 0,
+        "backtracks": 0,
+        "crossings": 2,
+        "expectedLandingY": 346.0,
+        "observedLandingY": 346.0,
+        "returnYError": 0.0,
+        "restoreError": 0.0,
+        "stampedEvents": 78,
+        "session": {
+          "corrections": 0,
+          "holds": 0,
+          "cornerBarrierHolds": 0,
+          "staleEvents": 0,
+          "failed": false,
+          "maxCallbackMS": 0.221334
+        }
+      },
+      {
+        "case": "control-corrected-standard-25000us",
+        "passed": true,
+        "expectedToPass": true,
+        "expectationMet": true,
+        "stalls": 0,
+        "backtracks": 0,
+        "crossings": 2,
+        "expectedLandingY": 457.192,
+        "observedLandingY": 457.0,
+        "returnYError": 0.0,
+        "restoreError": 0.0,
+        "stampedEvents": 0,
+        "session": {
+          "corrections": 2,
+          "holds": 0,
+          "cornerBarrierHolds": 0,
+          "staleEvents": 0,
+          "failed": false,
+          "maxCallbackMS": 11.387375
+        }
+      },
+      {
+        "case": "control-corrected-mach-25000us",
+        "passed": false,
+        "expectedToPass": false,
+        "expectationMet": true,
+        "stalls": 74,
+        "backtracks": 1,
+        "crossings": 1,
+        "expectedLandingY": 457.192,
+        "observedLandingY": 457.0,
+        "returnYError": 111.0,
+        "restoreError": 0.0,
+        "stampedEvents": 79,
+        "session": {
+          "corrections": 2,
+          "holds": 0,
+          "cornerBarrierHolds": 0,
+          "staleEvents": 74,
+          "failed": false,
+          "maxCallbackMS": 12.542375
+        }
+      },
+      {
+        "case": "corrected-standard-25000us",
+        "passed": true,
+        "expectedToPass": true,
+        "expectationMet": true,
+        "stalls": 0,
+        "backtracks": 0,
+        "crossings": 2,
+        "expectedLandingY": 457.192,
+        "observedLandingY": 457.0,
+        "returnYError": 0.0,
+        "restoreError": 0.0,
+        "stampedEvents": 0,
+        "session": {
+          "corrections": 2,
+          "holds": 0,
+          "cornerBarrierHolds": 0,
+          "staleEvents": 0,
+          "failed": false,
+          "maxCallbackMS": 12.067916
+        }
+      },
+      {
+        "case": "corrected-mach-25000us",
+        "passed": true,
+        "expectedToPass": true,
+        "expectationMet": true,
+        "stalls": 0,
+        "backtracks": 0,
+        "crossings": 2,
+        "expectedLandingY": 457.192,
+        "observedLandingY": 457.0,
+        "returnYError": 0.0,
+        "restoreError": 0.0,
+        "stampedEvents": 79,
+        "session": {
+          "corrections": 2,
+          "holds": 0,
+          "cornerBarrierHolds": 0,
+          "staleEvents": 0,
+          "failed": false,
+          "maxCallbackMS": 11.553167
+        }
+      }
+    ]
+  }
+}
