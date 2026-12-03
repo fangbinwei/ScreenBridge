@@ -4,7 +4,9 @@ import Foundation
 /// inside a display while most of its image lies on the neighboring display.
 public enum CornerStop {
     public static func point(_ point: CGPoint, in bounds: CGRect, clearance: Double = 24) -> CGPoint {
-        let inset = min(max(1, clearance), min(bounds.width, bounds.height) / 4)
+        // Whole points: the pointer is placed at integer coordinates, so a fractional
+        // inset would round outside this box and be corrected again on every move.
+        let inset = floor(min(max(1, clearance), min(bounds.width, bounds.height) / 4))
         return CGPoint(x: min(max(point.x, bounds.minX + inset), bounds.maxX - inset),
                        y: min(max(point.y, bounds.minY + inset), bounds.maxY - inset))
     }
@@ -30,6 +32,14 @@ public struct HotCornerTarget {
     public let corner: ScreenCorner
     public let modifiers: UInt64
     public init(corner: ScreenCorner, modifiers: UInt64) { self.corner = corner; self.modifiers = modifiers }
+    /// Shift is the user's "cross anyway" key, matching CGEventFlags.maskShift and
+    /// the Dock's hot-corner modifier value.
+    public static let shift: UInt64 = 0x20000
+    public var requiresShift: Bool { modifiers & Self.shift != 0 }
+    /// The corner's own modifiers are held, and Shift is not being used to escape it.
+    public func matches(flags: UInt64) -> Bool {
+        flags & modifiers == modifiers && (flags & Self.shift == 0 || requiresShift)
+    }
 }
 
 /// One activation per visit. Free movement must reach the corner itself, like the
@@ -64,7 +74,7 @@ public struct HotCornerGate {
         let reach = pushed ? radius : min(radius, Self.touchReach)
         for target in targets where !latched.contains(target.corner) {
             let p = target.corner.point(in: bounds)
-            if abs(point.x - p.x) < reach && abs(point.y - p.y) < reach && flags & target.modifiers == target.modifiers {
+            if abs(point.x - p.x) < reach && abs(point.y - p.y) < reach && target.matches(flags: flags) {
                 latched.insert(target.corner)
                 return target.corner
             }
@@ -91,24 +101,31 @@ public struct CornerBarrier {
     /// Device motion is the escape signal even if the absolute coordinate still
     /// belongs to the neighboring screen after a warp. Skip the router as well,
     /// so its ordinary corner hold cannot immediately capture the pointer again.
+    /// `escape` means the user holds Shift for a corner that does not require it;
+    /// it has no effect unless a barrier is active.
     public mutating func shouldBypass(point: CGPoint, delta: CGPoint, escape: Bool) -> Bool {
         if let corner = active {
             let right = corner == .topRight || corner == .bottomRight
             let bottom = corner == .bottomLeft || corner == .bottomRight
-            let horizontal = abs(delta.x) >= abs(delta.y) && (right ? delta.x < 0 : delta.x > 0)
-            let vertical = abs(delta.y) >= abs(delta.x) && (bottom ? delta.y < 0 : delta.y > 0)
-            if escape || horizontal || vertical {
-                releasing = corner; active = nil
-            }
-        }
-        if let corner = releasing {
+            let inwardX = right ? delta.x < 0 : delta.x > 0, outwardX = right ? delta.x > 0 : delta.x < 0
+            let inwardY = bottom ? delta.y < 0 : delta.y > 0, outwardY = bottom ? delta.y > 0 : delta.y < 0
+            // A diagonal toward the neighbor is not a release (README 0.2.4). Motion
+            // with any outward component stays in constrain(), which lets it slide
+            // inside the main display and releases once it leaves the band.
+            guard escape || ((inwardX || inwardY) && !outwardX && !outwardY) else { return false }
+            releasing = corner; active = nil
+            return true
+        } else if let corner = releasing {
             let p = corner.point(in: bounds)
-            if bounds.contains(point) && (abs(point.x - p.x) > band + 16 || abs(point.y - p.y) > band + 16) {
+            if abs(point.x - p.x) > band + 16 || abs(point.y - p.y) > band + 16 {
+                // Clear anywhere, including on the neighbor. While still outside the
+                // main display, pass this one event so a fast flick is not recaptured.
                 releasing = nil
+                return !bounds.contains(point)
             }
             return true
         }
-        return escape
+        return false
     }
     public mutating func constrain(_ point: CGPoint) -> CGPoint? {
         guard let corner = active, point.x.isFinite, point.y.isFinite else { return nil }

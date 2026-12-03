@@ -1,0 +1,112 @@
+import Foundation
+import CoreGraphics
+import BridgeCore
+
+/// Regression checks for the 0.2.12 code review findings.
+func runReviewChecks() -> Int {
+    var count = 0
+    func check(_ name: String, _ body: () -> Void) {
+        count += 1
+        let before = failures
+        body()
+        print("\(failures == before ? "PASS" : "FAIL"): \(name)")
+    }
+    func node(_ id: String, _ x: Double, _ y: Double, _ w: Double, _ h: Double) -> ScreenNode {
+        ScreenNode(id: id, bounds: CGRect(x: x, y: y, width: w, height: h), size: PhysicalSize(width: w / 4, height: h / 4))
+    }
+    let main = CGRect(x: 0, y: 0, width: 2048, height: 1152)
+
+    check("Shift is not an escape when no corner barrier is active") {
+        var barrier = CornerBarrier(bounds: main, band: 48)
+        if barrier.shouldBypass(point: CGPoint(x: 1000, y: 500), delta: CGPoint(x: 5, y: 0), escape: true) {
+            XCTFail("Shift bypassed routing without an active corner")
+        }
+    }
+    check("Escaping onto a neighbor does not leave routing bypassed elsewhere") {
+        var barrier = CornerBarrier(bounds: main, band: 48)
+        barrier.arm(.topRight)
+        if !barrier.shouldBypass(point: CGPoint(x: 2047, y: 0), delta: .zero, escape: true) { XCTFail("Escape ignored") }
+        // The clearing event itself still passes natively while outside main.
+        _ = barrier.shouldBypass(point: CGPoint(x: 2600, y: 600), delta: CGPoint(x: 5, y: 0), escape: false)
+        if barrier.shouldBypass(point: CGPoint(x: 2605, y: 600), delta: CGPoint(x: 5, y: 0), escape: false) {
+            XCTFail("Release state stuck after leaving the corner on the neighbor")
+        }
+        if barrier.shouldBypass(point: CGPoint(x: 1990, y: 500), delta: CGPoint(x: -5, y: 0), escape: false) {
+            XCTFail("Return crossing bypassed routing")
+        }
+    }
+    check("Diagonal motion with an outward component keeps the barrier") {
+        for delta in [CGPoint(x: 5, y: 6), CGPoint(x: 10, y: 10), CGPoint(x: -6, y: -5)] {
+            var barrier = CornerBarrier(bounds: main, band: 48)
+            barrier.arm(.topRight)
+            if barrier.shouldBypass(point: CGPoint(x: 2024, y: 24), delta: delta, escape: false) || barrier.active == nil {
+                XCTFail("Diagonal \(delta) released the barrier")
+            }
+        }
+    }
+    check("Split edge: a diagonal crossing at the covered corner is still protected") {
+        let m = node("m", 0, 0, 2048, 1152)
+        let upper = node("u", 2048, -300, 1080, 500)
+        let lower = node("l", 2048, 500, 1080, 652)
+        let router = ScreenRouter(screens: [m, upper, lower], configuration: BridgeConfiguration())
+        let result = router.cross(previous: CGPoint(x: 2045, y: 5), proposed: CGPoint(x: 2055, y: -2),
+                                  delta: CGPoint(x: 10, y: -7), protectedCorners: [.topRight])
+        guard case .hold(let p) = result else { return XCTFail("Corner crossing was not held: \(result)") }
+        if !main.contains(p) { XCTFail("Held outside main") }
+    }
+    check("L-shaped layout: the native destination wins a diagonal crossing") {
+        var config = BridgeConfiguration()
+        config.correctCursor = true
+        let a = node("a", 0, 0, 1000, 1000)
+        let b = node("b", 1000, 200, 1000, 800)
+        let c = node("c", 0, -1000, 1500, 1000)
+        let router = ScreenRouter(screens: [a, b, c], configuration: config)
+        let result = router.cross(previous: CGPoint(x: 999, y: 10), proposed: CGPoint(x: 1002, y: -5), delta: CGPoint(x: 3, y: -15))
+        switch result {
+        case .none: break
+        case .move(let p): if !c.bounds.contains(p) { XCTFail("Moved to \(p), not into C") }
+        default: XCTFail("Crossing into C was \(result)")
+        }
+    }
+    check("Fractional clamp on a left edge still crosses") {
+        let left = Surface(bounds: CGRect(x: 0, y: 0, width: 1920, height: 1080), heightMM: 270, topMM: 0)
+        let right = Surface(bounds: CGRect(x: 1920, y: 160, width: 1080, height: 1920), heightMM: 480, topMM: -105)
+        let result = Mapper.cross(previous: CGPoint(x: 1921, y: 1100), proposed: CGPoint(x: 1920.5, y: 1100),
+                                  deltaX: -3, left: left, right: right, corner: 20)
+        guard case .move(let p) = result else { return XCTFail("Clamped left crossing was \(result)") }
+        XCTAssertEqual(p.y, 520, accuracy: 0.5)
+    }
+    check("Shift-modified corners still match; Shift escapes corners without it") {
+        let plain = HotCornerTarget(corner: .topRight, modifiers: 0)
+        let shifted = HotCornerTarget(corner: .topRight, modifiers: HotCornerTarget.shift)
+        if plain.matches(flags: HotCornerTarget.shift) { XCTFail("Shift did not escape a plain corner") }
+        if !plain.matches(flags: 0) { XCTFail("Plain corner did not match") }
+        if !shifted.matches(flags: HotCornerTarget.shift) { XCTFail("Shift corner did not match with Shift") }
+        if shifted.matches(flags: 0) { XCTFail("Shift corner matched without Shift") }
+        var gate = HotCornerGate(bounds: main, targets: [shifted])
+        if !gate.visit(previous: CGPoint(x: 2045, y: 2), point: CGPoint(x: 2047, y: 0), flags: HotCornerTarget.shift) {
+            XCTFail("Shift-modified corner never activates")
+        }
+    }
+    check("Odd protection band: the rounded hold point is stable") {
+        for band in [25.0, 33.0, 47.0] {
+            var barrier = CornerBarrier(bounds: main, band: band)
+            barrier.arm(.topRight)
+            guard let held = barrier.constrain(CGPoint(x: 2060, y: -3)),
+                  let rounded = PointerDestination.rounded(held, in: main) else { XCTFail("No hold for band \(band)"); continue }
+            if barrier.constrain(rounded) != nil { XCTFail("Rounded hold corrected again for band \(band)") }
+        }
+    }
+    check("Typed sizes keep their orientation; rotation still swaps") {
+        let typed = PhysicalSize(width: 300, height: 340, landscape: true)
+        if typed.oriented(toLandscape: true) != typed { XCTFail("Intermediate typed width was swapped") }
+        let rotated = typed.oriented(toLandscape: false)
+        XCTAssertEqual(rotated.width, 340); XCTAssertEqual(rotated.height, 300)
+        let legacy = PhysicalSize(width: 340, height: 600)
+        XCTAssertEqual(legacy.oriented(toLandscape: true).width, 600)
+        if legacy.oriented(toLandscape: nil) != legacy { XCTFail("Square display swapped") }
+        let decoded = try? JSONDecoder().decode(PhysicalSize.self, from: Data(#"{"width":600,"height":340}"#.utf8))
+        if decoded?.landscape != nil { XCTFail("Legacy JSON should decode without orientation") }
+    }
+    return count
+}

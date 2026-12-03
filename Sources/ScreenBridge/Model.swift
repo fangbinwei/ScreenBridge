@@ -13,6 +13,10 @@ final class Model: ObservableObject {
     private let engine = CursorEngine()
     private var observer: NSObjectProtocol?
     private var permissionTimer: Timer?
+    /// Paused only because the display arrangement was temporarily unusable (sleep,
+    /// wake, replug often report one display first). Resume once it recovers.
+    /// Any other pause — by the user, a failure, or lost permission — clears it.
+    private var resumeAfterDisplayChange = false
 
     init() {
         config = BridgeConfiguration.load(UserDefaults.standard.data(forKey: "configuration"))
@@ -24,15 +28,18 @@ final class Model: ObservableObject {
             object: nil, queue: .main) { [weak self] _ in self?.reloadDisplays() }
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             guard let self else { return }
-            self.trusted = AXIsProcessTrusted()
-            if self.enabled && !self.trusted { self.pause(message: "辅助功能权限已撤销，已暂停。") }
+            // Publish only real changes; every assignment redraws the settings window.
+            let trusted = AXIsProcessTrusted()
+            if trusted != self.trusted { self.trusted = trusted }
+            if (self.enabled || self.resumeAfterDisplayChange) && !trusted {
+                self.pause(message: "辅助功能权限已撤销，已暂停。")
+            }
         }
     }
 
     func size(for display: Display) -> PhysicalSize {
         guard let saved = config.sizes[display.id] else { return display.size }
-        let sameOrientation = (saved.width > saved.height) == (display.size.width > display.size.height)
-        return sameOrientation ? saved : PhysicalSize(width: saved.height, height: saved.width)
+        return saved.oriented(toLandscape: display.landscape)
     }
     var nodes: [ScreenNode] {
         displays.map { ScreenNode(id: $0.id, bounds: $0.bounds, size: size(for: $0)) }
@@ -63,23 +70,35 @@ final class Model: ObservableObject {
     func setDimension(_ value: Double, display: Display, width: Bool) {
         var updated = size(for: display)
         if width { updated.width = value } else { updated.height = value }
+        updated.landscape = display.landscape
         config.sizes[display.id] = updated
     }
     func reloadDisplays(initial: Bool = false) {
-        if !initial { pause(message: "显示器配置已变化，已重新识别连接；请确认后启用。") }
         displays = Display.all()
         for display in displays {
             if let saved = config.sizes[display.id], saved.width == 0 {
                 config.sizes[display.id] = PhysicalSize(width: saved.height * display.size.width / display.size.height,
-                                                       height: saved.height)
+                                                       height: saved.height, landscape: display.landscape)
             }
         }
-        saveAndApply()
+        guard !initial && (enabled || resumeAfterDisplayChange) else { return saveAndApply() }
+        guard validation == nil && AXIsProcessTrusted() else {
+            pause(message: "显示器配置已变化，当前排列无法保护；排列恢复后会自动继续。")
+            resumeAfterDisplayChange = true
+            return saveAndApply()
+        }
+        resumeAfterDisplayChange = false
+        if enabled {
+            saveAndApply()   // Hands the running session the new arrangement.
+        } else {
+            saveAndApply(); start()
+        }
     }
     func saveAndApply() {
         if let data = try? JSONEncoder().encode(config) { UserDefaults.standard.set(data, forKey: "configuration") }
         if enabled {
             if let error = validation { pause(message: error) }
+            else if !AXIsProcessTrusted() { pause(message: "辅助功能权限已撤销，已暂停。") }
             else {
                 engine.router = router
                 if enabled { status = runningStatus }
@@ -91,12 +110,16 @@ final class Model: ObservableObject {
         if enabled { pause(); return }
         if let error = validation { status = error; return }
         guard AXIsProcessTrusted() else { status = "请先授权辅助功能，再点击启用。"; return }
-        saveAndApply(); engine.router = router
+        saveAndApply(); start()
+    }
+    private func start() {
+        engine.router = router
         enabled = engine.start()
         status = enabled ? runningStatus : "无法监听鼠标，请检查辅助功能权限后重新打开。"
         stateChanged?()
     }
     func pause(message: String = "已暂停 · 系统排列保持不变") {
+        resumeAfterDisplayChange = false
         engine.stop(); enabled = false; status = message; stateChanged?()
     }
     func authorize() {

@@ -108,7 +108,7 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 number("触发与保护范围", value: $model.config.corner, unit: "pt")
-                Text("仅保护已配置并接管的主屏调度中心触发角；未配置角落可正常跨屏。默认 48，设为 0 可关闭。进入保护区域即可触发；向屏幕内部移动即释放。按住 Shift 移动可随时越过保护。其他触发角动作仍由系统处理。")
+                Text("仅保护已配置并接管的主屏调度中心触发角；未配置角落可正常跨屏。默认 48，设为 0 可关闭。移动到角点，或在保护范围内向被遮挡的角落外推即可触发；向屏幕内部移动即释放。按住 Shift 移动可随时越过保护。其他触发角动作仍由系统处理。")
                     .font(.caption).foregroundStyle(.secondary)
             }.padding(.top, 12)
         }.font(.callout)

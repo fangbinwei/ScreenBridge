@@ -13,7 +13,10 @@ public struct Surface {
 public enum Crossing {
     case none
     case move(CGPoint)
+    /// Keep the pointer at a protected hot corner (inset, may trigger Mission Control).
     case hold(CGPoint)
+    /// Keep the pointer at the source edge where no physical neighbor exists.
+    case stop(CGPoint)
 }
 
 /// Coordinates are Quartz global display points (origin at the main display's top left).
@@ -45,7 +48,7 @@ public enum Mapper {
         let passed = toRight ? proposed.x >= edge : proposed.x < edge
         let clamped = toRight
             ? (proposed.x >= edge - 1 && previous.x + deltaX >= edge)
-            : (proposed.x <= edge && previous.x + deltaX < edge)
+            : (proposed.x < edge + 1 && previous.x + deltaX < edge)
         guard passed || clamped else { return .none }
 
         let sourceY = min(max(proposed.y, source.bounds.minY), source.bounds.maxY - 0.001)
@@ -63,7 +66,7 @@ public enum Mapper {
         let targetY = (physicalY - target.topMM) / target.heightMM * target.bounds.height
         // No physical screen exists at this height: keep the pointer at the source edge.
         guard targetY >= 0, targetY < target.bounds.height else {
-            return source.bounds.contains(proposed) ? .none : .hold(held)
+            return source.bounds.contains(proposed) ? .none : .stop(held)
         }
         // Preserve real overshoot in physical distance. A clamped event enters 1pt in.
         let overshoot = max(1, toRight ? proposed.x - edge : edge - proposed.x)

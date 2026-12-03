@@ -10,7 +10,11 @@ final class CursorEngine {
     var onFailure: ((String) -> Void)?
     var router: ScreenRouter? {
         didSet {
-            if session != nil && !start() { onFailure?("无法重新启用鼠标监听。") }
+            // Hand a running session its new configuration on its own thread instead
+            // of tearing down the tap for every settings change. Paused: nothing to do.
+            guard let session, let router else { return }
+            let corners = HotCornerSupport.read(screens: router.screens, cornerProtection: router.configuration.corner)
+            if !session.update(router: router, corners: corners) && !start() { onFailure?("无法重新启用鼠标监听。") }
         }
     }
 
@@ -43,10 +47,11 @@ final class CursorEngine {
 }
 
 private final class CursorSession {
-    private let router: ScreenRouter
+    // Replaced only on the run-loop thread (see update).
+    private var router: ScreenRouter
     private let failure: (String) -> Void
     private let activateCorner: () -> Void
-    private let cornerSupport: HotCornerSupport
+    private var cornerSupport: HotCornerSupport
     private var hotCorners: HotCornerGate
     private var cornerBarrier: CornerBarrier
     private let lifecycle = NSLock()
@@ -73,6 +78,8 @@ private final class CursorSession {
     private var burstStart: UInt64 = 0
     private var burstCount = 0
     private var pressedButtons: UInt32 = 0
+    private var timeoutTimes: [CFAbsoluteTime] = []
+    private var timeoutRecoveries = 0, buttonResyncs = 0, configurationUpdates = 0
 
     init(router: ScreenRouter, corners: HotCornerSupport, activateCorner: @escaping () -> Void,
          failure: @escaping (String) -> Void) {
@@ -104,6 +111,32 @@ private final class CursorSession {
             CFRunLoopWakeUp(loop)
         }
         lifecycle.unlock()
+    }
+
+    /// Apply a new configuration on the event thread. Returns false when the
+    /// session is not running, so the caller can start a fresh one.
+    func update(router: ScreenRouter, corners: HotCornerSupport) -> Bool {
+        lifecycle.lock(); defer { lifecycle.unlock() }
+        guard let loop, !stopping else { return false }
+        CFRunLoopPerformBlock(loop, CFRunLoopMode.commonModes.rawValue) { [self] in
+            guard !failed else { return }
+            self.router = router
+            cornerSupport = corners
+            hotCorners = HotCornerGate(bounds: corners.bounds, targets: corners.targets, radius: router.configuration.corner)
+            cornerBarrier = CornerBarrier(bounds: corners.bounds, band: router.configuration.corner)
+            resetMotionState()
+            configurationUpdates += 1
+        }
+        CFRunLoopWakeUp(loop)
+        return true
+    }
+
+    /// Forget coordinates that may describe a previous layout or a lost stretch of input.
+    private func resetMotionState() {
+        cornerBarrier.clear()
+        continuity = PointerContinuity()
+        pendingPlacement = nil
+        burstCount = 0
     }
 
     private func run(ready: DispatchSemaphore) {
@@ -138,11 +171,26 @@ private final class CursorSession {
         lifecycle.unlock()
         ready.signal()
         if shouldRun { CFRunLoopRun() }
+        // Unpublish first so stop() and update() never touch an invalidated port.
+        lifecycle.lock(); tap = nil; loop = nil; lifecycle.unlock()
         CGEvent.tapEnable(tap: port, enable: false)
         CFMachPortInvalidate(port)
         CFRunLoopRemoveSource(currentLoop, runSource, .commonModes)
-        lifecycle.lock(); tap = nil; loop = nil; lifecycle.unlock()
         saveDiagnostics()
+    }
+
+    /// A busy system can disable the tap once in a while; turn it back on. Give up
+    /// only when it keeps happening. Wall-clock time keeps counting across sleep.
+    private func recoverFromTimeout() -> Bool {
+        let now = CFAbsoluteTimeGetCurrent()
+        timeoutTimes = timeoutTimes.filter { now - $0 < 60 } + [now]
+        guard timeoutTimes.count <= 3, let tap else { return false }
+        CGEvent.tapEnable(tap: tap, enable: true)
+        guard CGEvent.tapIsEnabled(tap: tap) else { return false }
+        // The notification's own location is not a real pointer position.
+        resetMotionState()
+        timeoutRecoveries += 1
+        return true
     }
 
     private func fail(_ message: String) {
@@ -159,9 +207,10 @@ private final class CursorSession {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             // Explicitly stopping a tap can itself deliver a disabled notification.
             lifecycle.lock(); let isStopping = stopping; lifecycle.unlock()
-            if !isStopping {
+            if !isStopping && !failed {
+                if type == .tapDisabledByTimeout && recoverFromTimeout() { return Unmanaged.passUnretained(event) }
                 fail(type == .tapDisabledByTimeout
-                     ? "鼠标监听超时，已恢复正常鼠标移动。"
+                     ? "鼠标监听多次超时，已恢复正常鼠标移动。"
                      : "系统已停用鼠标监听，已恢复正常鼠标移动。")
             }
             return Unmanaged.passUnretained(event)
@@ -193,6 +242,16 @@ private final class CursorSession {
             }
         default: break
         }
+        // A button release can be missed (lock screen, sleep, device unplugged while
+        // pressed). Moves without a drag type are rare while a button is down, so
+        // re-check the real state only on this slow path to avoid a silent pause.
+        if type == .mouseMoved && pressedButtons != 0 {
+            for number in 0..<32 where pressedButtons & (UInt32(1) << number) != 0 {
+                let down = CGMouseButton(rawValue: UInt32(number))
+                    .map { CGEventSource.buttonState(.combinedSessionState, button: $0) } ?? false
+                if !down { pressedButtons &= ~(UInt32(1) << number); buttonResyncs += 1 }
+            }
+        }
         // Dragging always belongs to macOS, including events queued during a crossing.
         guard type == .mouseMoved, pressedButtons == 0 else {
             cornerBarrier.clear()
@@ -214,7 +273,12 @@ private final class CursorSession {
         guard let previous else { return Unmanaged.passUnretained(event) }
         let delta = CGPoint(x: event.getDoubleValueField(.mouseEventDeltaX),
                             y: event.getDoubleValueField(.mouseEventDeltaY))
-        if cornerBarrier.shouldBypass(point: point, delta: delta, escape: event.flags.contains(.maskShift)) {
+        // An active corner is released the same way the router stops protecting it:
+        // Shift held for a corner that does not require it, or its modifiers let go.
+        let escape = cornerBarrier.active.map { active in
+            !(cornerSupport.targets.first { $0.corner == active }?.matches(flags: event.flags.rawValue) ?? false)
+        } ?? false
+        if cornerBarrier.shouldBypass(point: point, delta: delta, escape: escape) {
             hotCorners.rearmIfAway(point: point)
             return Unmanaged.passUnretained(event)
         }
@@ -234,6 +298,38 @@ private final class CursorSession {
             }
             return false
         }
+        // Event coordinates and WindowServer's visible pointer are separate.
+        // Synchronize the relative-input origin only when the pointer is kept on
+        // the source; ordinary crossings in protection-only mode pass unchanged.
+        func keep(at target: CGPoint, corner: Bool) -> Unmanaged<CGEvent>? {
+            holds += 1
+            // Ignore zero-delta positioning echoes to prevent a feedback loop.
+            guard delta.x != 0 || delta.y != 0 else {
+                continuity.observe(target)
+                return nil
+            }
+            guard SBPointerPlace(pointerConnection, target.x, target.y) == 0 else {
+                fail("无法同步触发角指针位置，保护已暂停。")
+                return Unmanaged.passUnretained(event)
+            }
+            // Same cutoff as a crossing: input queued before the placement still
+            // describes the old origin and must not pull the pointer back out.
+            let completed = DispatchTime.now().uptimeNanoseconds
+            pendingPlacement = (target, completed)
+            continuity.relocated(to: target, at: completed)
+            pointerPlacements += 1
+            if corner {
+                if enteredCorner(at: target, pushed: true) { activateCorner() }
+            } else {
+                hotCorners.rearmIfAway(point: target)
+            }
+            return nil
+        }
+        func rounded(_ point: CGPoint, inset clearance: Double?) -> CGPoint {
+            guard let screen = router.screens.first(where: { $0.bounds.contains(point) }) else { return point }
+            let kept = clearance.map { CornerStop.point(point, in: screen.bounds, clearance: $0) } ?? point
+            return PointerDestination.rounded(kept, in: screen.bounds) ?? kept
+        }
         switch result {
         case .none:
             if enteredCorner(at: point, pushed: false) { activateCorner() }
@@ -247,27 +343,11 @@ private final class CursorSession {
             destination = rounded
             hotCorners.rearmIfAway(point: destination)
         case .hold(let boundary):
-            let target = router.screens.first(where: { $0.bounds.contains(boundary) })
-                .map { CornerStop.point(boundary, in: $0.bounds, clearance: min(24, router.configuration.corner / 2)) } ?? boundary
-            holds += 1
-            // Event coordinates and WindowServer's visible pointer are separate.
-            // Synchronize the relative-input origin only for protected corners.
-            // Ordinary crossings in protection-only mode pass through unchanged.
-            // Ignore zero-delta positioning echoes to prevent a feedback loop.
-            guard delta.x != 0 || delta.y != 0 else {
-                continuity.observe(target)
-                return nil
-            }
-            pendingPlacement = (target, began)
-            guard SBPointerPlace(pointerConnection, target.x, target.y) == 0 else {
-                fail("无法同步触发角指针位置，保护已暂停。")
-                return Unmanaged.passUnretained(event)
-            }
-            pointerPlacements += 1
-            continuity.observe(target)
-            if enteredCorner(at: target, pushed: true) { activateCorner() }
-            return nil
-
+            // Protected corner: leave room for the rendered pointer image.
+            return keep(at: rounded(boundary, inset: min(24, router.configuration.corner / 2)), corner: true)
+        case .stop(let boundary):
+            // No physical neighbor at this height: stay at the edge itself.
+            return keep(at: rounded(boundary, inset: nil), corner: false)
         }
         guard abs(destination.x - point.x) > 0.01 || abs(destination.y - point.y) > 0.01 else {
             return Unmanaged.passUnretained(event)
@@ -294,7 +374,10 @@ private final class CursorSession {
 
     private func saveDiagnostics() {
         // Summary counts only; never record pointer coordinates or other input.
-        let values: [String: Any] = ["version": "0.2.12", "mouseEvents": moves,
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
+        let values: [String: Any] = ["version": version, "mouseEvents": moves,
+            "timeoutRecoveries": timeoutRecoveries, "buttonResyncs": buttonResyncs,
+            "configurationUpdates": configurationUpdates,
             "convertedTimestamps": convertedTimestamps, "unknownTimestamps": unknownTimestamps,
             "pointerPlacements": pointerPlacements,
             "tapLocation": "hid", "positionCorrection": router.configuration.correctCursor,

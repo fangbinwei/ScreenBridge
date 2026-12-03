@@ -53,7 +53,10 @@ final class MappingTests {
     func testNoDestinationAtPhysicalHeightHoldsPointer() {
         let result = Mapper.cross(previous: CGPoint(x: 1921, y: 200), proposed: CGPoint(x: 1915, y: 200),
                                   deltaX: -6, left: left, right: right, corner: 20)
-        guard case .hold = result else { return XCTFail("Cannot cross beyond physical overlap") }
+        // An edge stop, not a corner hold: no 24 pt inset and no hot-corner activation.
+        guard case .stop(let p) = result else { return XCTFail("Cannot cross beyond physical overlap") }
+        XCTAssertEqual(p.x, 1920)
+        XCTAssertEqual(p.y, 200)
     }
     func testMixedDensityUsesPhysicalHeight() {
         let dense = Surface(bounds: CGRect(x: 1920, y: -300, width: 1440, height: 2560), heightMM: 480, topMM: -105)
@@ -100,7 +103,7 @@ enum MappingChecks {
         tests.testNegativeGlobalCoordinates()
         tests.testInvalidHeightFailsOpen()
         tests.testZeroProtectionAllowsCorner()
-        let total = 10 + runRoutingChecks() + runContinuityChecks() + runHotCornerChecks()
+        let total = 10 + runRoutingChecks() + runContinuityChecks() + runHotCornerChecks() + runReviewChecks()
         print("\(total) mapping checks: \(failures == 0 ? "PASS" : "FAIL (\(failures) assertions)")")
         exit(failures == 0 ? 0 : 1)
     }

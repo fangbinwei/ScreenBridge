@@ -4,8 +4,20 @@ import CoreGraphics
 public struct PhysicalSize: Codable, Equatable {
     public var width: Double
     public var height: Double
-    public init(width: Double, height: Double) { self.width = width; self.height = height }
+    /// Display orientation when the size was saved; nil for legacy values.
+    public var landscape: Bool?
+    public init(width: Double, height: Double, landscape: Bool? = nil) {
+        self.width = width; self.height = height; self.landscape = landscape
+    }
     public var valid: Bool { [width, height].allSatisfy { $0.isFinite && $0 >= 50 && $0 <= 3000 } }
+    /// Follow a display rotation. Only the recorded orientation decides, so an
+    /// intermediate value typed by the user (width < height on a landscape
+    /// display) is never swapped. Square displays (nil) never swap.
+    public func oriented(toLandscape landscape: Bool?) -> PhysicalSize {
+        guard let landscape else { return self }
+        guard (self.landscape ?? (width > height)) != landscape else { return self }
+        return PhysicalSize(width: height, height: width, landscape: landscape)
+    }
 }
 
 public struct ScreenNode {
@@ -159,13 +171,7 @@ public struct ScreenRouter {
         var candidates: [(time: Double, native: Bool, id: String, result: Crossing)] = []
         for link in links where link.contains(source.id) {
             let forward = link.first.id == source.id
-            let tangent = link.vertical ? proposed.x : proposed.y
-            let competing = links.contains { $0.id != link.id && sameEdge(link, $0, screen: source.id) }
-            // On a split edge, honor macOS's routing segments. A single neighbor can
-            // use the exposed part of that edge too, preserving offset hot-corner layouts.
-            if competing && !(tangent >= link.sharedStart && tangent < link.sharedEnd) { continue }
-            let calibration = configuration.pairs[link.id] ?? .init()
-            let origin = link.secondOrigin(calibration: calibration, branching: branching(link))
+            let destination = forward ? link.second : link.first
             func transformed(_ rect: CGRect) -> CGRect {
                 link.vertical ? CGRect(x: rect.minY, y: rect.minX, width: rect.height, height: rect.width) : rect
             }
@@ -174,6 +180,20 @@ public struct ScreenRouter {
             }
             let p = transformed(previous), q = transformed(proposed)
             let d = link.vertical ? delta.y : delta.x
+            let bounds = transformed(source.bounds)
+            let competing = links.contains { $0.id != link.id && sameEdge(link, $0, screen: source.id) }
+            // On a split edge, honor macOS's routing segments. A single neighbor can
+            // use the exposed part of that edge too, preserving offset hot-corner layouts.
+            // Judge the segment where the movement meets the edge, not where it ends:
+            // a diagonal through the corner can end beyond the source's tangent range.
+            if competing && !destination.bounds.contains(proposed) {
+                let edge = forward ? bounds.maxX : bounds.minX
+                let t = q.x == p.x ? 1 : min(1, max(0, (edge - p.x) / (q.x - p.x)))
+                let tangent = min(max(p.y + t * (q.y - p.y), bounds.minY), bounds.maxY - 0.001)
+                if !(tangent >= link.sharedStart && tangent < link.sharedEnd) { continue }
+            }
+            let calibration = configuration.pairs[link.id] ?? .init()
+            let origin = link.secondOrigin(calibration: calibration, branching: branching(link))
             let a = Surface(bounds: transformed(link.first.bounds), heightMM: link.firstLength, topMM: 0)
             let b = Surface(bounds: transformed(link.second.bounds), heightMM: link.secondLength, topMM: origin)
             // Rotation swaps the normal and tangent axes. Only the configured
@@ -189,18 +209,19 @@ public struct ScreenRouter {
             switch result {
             case .none: continue
             case .hold(let point): mapped = .hold(transformed(point))
+            case .stop(let point): mapped = .stop(transformed(point))
             case .move(let point): mapped = .move(transformed(point))
             }
-            let bounds = transformed(source.bounds)
             let distance = forward ? bounds.maxX - p.x : p.x - bounds.minX
             let movement = max(abs(q.x - p.x), abs(d), 0.001)
-            let destination = forward ? link.second : link.first
             candidates.append((max(0, distance) / movement, destination.bounds.contains(proposed), link.id, mapped))
         }
-        // First boundary wins for diagonal movement; native target breaks ties.
+        // The screen macOS already placed the pointer on wins (an L-shaped layout
+        // must not divert it to a perpendicular neighbor); otherwise the first
+        // boundary reached by a diagonal wins.
         return candidates.sorted {
-            if abs($0.time - $1.time) > 0.000001 { return $0.time < $1.time }
             if $0.native != $1.native { return $0.native }
+            if abs($0.time - $1.time) > 0.000001 { return $0.time < $1.time }
             return $0.id < $1.id
         }.first?.result ?? .none
     }

@@ -10,12 +10,16 @@ struct Display: Identifiable {
     let bounds: CGRect
     let size: PhysicalSize
     var heightMM: Double { size.height }
+    /// nil for a square display, which has no orientation to follow.
+    var landscape: Bool? { bounds.width == bounds.height ? nil : bounds.width > bounds.height }
     var label: String { "\(name) · \(Int(bounds.width))×\(Int(bounds.height))" }
     static func all() -> [Display] {
         NSScreen.screens.compactMap { screen -> Display? in
             guard let n = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
             let number = n.uint32Value
-            guard CGDisplayIsInMirrorSet(number) == 0,
+            // Skip only displays that mirror another one; the source of a mirror
+            // set is still a normal desktop (CGDisplayIsInMirrorSet covers both).
+            guard CGDisplayMirrorsDisplay(number) == kCGNullDirectDisplay,
                   let displayUUID = CGDisplayCreateUUIDFromDisplayID(number) else { return nil }
             let uuid = displayUUID.takeRetainedValue()
             let id = CFUUIDCreateString(nil, uuid)! as String
@@ -23,7 +27,8 @@ struct Display: Identifiable {
             let bounds = CGDisplayBounds(number)
             // CGDisplayScreenSize already reflects rotation on current macOS. Normalize
             // orientation against bounds instead of swapping a second time at 90 degrees.
-            let sameOrientation = (size.width > size.height) == (bounds.width > bounds.height)
+            let sameOrientation = bounds.width == bounds.height
+                || (size.width > size.height) == (bounds.width > bounds.height)
             let height = sameOrientation ? size.height : size.width
             let width = sameOrientation ? size.width : size.height
             return Display(id: id, number: number, name: screen.localizedName,
@@ -98,7 +103,9 @@ enum ScreenBridgeApp {
                 let b = displays.first { $0.id == link.second.id }!.name
                 print("\(link.vertical ? "Vertical" : "Horizontal"): \(a) ↔ \(b)")
             }
-            let corners = HotCornerSupport.read(screens: nodes, cornerProtection: 20)
+            let saved = BridgeConfiguration.load(UserDefaults.standard.data(forKey: "configuration"))
+            print("Corner protection: \(saved.corner) pt")
+            let corners = HotCornerSupport.read(screens: nodes, cornerProtection: saved.corner)
             print(corners.summary)
             for target in corners.targets {
                 print("Mission Control fallback: \(target.corner.rawValue), modifiers=\(target.modifiers)")
