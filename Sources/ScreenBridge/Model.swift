@@ -91,11 +91,8 @@ final class Model: ObservableObject {
             waitingForDisplays = true
             return saveAndApply()
         }
-        if enabled {
-            saveAndApply()   // Hands the running session the new arrangement.
-        } else {
-            saveAndApply(); start()
-        }
+        // Running: hands the session the new arrangement. Waiting: resumes.
+        saveAndApply()
     }
     func saveAndApply() {
         if let data = try? JSONEncoder().encode(config) { UserDefaults.standard.set(data, forKey: "configuration") }
@@ -106,6 +103,9 @@ final class Model: ObservableObject {
                 engine.router = router
                 if enabled { status = runningStatus }
             }
+        } else if waitingForDisplays && validation == nil && AXIsProcessTrusted() {
+            // The arrangement recovered, or a settings fix made it valid again.
+            return start()
         }
         stateChanged?()
     }

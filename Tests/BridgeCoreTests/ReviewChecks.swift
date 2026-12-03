@@ -49,13 +49,16 @@ func runReviewChecks() -> Int {
     check("A diagonal sent as alternating single-axis events keeps the barrier") {
         var barrier = CornerBarrier(bounds: main, band: 48)
         barrier.arm(.topRight)
-        for delta in [CGPoint(x: 0, y: 1), CGPoint(x: 3, y: 0), CGPoint(x: 0, y: 1), CGPoint(x: 2, y: 0), CGPoint(x: 0, y: 1)] {
+        for delta in [CGPoint(x: 0, y: 1), CGPoint(x: 3, y: 0), CGPoint(x: 0, y: 1), CGPoint(x: 2, y: 0),
+                      CGPoint(x: 0, y: 1), CGPoint(x: 1, y: 0)] {
             if barrier.shouldBypass(point: CGPoint(x: 2024, y: 24), delta: delta, escape: false) || barrier.active == nil {
                 return XCTFail("Interleaved \(delta) released the barrier")
             }
         }
-        // Steady inward motion still releases quickly.
-        _ = barrier.shouldBypass(point: CGPoint(x: 2023, y: 24), delta: CGPoint(x: -1, y: 0), escape: false)
+        // Steady inward motion still releases quickly: 1 pt is not enough, 2 pt is.
+        if barrier.shouldBypass(point: CGPoint(x: 2023, y: 24), delta: CGPoint(x: -1, y: 0), escape: false) {
+            XCTFail("A single inward point released")
+        }
         if !barrier.shouldBypass(point: CGPoint(x: 2022, y: 24), delta: CGPoint(x: -1, y: 0), escape: false) {
             XCTFail("Two inward points did not release")
         }
