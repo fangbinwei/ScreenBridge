@@ -9,7 +9,9 @@ struct HotCornerSupport {
         return Set(targets.filter { $0.matches(flags: flags) }.map(\.corner))
     }
     var summary: String {
-        targets.isEmpty ? "原生触发角沿用系统设置。" : "已接管主屏被邻屏遮挡的调度中心触发角。"
+        guard !targets.isEmpty else { return "原生触发角沿用系统设置。" }
+        let list = targets.map { "\($0.corner.label)（\(CornerActions.name($0.action) ?? "未知")）" }.joined(separator: "、")
+        return "已接管主屏被邻屏遮挡的触发角：\(list)。"
     }
     static func read(screens: [ScreenNode], cornerProtection: Double) -> Self {
         let bounds = CGDisplayBounds(CGMainDisplayID())
@@ -18,21 +20,21 @@ struct HotCornerSupport {
         let neighbors = screens.map(\.bounds).filter { $0 != bounds }
         let settings = UserDefaults.standard.persistentDomain(forName: "com.apple.dock") ?? [:]
         let targets = ScreenCorner.allCases.compactMap { corner -> HotCornerTarget? in
-            // Only the user's existing Mission Control action is supported. Other
-            // actions (lock, sleep, etc.) must never be silently substituted.
-            guard cornerProtection > 0,
-                  (settings["wvous-\(corner.rawValue)-corner"] as? NSNumber)?.intValue == 2,
+            // Every action the user set on a corner that a neighbor covers is taken over,
+            // as long as this app can perform it (see CornerActions).
+            let action = (settings["wvous-\(corner.rawValue)-corner"] as? NSNumber)?.intValue ?? 0
+            guard cornerProtection > 0, CornerActions.name(action) != nil,
                   corner.isCovered(in: bounds, by: neighbors) else { return nil }
             let modifiers = (settings["wvous-\(corner.rawValue)-modifier"] as? NSNumber)?.uint64Value ?? 0
-            return HotCornerTarget(corner: corner, modifiers: modifiers)
+            return HotCornerTarget(corner: corner, modifiers: modifiers, action: action)
         }
         return Self(bounds: bounds, targets: targets)
     }
     /// What each corner of the main display does, for the on-screen overview.
     enum CornerState: Equatable {
-        case takenOver                 // covered Mission Control corner handled here
-        case native(String)            // exposed corner with a system action
-        case coveredUnsupported(String) // covered corner whose action this app does not take over
+        case takenOver(String)          // covered corner whose action is performed here
+        case native(String)             // exposed corner with a system action
+        case coveredUnsupported(String) // covered corner with an action this app cannot perform
         case unset
     }
     static func overview(screens: [ScreenNode]) -> [(corner: ScreenCorner, state: CornerState)] {
@@ -41,18 +43,16 @@ struct HotCornerSupport {
         let settings = UserDefaults.standard.persistentDomain(forName: "com.apple.dock") ?? [:]
         return ScreenCorner.allCases.map { corner in
             let action = (settings["wvous-\(corner.rawValue)-corner"] as? NSNumber)?.intValue ?? 0
-            guard let name = actionNames[action] else { return (corner, .unset) }
-            guard corner.isCovered(in: bounds, by: neighbors) else { return (corner, .native(name)) }
-            return (corner, action == 2 ? .takenOver : .coveredUnsupported(name))
+            guard action > 1 else { return (corner, .unset) }
+            let name = CornerActions.name(action)
+            guard corner.isCovered(in: bounds, by: neighbors) else { return (corner, .native(name ?? "动作 \(action)")) }
+            return (corner, name.map { .takenOver($0) } ?? .coveredUnsupported("动作 \(action)"))
         }
     }
-    /// System Settings › Desktop & Dock › Hot Corners actions (com.apple.dock wvous-*-corner).
-    private static let actionNames: [Int: String] = [
-        2: "调度中心", 3: "应用程序窗口", 4: "桌面", 5: "启动屏幕保护程序", 6: "停用屏幕保护程序",
-        7: "Dashboard", 10: "显示器进入睡眠", 11: "启动台", 12: "通知中心", 13: "锁定屏幕", 14: "快速备忘录"
-    ]
-    static func openMissionControl() {
-        let url = URL(fileURLWithPath: "/System/Applications/Mission Control.app")
-        NSWorkspace.shared.openApplication(at: url, configuration: .init())
+}
+
+extension ScreenCorner {
+    var label: String {
+        switch self { case .topLeft: "左上"; case .topRight: "右上"; case .bottomLeft: "左下"; case .bottomRight: "右下" }
     }
 }

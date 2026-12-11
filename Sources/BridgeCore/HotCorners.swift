@@ -19,7 +19,11 @@ public enum ScreenCorner: String, CaseIterable {
 public struct HotCornerTarget {
     public let corner: ScreenCorner
     public let modifiers: UInt64
-    public init(corner: ScreenCorner, modifiers: UInt64) { self.corner = corner; self.modifiers = modifiers }
+    /// The Dock's hot-corner action code (com.apple.dock wvous-*-corner), e.g. 2 = Mission Control.
+    public let action: Int
+    public init(corner: ScreenCorner, modifiers: UInt64, action: Int = 2) {
+        self.corner = corner; self.modifiers = modifiers; self.action = action
+    }
     /// Shift is the user's "cross anyway" key, matching CGEventFlags.maskShift and
     /// the Dock's hot-corner modifier value.
     public static let shift: UInt64 = 0x20000

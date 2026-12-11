@@ -23,10 +23,10 @@ final class CursorEngine {
         guard let router else { return false }
         let token = generation
         let corners = HotCornerSupport.read(screens: router.screens, cornerProtection: router.configuration.corner)
-        let next = CursorSession(router: router, corners: corners, activateCorner: { [weak self] in
+        let next = CursorSession(router: router, corners: corners, activateCorner: { [weak self] target, bounds in
             DispatchQueue.main.async {
                 guard let self, self.generation == token else { return }
-                HotCornerSupport.openMissionControl()
+                CornerActions.perform(target, in: bounds)
             }
         }) { [weak self] message in
             DispatchQueue.main.async {
@@ -50,7 +50,7 @@ private final class CursorSession {
     // Replaced only on the run-loop thread (see update).
     private var router: ScreenRouter
     private let failure: (String) -> Void
-    private let activateCorner: () -> Void
+    private let activateCorner: (HotCornerTarget, CGRect) -> Void
     private var cornerSupport: HotCornerSupport
     private var hotCorners: HotCornerGate
     private var cornerBarrier: CornerBarrier
@@ -82,7 +82,7 @@ private final class CursorSession {
     private var timeoutTimes: [CFAbsoluteTime] = []
     private var timeoutRecoveries = 0, buttonResyncs = 0, configurationUpdates = 0
 
-    init(router: ScreenRouter, corners: HotCornerSupport, activateCorner: @escaping () -> Void,
+    init(router: ScreenRouter, corners: HotCornerSupport, activateCorner: @escaping (HotCornerTarget, CGRect) -> Void,
          failure: @escaping (String) -> Void) {
         self.router = router
         self.cornerSupport = corners
@@ -318,12 +318,12 @@ private final class CursorSession {
                                   protectedCorners: cornerSupport.protectedCorners(previous: previous, flags: event.flags.rawValue))
         }
         let destination: CGPoint
-        func enteredCorner(at point: CGPoint) -> Bool {
-            if let corner = hotCorners.activation(previous: previous, point: point, flags: event.flags.rawValue) {
-                cornerBarrier.arm(corner)
-                return true
-            }
-            return false
+        /// Activates the corner's own action (whatever the user set for it in System Settings).
+        func enterCorner(at point: CGPoint) {
+            guard let corner = hotCorners.activation(previous: previous, point: point, flags: event.flags.rawValue),
+                  let target = cornerSupport.targets.first(where: { $0.corner == corner }) else { return }
+            cornerBarrier.arm(corner)
+            activateCorner(target, cornerSupport.bounds)
         }
         // Event coordinates and WindowServer's visible pointer are separate.
         // Synchronize the relative-input origin only when the pointer is kept on
@@ -345,7 +345,7 @@ private final class CursorSession {
             pendingPlacement = (target, completed)
             continuity.relocated(to: target, at: completed)
             pointerPlacements += 1
-            if enteredCorner(at: target) { activateCorner() }
+            enterCorner(at: target)
             return nil
         }
         func rounded(_ point: CGPoint) -> CGPoint {
@@ -354,7 +354,7 @@ private final class CursorSession {
         }
         switch result {
         case .none:
-            if enteredCorner(at: point) { activateCorner() }
+            enterCorner(at: point)
             return Unmanaged.passUnretained(event)
         case .move(let target):
             guard let screen = router.screens.first(where: { $0.bounds.contains(target) }),

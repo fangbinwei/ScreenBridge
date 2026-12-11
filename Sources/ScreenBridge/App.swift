@@ -114,7 +114,7 @@ enum ScreenBridgeApp {
             let corners = HotCornerSupport.read(screens: nodes, cornerProtection: saved.corner)
             print(corners.summary)
             for target in corners.targets {
-                print("Mission Control fallback: \(target.corner.rawValue), modifiers=\(target.modifiers)")
+                print("Corner takeover: \(target.corner.rawValue) = \(CornerActions.name(target.action) ?? "?"), modifiers=\(target.modifiers)")
             }
             print("Accessibility: \(AXIsProcessTrusted())")
             return

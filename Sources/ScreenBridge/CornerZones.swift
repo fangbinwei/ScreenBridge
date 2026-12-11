@@ -18,6 +18,7 @@ struct CornerZonesCanvas: View {
                 let bottom = corner == .bottomLeft || corner == .bottomRight
                 let edgeLabel = CGPoint(x: right ? size.width - 10 : 10, y: bottom ? size.height - 40 : 18)
                 let edgeAnchor = UnitPoint(x: right ? 1 : 0, y: 0.5)
+                var actionName = ""
                 switch state {
                 case .unset:
                     Overlay.badge("未设置", color: .gray, at: edgeLabel, anchor: edgeAnchor, in: &context)
@@ -26,10 +27,10 @@ struct CornerZonesCanvas: View {
                     Overlay.badge("系统原生 · \(action)", color: .blue, at: edgeLabel, anchor: edgeAnchor, in: &context)
                     continue
                 case .coveredUnsupported(let action):
-                    Overlay.badge("\(action) · 被邻屏挡住，系统已失效", color: .gray, at: edgeLabel, anchor: edgeAnchor, in: &context)
+                    Overlay.badge("\(action) · 被邻屏挡住，暂不支持接管", color: .gray, at: edgeLabel, anchor: edgeAnchor, in: &context)
                     continue
-                case .takenOver:
-                    break
+                case .takenOver(let action):
+                    actionName = action
                 }
                 func square(_ side: Double) -> CGRect {
                     CGRect(x: right ? size.width - side : 0, y: bottom ? size.height - side : 0, width: side, height: side)
@@ -39,7 +40,7 @@ struct CornerZonesCanvas: View {
                 let anchor = UnitPoint(x: right ? 1 : 0, y: 0.5)
                 let firstY = bottom ? size.height - 40 : 18
                 guard band > 0 else {
-                    Overlay.badge("调度中心 · 保护已关闭，被邻屏挡住而失效", color: .gray, at: edgeLabel,
+                    Overlay.badge("\(actionName) · 保护已关闭，被邻屏挡住而失效", color: .gray, at: edgeLabel,
                                   anchor: edgeAnchor, in: &context)
                     continue
                 }
@@ -47,7 +48,7 @@ struct CornerZonesCanvas: View {
                 context.fill(protection, with: .color(.orange.opacity(0.22)))
                 context.stroke(protection, with: .color(.orange), style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
                 context.fill(Path(square(reach)), with: .color(.red))
-                Overlay.badge("保护区域 \(Int(band.rounded())) pt", color: .orange, at: CGPoint(x: x, y: firstY),
+                Overlay.badge("\(actionName) · 保护区域 \(Int(band.rounded())) pt", color: .orange, at: CGPoint(x: x, y: firstY),
                               anchor: anchor, in: &context)
                 Overlay.badge("触发区域 \(Int(reach.rounded())) pt", color: .red,
                               at: CGPoint(x: x, y: firstY + (bottom ? -26 : 26)), anchor: anchor, in: &context)
