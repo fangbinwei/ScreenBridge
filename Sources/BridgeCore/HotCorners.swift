@@ -52,14 +52,16 @@ public struct HotCornerGate {
             if abs(point.x - p.x) > radius + 16 || abs(point.y - p.y) > radius + 16 { latched.remove(corner) }
         }
     }
-    public mutating func visit(previous: CGPoint, point: CGPoint, flags: UInt64, pushed: Bool = false) -> Bool {
-        activation(previous: previous, point: point, flags: flags, pushed: pushed) != nil
+    public mutating func visit(previous: CGPoint, point: CGPoint, flags: UInt64) -> Bool {
+        activation(previous: previous, point: point, flags: flags) != nil
     }
-    /// `pushed` is true only when the router held an outward crossing at the corner.
-    public mutating func activation(previous: CGPoint, point: CGPoint, flags: UInt64, pushed: Bool = false) -> ScreenCorner? {
+    /// Only the corner itself triggers, whether the pointer moved there freely or was
+    /// held at the edge while pushing: the protection band blocks crossings, it is not
+    /// a larger trigger area. Held at the edge, the pointer slides into the corner.
+    public mutating func activation(previous: CGPoint, point: CGPoint, flags: UInt64) -> ScreenCorner? {
         rearmIfAway(point: point)
         guard radius > 0, bounds.contains(previous), bounds.contains(point) else { return nil }
-        let reach = pushed ? radius : min(radius, Self.touchReach)
+        let reach = min(radius, Self.touchReach)
         for target in targets where !latched.contains(target.corner) {
             let p = target.corner.point(in: bounds)
             if abs(point.x - p.x) < reach && abs(point.y - p.y) < reach && target.matches(flags: flags) {

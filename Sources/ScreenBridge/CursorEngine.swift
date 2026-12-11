@@ -315,8 +315,8 @@ private final class CursorSession {
                                   protectedCorners: cornerSupport.protectedCorners(previous: previous, flags: event.flags.rawValue))
         }
         let destination: CGPoint
-        func enteredCorner(at point: CGPoint, pushed: Bool) -> Bool {
-            if let corner = hotCorners.activation(previous: previous, point: point, flags: event.flags.rawValue, pushed: pushed) {
+        func enteredCorner(at point: CGPoint) -> Bool {
+            if let corner = hotCorners.activation(previous: previous, point: point, flags: event.flags.rawValue) {
                 cornerBarrier.arm(corner)
                 return true
             }
@@ -325,7 +325,7 @@ private final class CursorSession {
         // Event coordinates and WindowServer's visible pointer are separate.
         // Synchronize the relative-input origin only when the pointer is kept on
         // the source; ordinary crossings in protection-only mode pass unchanged.
-        func keep(at target: CGPoint, corner: Bool) -> Unmanaged<CGEvent>? {
+        func keep(at target: CGPoint) -> Unmanaged<CGEvent>? {
             holds += 1
             // Ignore zero-delta positioning echoes to prevent a feedback loop.
             guard delta.x != 0 || delta.y != 0 else {
@@ -333,7 +333,7 @@ private final class CursorSession {
                 return nil
             }
             guard SBPointerPlace(pointerConnection, target.x, target.y) == 0 else {
-                fail(corner ? "无法同步触发角指针位置，保护已暂停。" : "无法同步屏幕边缘指针位置，已自动暂停。")
+                fail("无法同步触发角指针位置，保护已暂停。")
                 return Unmanaged.passUnretained(event)
             }
             // Same cutoff as a crossing: input queued before the placement still
@@ -342,11 +342,7 @@ private final class CursorSession {
             pendingPlacement = (target, completed)
             continuity.relocated(to: target, at: completed)
             pointerPlacements += 1
-            if corner {
-                if enteredCorner(at: target, pushed: true) { activateCorner() }
-            } else {
-                hotCorners.rearmIfAway(point: target)
-            }
+            if enteredCorner(at: target) { activateCorner() }
             return nil
         }
         func rounded(_ point: CGPoint) -> CGPoint {
@@ -355,7 +351,7 @@ private final class CursorSession {
         }
         switch result {
         case .none:
-            if enteredCorner(at: point, pushed: false) { activateCorner() }
+            if enteredCorner(at: point) { activateCorner() }
             return Unmanaged.passUnretained(event)
         case .move(let target):
             guard let screen = router.screens.first(where: { $0.bounds.contains(target) }),
@@ -367,7 +363,7 @@ private final class CursorSession {
             hotCorners.rearmIfAway(point: destination)
         case .hold(let boundary):
             // Protected corner: stop at the edge like an exposed corner, no inset.
-            return keep(at: rounded(boundary), corner: true)
+            return keep(at: rounded(boundary))
         }
         guard abs(destination.x - point.x) > 0.01 || abs(destination.y - point.y) > 0.01 else {
             return Unmanaged.passUnretained(event)

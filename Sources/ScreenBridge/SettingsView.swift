@@ -59,16 +59,19 @@ struct SettingsView: View {
         DisclosureGroup("某次跨屏有偏差？", isExpanded: $tuning) {
             VStack(alignment: .leading, spacing: 12) {
                 if let link {
-                    Picker("微调对象", selection: Binding(get: { self.link?.id ?? "" }, set: { selectedLink = $0 })) {
+                    Picker("微调对象", selection: Binding(get: { self.link?.id ?? "" }, set: { id in
+                        selectedLink = id
+                        if model.guideLink != nil { model.guideLink = id }
+                    })) {
                         ForEach(model.links) { Text(model.title(for: $0)).tag($0.id) }
                     }
                     Text(link.vertical ? "从上屏进入下屏，调整下屏的鼠标落点：" : "从左屏进入右屏，调整右屏的鼠标落点：")
                         .font(.caption).foregroundStyle(.secondary)
                     HStack {
-                        Button { model.nudge(2, link: link.id) } label: {
+                        Button { model.nudge(1, link: link.id) } label: {
                             Label(link.vertical ? "往左一点" : "往上一点", systemImage: link.vertical ? "arrow.left" : "arrow.up")
                         }
-                        Button { model.nudge(-2, link: link.id) } label: {
+                        Button { model.nudge(-1, link: link.id) } label: {
                             Label(link.vertical ? "往右一点" : "往下一点", systemImage: link.vertical ? "arrow.right" : "arrow.down")
                         }
                         Spacer()
@@ -82,14 +85,25 @@ struct SettingsView: View {
                         Text("中心").tag("center")
                         Text(link.vertical ? "右边" : "底边").tag("end")
                     }.pickerStyle(.segmented)
-                    Text("双向同时生效；切换微调对象不会停用其他连接。")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Text("自动：跟随系统设置里的屏幕排列，并按实际尺寸换算。双向同时生效；切换微调对象不会停用其他连接。")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+
                 } else {
                     Text("连接至少两块具有共享边缘的扩展显示器后，可在这里微调。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }.padding(.top, 12)
         }.font(.callout)
+    }
+    private func guidesToggle(_ link: ScreenLink) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("显示对齐线", isOn: Binding(get: { model.guideLink != nil },
+                                            set: { model.guideLink = $0 ? link.id : nil }))
+            Text(model.config.correctCursor
+                 ? "\(model.title(for: link))：三条彩色线跨过两块屏后应连成直线。不直时，在「系统设置 › 显示器 › 排列」里上下拖动屏幕（自动对齐会跟随），或展开下方微调，每次 1 mm。"
+                 : "\(model.title(for: link))：线条位置就是系统跨屏的落点。不直时，在「系统设置 › 显示器 › 排列」里上下拖动屏幕。")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
     }
     private var advancedSettings: some View {
         DisclosureGroup("高级设置", isExpanded: $advanced) {
@@ -140,10 +154,11 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Toggle("跨屏位置校正", isOn: $model.config.correctCursor)
                         Text(model.config.correctCursor
-                             ? "按屏幕实际尺寸校正跨屏落点，默认中心对齐。触发角保护同时生效。"
+                             ? "按屏幕实际尺寸校正跨屏落点，默认跟随系统排列。触发角保护同时生效。"
                              : "只保留触发角保护，普通跨屏移动沿用 macOS。")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
+                    if let link { guidesToggle(link) }
                     if model.config.correctCursor { pairTuning }
                     Divider()
                     advancedSettings

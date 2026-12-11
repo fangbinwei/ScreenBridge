@@ -11,6 +11,9 @@ final class Model: ObservableObject {
     @Published var trusted = AXIsProcessTrusted()
     var stateChanged: (() -> Void)?
     private let engine = CursorEngine()
+    private let guides = AlignmentGuides()
+    /// The link whose alignment lines are shown, or nil.
+    @Published var guideLink: String? { didSet { refreshGuides() } }
     private var observer: NSObjectProtocol?
     private var permissionTimer: Timer?
     /// Paused only because the display arrangement was temporarily unusable (sleep,
@@ -120,6 +123,7 @@ final class Model: ObservableObject {
     }
     func saveAndApply() {
         if let data = try? JSONEncoder().encode(config) { UserDefaults.standard.set(data, forKey: "configuration") }
+        refreshGuides()
         if enabled {
             if let error = validation { pause(message: error) }
             else if !AXIsProcessTrusted() { pause(message: "辅助功能权限已撤销，已暂停。") }
@@ -147,6 +151,10 @@ final class Model: ObservableObject {
         enabled = engine.start()
         status = enabled ? runningStatus : "无法监听鼠标，请检查辅助功能权限后重新打开。"
         stateChanged?()
+    }
+    private func refreshGuides() {
+        guard let id = guideLink, let link = links.first(where: { $0.id == id }) else { return guides.hide() }
+        guides.show(link: link, router: router, displays: displays)
     }
     func pause(message: String = "已暂停 · 系统排列保持不变") {
         waitingForDisplays = false

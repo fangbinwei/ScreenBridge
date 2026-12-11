@@ -53,15 +53,19 @@ func runHotCornerChecks() -> Int {
             XCTFail("Reaching the corner itself did not activate")
         }
     }
-    check("A crossing held at the covered corner activates across the protection band") {
-        var fresh = HotCornerGate(bounds: main, targets: [.init(corner: .topRight, modifiers: 0)])
-        let held = CGPoint(x: 2047, y: 30)
-        if !fresh.visit(previous: CGPoint(x: 2040, y: 30), point: held, flags: 0, pushed: true) {
-            XCTFail("Pushing into the covered corner did not activate")
+    check("A push held at the edge triggers only at the corner itself, like a native corner") {
+        // The band only blocks the crossing. Held at (2047, 30) the pointer is a wall,
+        // as at an exposed native corner; sliding up the edge reaches the corner.
+        var gate = HotCornerGate(bounds: main, targets: [.init(corner: .topRight, modifiers: 0)])
+        var y = 30.0
+        while y > 3 {
+            if gate.visit(previous: CGPoint(x: 2047, y: y + 1), point: CGPoint(x: 2047, y: y), flags: 0) {
+                return XCTFail("Held at \(y) pt below the corner activated")
+            }
+            y -= 1
         }
-        var outside = HotCornerGate(bounds: main, targets: [.init(corner: .topRight, modifiers: 0)])
-        if outside.visit(previous: previous, point: CGPoint(x: 2024, y: 49), flags: 0, pushed: true) {
-            XCTFail("Held crossing outside the band activated")
+        if !gate.visit(previous: CGPoint(x: 2047, y: 4), point: CGPoint(x: 2047, y: 3), flags: 0) {
+            XCTFail("Sliding into the corner did not activate")
         }
     }
     check("Disabled fallback never performs an action") {

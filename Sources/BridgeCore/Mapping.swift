@@ -59,19 +59,25 @@ public enum Mapper {
             if source.bounds.contains(proposed) { return .none }
             return .hold(held)
         }
-        guard correctPosition else { return .none }
-        let physicalY = source.topMM + localY / source.bounds.height * source.heightMM
-        var targetY = (physicalY - target.topMM) / target.heightMM * target.bounds.height
+        // Without correction macOS maps rows one to one and owns every crossing along
+        // the shared edge; only beyond it (a taller display's extra top or bottom, where
+        // macOS would stop the pointer) is the crossing taken over below.
+        var targetY = correctPosition
+            ? (source.topMM + localY / source.bounds.height * source.heightMM - target.topMM)
+                / target.heightMM * target.bounds.height
+            : sourceY - target.bounds.minY
         if !(targetY >= 0 && targetY < target.bounds.height) {
-            // Beyond the target's physical height (a taller display's extra top or bottom):
+            // Beyond the target's height (physical, or logical without correction):
             // enter at the nearest end of the target edge instead of stopping, so the
             // pointer can always come back. Stay clear of a hot corner's touch reach there.
             let margin = min(HotCornerGate.touchReach + 1, (target.bounds.height - 1) / 2)
             targetY = targetY < 0 ? margin : target.bounds.height - 1 - margin
+        } else if !correctPosition {
+            return .none
         }
         // Preserve real overshoot in physical distance. A clamped event enters 1pt in.
         let overshoot = max(1, toRight ? proposed.x - edge : edge - proposed.x)
-        let ratio = (source.heightMM / source.bounds.height) / (target.heightMM / target.bounds.height)
+        let ratio = correctPosition ? (source.heightMM / source.bounds.height) / (target.heightMM / target.bounds.height) : 1
         let inset = min(max(1, overshoot * ratio), target.bounds.width - 1)
         return .move(CGPoint(x: toRight ? target.bounds.minX + inset : target.bounds.maxX - inset,
                              y: target.bounds.minY + targetY))

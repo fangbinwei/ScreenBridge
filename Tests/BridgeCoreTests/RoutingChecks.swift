@@ -23,10 +23,18 @@ func runRoutingChecks() -> Int {
     }
     var correcting = BridgeConfiguration()
     correcting.correctCursor = true
+    // These checks pin the physical math to center alignment; "auto" follows the arrangement.
+    func centered(_ screens: [ScreenNode], offset: [String: Double] = [:]) -> BridgeConfiguration {
+        var config = correcting
+        for link in Topology.links(screens) {
+            config.pairs[link.id] = PairCalibration(alignment: "center", offset: offset[link.id] ?? 0)
+        }
+        return config
+    }
     let a = node("a", -1200, 0, 1200, 800)
     let b = node("b", 0, 50, 1600, 1000)
     let c = node("c", 1600, 100, 800, 1200)
-    let row = ScreenRouter(screens: [a, b, c], configuration: correcting)
+    let row = ScreenRouter(screens: [a, b, c], configuration: centered([a, b, c]))
     check("Three screens discover both boundaries, no A–C shortcut") {
         XCTAssertEqual(Double(row.links.count), 2)
         if row.validation != nil { XCTFail(row.validation!) }
@@ -45,7 +53,7 @@ func runRoutingChecks() -> Int {
     let top = node("top", 0, 0, 1600, 900)
     let middle = node("middle", 200, 900, 1000, 800)
     let bottom = node("bottom", 0, 1700, 1400, 1000)
-    let stack = ScreenRouter(screens: [top, middle, bottom], configuration: correcting)
+    let stack = ScreenRouter(screens: [top, middle, bottom], configuration: centered([top, middle, bottom]))
     check("Vertical crossings correct horizontal coordinates in both directions") {
         XCTAssertEqual(Double(stack.links.count), 2)
         let down = moved(stack.cross(previous: CGPoint(x: 800, y: 898), proposed: CGPoint(x: 800, y: 903), delta: CGPoint(x: 0, y: 5)), into: middle)
@@ -75,8 +83,7 @@ func runRoutingChecks() -> Int {
         XCTAssertEqual(p.y, 750)
     }
     check("Calibrating one pair leaves every other pair active and unchanged") {
-        var config = correcting
-        config.pairs[ScreenLink.key("a", "b", vertical: false)] = PairCalibration(offset: 2)
+        let config = centered([a, b, c], offset: [ScreenLink.key("a", "b", vertical: false): 2])
         let adjusted = ScreenRouter(screens: [a, b, c], configuration: config)
         let ab = moved(adjusted.cross(previous: CGPoint(x: -2, y: 400), proposed: CGPoint(x: 3, y: 400), delta: CGPoint(x: 5, y: 0)), into: b)
         XCTAssertEqual(ab.y, 542)

@@ -158,6 +158,7 @@ func runReviewChecks() -> Int {
         let dell = ScreenNode(id: "dell", bounds: CGRect(x: 2048, y: -291, width: 1080, height: 1920),
                               size: PhysicalSize(width: 340.8, height: 598.4))
         var corrected = BridgeConfiguration(); corrected.correctCursor = true
+        corrected.pairs[ScreenLink.key("main", "dell", vertical: false)] = PairCalibration(alignment: "center")
         let router = ScreenRouter(screens: [m, dell], configuration: corrected)
         // Beyond the main display's physical height (top and bottom of the taller
         // neighbor, including above its logical top) a return enters at the nearest
@@ -184,6 +185,78 @@ func runReviewChecks() -> Int {
         guard case .move(let back) = router.cross(previous: CGPoint(x: 2049, y: landed.y),
                                                   proposed: CGPoint(x: 2046, y: landed.y), delta: CGPoint(x: -3, y: 0)),
               abs(back.y - 24) < 1 else { return XCTFail("Return from the corrected landing failed") }
+    }
+    check("Alignment guides use the same mapping as a crossing; auto alignment follows the arrangement") {
+        let m = ScreenNode(id: "main", bounds: main, size: PhysicalSize(width: 597, height: 336))
+        let dell = ScreenNode(id: "dell", bounds: CGRect(x: 2048, y: -354, width: 1080, height: 1920),
+                              size: PhysicalSize(width: 336, height: 597))
+        var config = BridgeConfiguration(); config.correctCursor = true
+        let router = ScreenRouter(screens: [m, dell], configuration: config)
+        guard let link = router.links.first else { return XCTFail("No link") }
+        for y in [100.0, 576, 1000] {
+            guard let guide = router.counterpart(of: y, on: link),
+                  case .move(let landed) = router.cross(previous: CGPoint(x: 2046, y: y), proposed: CGPoint(x: 2050, y: y),
+                                                        delta: CGPoint(x: 4, y: 0)) else { return XCTFail("No guide at \(y)") }
+            XCTAssertEqual(guide, landed.y, accuracy: 0.001)
+        }
+        // Following the arrangement: the middle of the shared edge maps to itself,
+        // and moving the neighbor in the arrangement moves the landing with it.
+        config.pairs[link.id] = PairCalibration(alignment: "auto")
+        let system = ScreenRouter(screens: [m, dell], configuration: config)
+        XCTAssertEqual(system.counterpart(of: 576, on: link) ?? .nan, 576, accuracy: 0.001)
+        let lowered = ScreenNode(id: "dell", bounds: CGRect(x: 2048, y: -300, width: 1080, height: 1920), size: dell.size)
+        let moved = ScreenRouter(screens: [m, lowered], configuration: config)
+        guard let movedLink = moved.links.first else { return XCTFail("No link after move") }
+        XCTAssertEqual(moved.counterpart(of: 576, on: movedLink) ?? .nan, 576, accuracy: 0.001)
+        // Scale still follows physical size away from the anchor (not 1:1 pixel rows).
+        if abs((system.counterpart(of: 100, on: link) ?? 100) - 100) < 10 { XCTFail("Arrangement mode ignored physical scale") }
+    }
+    check("Without position correction a return beyond the shared edge still enters the main display") {
+        let m = ScreenNode(id: "main", bounds: main, size: PhysicalSize(width: 597, height: 336))
+        let dell = ScreenNode(id: "dell", bounds: CGRect(x: 2048, y: -354, width: 1080, height: 1920),
+                              size: PhysicalSize(width: 336, height: 597))
+        let native = ScreenRouter(screens: [m, dell], configuration: BridgeConfiguration())   // correction off
+        // Above and below the main display's logical range macOS would stop at the edge.
+        for (y, expected) in [(-100.0, 5.0), (-354.0, 5.0), (1300.0, 1146.0)] {
+            guard case .move(let entered) = native.cross(previous: CGPoint(x: 2049, y: y), proposed: CGPoint(x: 2048, y: y),
+                                                         delta: CGPoint(x: -4, y: 0)) else { return XCTFail("Stuck at \(y)") }
+            XCTAssertEqual(entered.y, expected)
+            if !main.contains(entered) { XCTFail("Entered at \(entered)") }
+        }
+        // Guides follow the native one-to-one rows when correction is off.
+        guard let link = native.links.first else { return XCTFail("No link") }
+        for y in [0.0, 300, 1151] { XCTAssertEqual(native.counterpart(of: y, on: link) ?? .nan, y) }
+        // Where the displays share the edge, the crossing stays native.
+        if case .none = native.cross(previous: CGPoint(x: 2050, y: 300), proposed: CGPoint(x: 2046, y: 300),
+                                     delta: CGPoint(x: -4, y: 0)) {} else { XCTFail("Native crossing was changed") }
+    }
+    check("Returns beyond the shared edge work with the taller display on either side, and stacked") {
+        let m = ScreenNode(id: "main", bounds: main, size: PhysicalSize(width: 597, height: 336))
+        for correct in [false, true] {
+            var config = BridgeConfiguration(); config.correctCursor = correct
+            // Portrait display on the LEFT, sticking out above and below.
+            let left = ScreenNode(id: "dell", bounds: CGRect(x: -1080, y: -354, width: 1080, height: 1920),
+                                  size: PhysicalSize(width: 336, height: 597))
+            let router = ScreenRouter(screens: [left, m], configuration: config)
+            for (y, expected) in [(-200.0, 5.0), (1400.0, 1146.0)] {
+                // macOS clamps the pointer at the portrait display's right edge.
+                guard case .move(let entered) = router.cross(previous: CGPoint(x: -2, y: y), proposed: CGPoint(x: -1, y: y),
+                                                             delta: CGPoint(x: 4, y: 0)) else {
+                    return XCTFail("Stuck on the left display at \(y), correction \(correct)")
+                }
+                XCTAssertEqual(entered.y, expected)
+                if !main.contains(entered) { XCTFail("Entered at \(entered)") }
+            }
+            // A wider display stacked below the main display, sticking out left and right.
+            let below = ScreenNode(id: "wide", bounds: CGRect(x: -500, y: 1152, width: 3000, height: 1000),
+                                   size: PhysicalSize(width: 900, height: 300))
+            let stack = ScreenRouter(screens: [m, below], configuration: config)
+            guard case .move(let up) = stack.cross(previous: CGPoint(x: -300, y: 1154), proposed: CGPoint(x: -300, y: 1152),
+                                                   delta: CGPoint(x: 0, y: -4)) else {
+                return XCTFail("Stuck below at x = -300, correction \(correct)")
+            }
+            if !main.contains(up) || up.x > 10 { XCTFail("Entered from below at \(up)") }
+        }
     }
     return count
 }

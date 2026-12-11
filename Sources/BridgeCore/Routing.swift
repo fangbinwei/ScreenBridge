@@ -97,19 +97,23 @@ public struct ScreenLink: Identifiable {
         switch calibration.alignment {
         case "start": base = 0
         case "end": base = firstLength - secondLength
-        case "auto" where branching:
-            // With several neighbors on an edge, match the center of the actual shared
-            // segment instead of centering every neighbor on the whole source screen.
-            let middle = (sharedStart + sharedEnd) / 2
-            let a = vertical ? first.bounds.minX : first.bounds.minY
-            let b = vertical ? second.bounds.minX : second.bounds.minY
-            let al = vertical ? first.bounds.width : first.bounds.height
-            let bl = vertical ? second.bounds.width : second.bounds.height
-            base = (middle - a) / al * firstLength - (middle - b) / bl * secondLength
-        default: base = (firstLength - secondLength) / 2
+        case "center": base = (firstLength - secondLength) / 2
+        // "auto" follows System Settings > Displays > Arrange: the middle of the edge the
+        // two displays share there is taken to be at the same physical height, so moving
+        // a display in the arrangement moves the landing; physical scale still applies.
+        default: base = arrangementBase
         }
         return base + calibration.offset
     }
+    private var arrangementBase: Double {
+        let middle = (sharedStart + sharedEnd) / 2
+        return (middle - firstStart) / firstSpan * firstLength - (middle - secondStart) / secondSpan * secondLength
+    }
+    // Global coordinates along the shared edge (y for left/right, x for top/bottom).
+    public var firstStart: Double { vertical ? first.bounds.minX : first.bounds.minY }
+    public var secondStart: Double { vertical ? second.bounds.minX : second.bounds.minY }
+    public var firstSpan: Double { vertical ? first.bounds.width : first.bounds.height }
+    public var secondSpan: Double { vertical ? second.bounds.width : second.bounds.height }
 }
 
 /// Discover every shared edge. Corner-only contact has no traversable edge. Never
@@ -164,6 +168,21 @@ public struct ScreenRouter {
             }
         }
         return nil
+    }
+    /// Where a line across `link.first` at global coordinate `tangent` along the shared
+    /// edge continues on `link.second`: the same mapping a crossing uses (physical with
+    /// correction, the same row without). Nil where the second display has no counterpart.
+    public func counterpart(of tangent: Double, on link: ScreenLink) -> Double? {
+        // Without correction macOS continues a row on the same global row.
+        guard configuration.correctCursor else {
+            return tangent >= link.secondStart && tangent < link.secondStart + link.secondSpan ? tangent : nil
+        }
+        let calibration = configuration.pairs[link.id] ?? .init()
+        let origin = link.secondOrigin(calibration: calibration, branching: branching(link))
+        let physical = (tangent - link.firstStart) / link.firstSpan * link.firstLength
+        let local = (physical - origin) / link.secondLength * link.secondSpan
+        guard local.isFinite, local >= 0, local < link.secondSpan else { return nil }
+        return link.secondStart + local
     }
     public func cross(previous: CGPoint, proposed: CGPoint, delta: CGPoint,
                       protectedCorners: Set<ScreenCorner> = []) -> Crossing {
