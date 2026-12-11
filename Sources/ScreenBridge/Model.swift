@@ -17,6 +17,12 @@ final class Model: ObservableObject {
     /// wake, replug often report one display first). Resume once it recovers.
     /// Any other pause — by the user, a failure, or lost permission — clears it.
     @Published private(set) var waitingForDisplays = false
+    /// The user's own choice from the 启用/暂停 button, kept across launches.
+    /// Automatic pauses (failure, lost permission, unusable displays) leave it as is.
+    private var wantsEnabled: Bool {
+        get { UserDefaults.standard.bool(forKey: "resumeOnLaunch") }
+        set { UserDefaults.standard.set(newValue, forKey: "resumeOnLaunch") }
+    }
 
     init() {
         config = BridgeConfiguration.load(UserDefaults.standard.data(forKey: "configuration"))
@@ -30,11 +36,29 @@ final class Model: ObservableObject {
             guard let self else { return }
             // Publish only real changes; every assignment redraws the settings window.
             let trusted = AXIsProcessTrusted()
+            let granted = trusted && !self.trusted
             if trusted != self.trusted { self.trusted = trusted }
             if (self.enabled || self.waitingForDisplays) && !trusted {
                 self.pause(message: "辅助功能权限已撤销，已暂停。")
+            } else if granted && self.wantsEnabled && !self.enabled && !self.waitingForDisplays {
+                self.resume()
             }
         }
+        if wantsEnabled { resume() }
+    }
+
+    /// Turn protection back on as the user last left it: at launch, or once the
+    /// Accessibility grant arrives. An unusable arrangement waits for the displays.
+    private func resume() {
+        if !AXIsProcessTrusted() {
+            status = "请授权辅助功能，授权后自动启用。"
+        } else if validation != nil {
+            pause(message: "当前显示器排列无法保护；排列恢复后会自动继续。")
+            waitingForDisplays = true
+        } else {
+            return start()
+        }
+        stateChanged?()
     }
 
     func size(for display: Display) -> PhysicalSize {
@@ -111,7 +135,8 @@ final class Model: ObservableObject {
     }
     func toggle() {
         // While waiting for the displays, the button is "暂停": cancel the automatic resume.
-        if enabled || waitingForDisplays { pause(); return }
+        if enabled || waitingForDisplays { wantsEnabled = false; pause(); return }
+        wantsEnabled = true
         if let error = validation { status = error; return }
         guard AXIsProcessTrusted() else { status = "请先授权辅助功能，再点击启用。"; return }
         saveAndApply(); start()

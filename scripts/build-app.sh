@@ -17,17 +17,24 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>local.screenbridge.app</string>
 <key>CFBundleName</key><string>ScreenBridge</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.2.15</string>
-<key>CFBundleVersion</key><string>17</string>
+<key>CFBundleShortVersionString</key><string>0.2.16</string>
+<key>CFBundleVersion</key><string>19</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
+# A stable identity keeps the Accessibility grant across rebuilds (TCC matches the
+# designated requirement: identifier + certificate). Create one with
+# scripts/make-signing-identity.sh; otherwise fall back to an ad-hoc signature.
+if [ -z "${SCREENBRIDGE_SIGN_IDENTITY:-}" ]; then
+    SCREENBRIDGE_SIGN_IDENTITY=$(security find-identity -p codesigning 2>/dev/null \
+        | awk '/"ScreenBridge Local Signing"/ { print $2; exit }')
+fi
 SCREENBRIDGE_SIGN_IDENTITY="${SCREENBRIDGE_SIGN_IDENTITY:--}"
 codesign --force --sign "$SCREENBRIDGE_SIGN_IDENTITY" "$APP"
 codesign --verify --deep --strict "$APP"
 printf 'Built: %s\n' "$APP"
 if [ "$SCREENBRIDGE_SIGN_IDENTITY" = '-' ]; then
-    printf '%s\n' '注意：本次为临时签名。代码更新后，旧辅助功能授权可能失效；需要在系统设置里移除旧条目，再添加当前 app。'
+    printf '%s\n' '注意：本次为临时签名，代码更新后旧辅助功能授权会失效。运行 scripts/make-signing-identity.sh 创建本机签名证书可避免。'
 fi
