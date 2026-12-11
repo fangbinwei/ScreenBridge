@@ -119,6 +119,15 @@ final class Model: ObservableObject {
         pair.offset = min(3000, max(-3000, pair.offset + amount)); config.pairs[link] = pair
     }
     func resetPair(_ id: String) { config.pairs.removeValue(forKey: id) }
+    func setOffset(_ value: Double, link: String) {
+        var pair = calibration(for: link)
+        pair.offset = min(3000, max(-3000, value)); config.pairs[link] = pair
+    }
+    /// The menu bar icon is optional (HIG: people decide); without it, opening the app
+    /// from Applications, Spotlight or the Dock shows settings.
+    @Published var showMenuBarIcon = UserDefaults.standard.object(forKey: "showMenuBarIcon") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showMenuBarIcon, forKey: "showMenuBarIcon"); stateChanged?() }
+    }
     var cornerDefaults: Bool {
         let defaults = BridgeConfiguration()
         return config.corner == defaults.corner && config.trigger == defaults.trigger

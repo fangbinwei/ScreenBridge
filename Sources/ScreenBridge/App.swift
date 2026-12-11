@@ -62,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(menu, "退出 ScreenBridge", #selector(quit), "q")
         item.menu = menu
         item.button?.appearsDisabled = !model.enabled
+        item.isVisible = model.showMenuBarIcon
     }
     private func add(_ menu: NSMenu, _ title: String, _ action: Selector, _ key: String) {
         let entry = NSMenuItem(title: title, action: action, keyEquivalent: key)
@@ -109,13 +110,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     @objc func showSettings() {
         if window == nil {
-            let controller = NSHostingController(rootView: SettingsView(model: model, closeSettings: { [weak self] in
-                self?.window.performClose(nil)
-            }))
-            window = NSWindow(contentViewController: controller)
-            window.title = "ScreenBridge 设置"
-            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-            window.setContentSize(NSSize(width: 540, height: 620))
+            // HIG › Settings › macOS: toolbar panes, the title names the pane, the last
+            // pane is restored, minimize and zoom are dimmed, the window fits its pane.
+            window = NSWindow(contentViewController: SettingsTabs(model: model))
+            window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             window.center()
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window,
@@ -168,5 +166,32 @@ enum ScreenBridgeApp {
         let delegate = AppDelegate()
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }
+    }
+}
+
+/// The settings window's toolbar panes: 通用, 跨屏, 触发角.
+final class SettingsTabs: NSTabViewController {
+    init(model: Model) {
+        super.init(nibName: nil, bundle: nil)
+        tabStyle = .toolbar
+        func pane<Content: View>(_ title: String, _ symbol: String, _ content: Content) -> NSTabViewItem {
+            let host = NSHostingController(rootView: content)
+            host.sizingOptions = .preferredContentSize
+            host.title = title
+            let item = NSTabViewItem(viewController: host)
+            item.label = title
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+            return item
+        }
+        addTabViewItem(pane("通用", "gearshape", GeneralPane(model: model)))
+        addTabViewItem(pane("跨屏", "display.2", CrossingPane(model: model)))
+        addTabViewItem(pane("触发角", "rectangle.dashed", CornersPane(model: model)))
+        let last = UserDefaults.standard.integer(forKey: "settingsPane")
+        selectedTabViewItemIndex = tabViewItems.indices.contains(last) ? last : 0
+    }
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+    override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
+        super.tabView(tabView, didSelect: tabViewItem)
+        UserDefaults.standard.set(selectedTabViewItemIndex, forKey: "settingsPane")
     }
 }
