@@ -155,6 +155,7 @@ final class Model: ObservableObject {
         engine.router = router
         enabled = engine.start()
         status = enabled ? runningStatus : "无法监听鼠标，请检查辅助功能权限后重新打开。"
+        refreshGuides()
         stateChanged?()
     }
     /// Show settings at launch only when something needs the user: no permission yet,
@@ -166,13 +167,21 @@ final class Model: ObservableObject {
         let corners = HotCornerSupport.read(screens: nodes, cornerProtection: 1).targets.map(\.corner)
         cornerZones.show(corners: corners, band: config.corner, trigger: config.trigger)
     }
+    /// Correction is in effect only while protection runs with correction on.
+    var correctionActive: Bool { enabled && config.correctCursor }
     private func refreshGuides() {
         guard let id = guideLink, let link = links.first(where: { $0.id == id }) else { return guides.hide() }
-        guides.show(link: link, router: router, displays: displays)
+        // Draw where the pointer actually lands now: paused or without correction,
+        // that is macOS's own row-to-row crossing, whatever the calibration says.
+        var actual = config
+        actual.correctCursor = correctionActive
+        guides.show(link: link, router: ScreenRouter(screens: nodes, configuration: actual), displays: displays)
     }
     func pause(message: String = "已暂停 · 系统排列保持不变") {
         waitingForDisplays = false
-        engine.stop(); enabled = false; status = message; stateChanged?()
+        engine.stop(); enabled = false; status = message
+        refreshGuides()
+        stateChanged?()
     }
     func authorize() {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary

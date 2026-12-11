@@ -64,7 +64,7 @@ struct SettingsView: View {
         }
     }
     private var pairTuning: some View {
-        DisclosureGroup("某次跨屏有偏差？", isExpanded: $tuning) {
+        DisclosureGroup(isExpanded: $tuning) {
             VStack(alignment: .leading, spacing: 12) {
                 if let link {
                     Picker("微调对象", selection: Binding(get: { self.link?.id ?? "" }, set: { id in
@@ -83,6 +83,11 @@ struct SettingsView: View {
                             Label(link.vertical ? "往右一点" : "往下一点", systemImage: link.vertical ? "arrow.right" : "arrow.down")
                         }
                         Spacer()
+                        let offset = model.calibration(for: link.id).offset
+                        if offset != 0 {
+                            Text("已微调 \(offset > 0 ? (link.vertical ? "往左" : "往上") : (link.vertical ? "往右" : "往下")) \(abs(offset).formatted(.number.precision(.fractionLength(0...1)))) mm")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                         Button("恢复自动") { model.resetPair(link.id) }
                             .disabled(model.config.pairs[link.id] == nil)
                     }
@@ -93,7 +98,7 @@ struct SettingsView: View {
                         Text("中心").tag("center")
                         Text(link.vertical ? "右边" : "底边").tag("end")
                     }.pickerStyle(.segmented)
-                    Text("自动：跟随系统设置里的屏幕排列，并按实际尺寸换算。双向同时生效；切换微调对象不会停用其他连接。")
+                    Text("对齐方式是基准，「往上 / 往下一点」在基准上再加偏移，两者叠加。自动：跟随系统设置里的屏幕排列，并按实际尺寸换算。双向同时生效；切换微调对象不会停用其他连接。")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
 
                 } else {
@@ -101,20 +106,20 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }.padding(.top, 12)
-        }.font(.callout)
+        } label: { sectionTitle("某次跨屏有偏差？", isExpanded: $tuning) }.font(.callout)
     }
     private func guidesToggle(_ link: ScreenLink) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Toggle("显示对齐线", isOn: Binding(get: { model.guideLink != nil },
                                             set: { model.guideLink = $0 ? link.id : nil }))
-            Text(model.config.correctCursor
-                 ? "\(model.title(for: link))：三条彩色线跨过两块屏后应连成直线。不直时，在「系统设置 › 显示器 › 排列」里上下拖动屏幕（自动对齐会跟随），或展开下方微调，每次 1 mm。"
-                 : "\(model.title(for: link))：线条位置就是系统跨屏的落点。不直时，在「系统设置 › 显示器 › 排列」里上下拖动屏幕。")
+            Text(model.correctionActive
+                 ? "\(model.title(for: link))：线条位置就是当前校正后的落点，三条线跨过两块屏后应连成直线。不直时，在「系统设置 › 显示器 › 排列」里上下拖动屏幕（自动对齐会跟随），或展开下方微调，每次 1 mm。"
+                 : "\(model.title(for: link))：\(model.enabled ? "位置校正已关闭" : "尚未启用")，线条显示的是系统原生落点。不直时，在「系统设置 › 显示器 › 排列」里上下拖动屏幕\(model.config.correctCursor ? "；微调在启用后生效" : "")。")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
     private var advancedSettings: some View {
-        DisclosureGroup("高级设置", isExpanded: $advanced) {
+        DisclosureGroup(isExpanded: $advanced) {
             VStack(alignment: .leading, spacing: 12) {
                 if model.config.correctCursor, let display {
                     Picker("屏幕尺寸", selection: Binding(get: { self.display?.id ?? "" }, set: { selectedDisplay = $0 })) {
@@ -139,7 +144,13 @@ struct SettingsView: View {
                 Text("拖动滑块时也会临时显示。只显示本工具接管的角落；其他角落由系统处理。")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }.padding(.top, 12)
-        }.font(.callout)
+        } label: { sectionTitle("高级设置", isExpanded: $advanced) }.font(.callout)
+    }
+    /// On macOS a DisclosureGroup toggles only from its arrow; make the whole title row a button.
+    private func sectionTitle(_ title: String, isExpanded: Binding<Bool>) -> some View {
+        Button { withAnimation { isExpanded.wrappedValue.toggle() } } label: {
+            Text(title).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
     private var controls: some View {
         VStack(alignment: .leading, spacing: 10) {
