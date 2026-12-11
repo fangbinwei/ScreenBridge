@@ -116,16 +116,21 @@ struct CrossingPane: View {
             Text(link.vertical ? "右边" : "底边").tag("end")
         }
         let offset = model.calibration(for: link.id).offset
+        let value = Binding(get: { offset }, set: { model.setOffset($0, link: link.id) })
         LabeledContent(link.vertical ? "左右偏移：" : "上下偏移：") {
-            HStack {
-                Stepper(value: Binding(get: { offset }, set: { model.setOffset($0, link: link.id) }), in: -3000...3000, step: 1) {
-                    Text(offset == 0 ? "0 mm"
-                         : "\(offset > 0 ? (link.vertical ? "往左" : "往上") : (link.vertical ? "往右" : "往下")) \(abs(offset).formatted(.number.precision(.fractionLength(0...1)))) mm")
-                        .monospacedDigit()
-                }
+            HStack(spacing: 6) {
+                // Type the amount directly; the stepper is for fine 1 mm touches.
+                TextField("偏移", value: value, format: .number.precision(.fractionLength(0...1)))
+                    .labelsHidden().frame(width: 64).multilineTextAlignment(.trailing)
+                Stepper("偏移", value: value, in: -3000...3000, step: 1).labelsHidden()
+                Text("mm").foregroundStyle(.secondary)
+                Text(offset == 0 ? "" : offset > 0 ? (link.vertical ? "往左" : "往上") : (link.vertical ? "往右" : "往下"))
+                    .foregroundStyle(.secondary).frame(width: 32, alignment: .leading)
                 Button("恢复") { model.resetPair(link.id) }.disabled(model.config.pairs[link.id] == nil)
             }
         }
+        Text(link.vertical ? "正数往左、负数往右，可直接输入毫米数后按回车。" : "正数往上、负数往下，可直接输入毫米数后按回车。")
+            .font(.caption).foregroundStyle(.secondary)
     }
 
     @ViewBuilder private func sizeRows(_ display: Display) -> some View {

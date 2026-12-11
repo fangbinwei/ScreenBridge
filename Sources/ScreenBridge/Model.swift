@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import ApplicationServices
 import BridgeCore
+import Combine
 
 final class Model: ObservableObject {
     @Published var displays: [Display] = []
@@ -36,6 +37,8 @@ final class Model: ObservableObject {
     }
     func isCovered(_ corner: ScreenCorner) -> Bool { HotCornerSupport.isCovered(corner, screens: nodes) }
     private var observer: NSObjectProtocol?
+    /// Every settings change is saved and applied here, whichever view made it.
+    private var configChanges: AnyCancellable?
     private var permissionTimer: Timer?
     /// Paused only because the display arrangement was temporarily unusable (sleep,
     /// wake, replug often report one display first). Resume once it recovers.
@@ -73,6 +76,11 @@ final class Model: ObservableObject {
             }
         }
         if wantsEnabled { resume() }
+        // @Published emits before the value is stored; hop to the next turn of the
+        // main queue so saveAndApply reads the new configuration.
+        configChanges = $config.dropFirst().removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.saveAndApply() }
     }
 
     /// Turn protection back on as the user last left it: at launch, or once the
