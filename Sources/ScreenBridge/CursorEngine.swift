@@ -86,7 +86,8 @@ private final class CursorSession {
          failure: @escaping (String) -> Void) {
         self.router = router
         self.cornerSupport = corners
-        self.hotCorners = HotCornerGate(bounds: corners.bounds, targets: corners.targets, radius: router.configuration.corner)
+        self.hotCorners = HotCornerGate(bounds: corners.bounds, targets: corners.targets,
+                                    radius: router.configuration.corner, reach: router.configuration.trigger)
         self.cornerBarrier = CornerBarrier(bounds: corners.bounds, band: router.configuration.corner)
         self.activateCorner = activateCorner
         self.failure = failure
@@ -128,10 +129,12 @@ private final class CursorSession {
                 && corners.targets.map { "\($0.corner.rawValue):\($0.modifiers)" }
                     == cornerSupport.targets.map { "\($0.corner.rawValue):\($0.modifiers)" }
                 && router.configuration.corner == self.router.configuration.corner
+                && router.configuration.trigger == self.router.configuration.trigger
             self.router = router
             cornerSupport = corners
             if !sameCorners {
-                hotCorners = HotCornerGate(bounds: corners.bounds, targets: corners.targets, radius: router.configuration.corner)
+                hotCorners = HotCornerGate(bounds: corners.bounds, targets: corners.targets,
+                                    radius: router.configuration.corner, reach: router.configuration.trigger)
                 cornerBarrier = CornerBarrier(bounds: corners.bounds, band: router.configuration.corner)
             }
             resetMotionState()

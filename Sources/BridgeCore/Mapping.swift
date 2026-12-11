@@ -22,6 +22,7 @@ public enum Crossing {
 public enum Mapper {
     public static func cross(previous: CGPoint, proposed: CGPoint, deltaX: Double,
                              left: Surface, right: Surface, corner: Double, correctPosition: Bool = true,
+                             clearance: Double = HotCornerGate.touchReach + 1,
                              protectStart: Bool = true, protectEnd: Bool = true) -> Crossing {
         guard [left, right].allSatisfy({
             $0.bounds.width > 2 && $0.bounds.height > 2 &&
@@ -70,7 +71,7 @@ public enum Mapper {
             // Beyond the target's height (physical, or logical without correction):
             // enter at the nearest end of the target edge instead of stopping, so the
             // pointer can always come back. Stay clear of a hot corner's touch reach there.
-            let margin = min(HotCornerGate.touchReach + 1, (target.bounds.height - 1) / 2)
+            let margin = min(max(0, clearance), (target.bounds.height - 1) / 2)
             targetY = targetY < 0 ? margin : target.bounds.height - 1 - margin
         } else if !correctPosition {
             return .none

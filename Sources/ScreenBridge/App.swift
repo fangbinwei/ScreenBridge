@@ -48,7 +48,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.image = NSImage(systemSymbolName: "display.2", accessibilityDescription: "ScreenBridge")
         model.stateChanged = { [weak self] in self?.refreshMenu() }
         refreshMenu()
-        showSettings()
+        // Launched at login with protection already resumed: stay in the menu bar.
+        if model.needsAttention { showSettings() }
     }
     private func refreshMenu() {
         let menu = NSMenu()
@@ -77,7 +78,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.isReleasedWhenClosed = false
             window.center()
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window,
-                                                   queue: .main) { [weak self] _ in self?.model.guideLink = nil }
+                                                   queue: .main) { [weak self] _ in
+                self?.model.guideLink = nil
+                self?.model.showCornerZones = false
+            }
         }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)

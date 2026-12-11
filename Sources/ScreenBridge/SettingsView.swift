@@ -11,6 +11,13 @@ struct SettingsView: View {
     private var link: ScreenLink? { model.links.first { $0.id == selectedLink } ?? model.links.first }
     private var display: Display? { model.displays.first { $0.id == selectedDisplay } ?? model.displays.first }
 
+    private func slider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>) -> some View {
+        HStack {
+            Text(title)
+            Slider(value: value, in: range, step: 1) { editing in model.editingCornerZones = editing }
+            Text("\(Int(value.wrappedValue.rounded())) pt").monospacedDigit().frame(width: 52, alignment: .trailing)
+        }
+    }
     private func number(_ title: String, value: Binding<Double>, unit: String) -> some View {
         HStack {
             Text(title)
@@ -23,6 +30,7 @@ struct SettingsView: View {
     private var header: some View {
         HStack(spacing: 12) {
             Image(systemName: "display.2").font(.system(size: 32)).foregroundStyle(.blue)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text("ScreenBridge").font(.title2.bold())
                 Text("保护触发角，自由跨屏").foregroundStyle(.secondary)
@@ -121,9 +129,15 @@ struct SettingsView: View {
                     Text("越靠近边缘偏差越大时，才需要测量并修改尺寸；不含边框。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
-                number("触发与保护范围", value: $model.config.corner, unit: "pt")
-                Text("仅保护已配置并接管的主屏调度中心触发角；未配置角落可正常跨屏。默认 48，设为 0 可关闭。移动到角点，或在保护范围内向被遮挡的角落外推即可触发；向屏幕内部移动即释放。按住 Shift 移动可随时越过保护。其他触发角动作仍由系统处理。")
-                    .font(.caption).foregroundStyle(.secondary)
+                slider("保护区域", value: $model.config.corner, range: 0...200)
+                Text("被邻屏挡住的调度中心触发角：在这段边缘往外推会被挡住，不会滑到邻屏，顺着边缘就能推到角尖。默认 48，设为 0 关闭接管。按住 Shift 可随时越过。")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                slider("触发区域", value: $model.config.trigger, range: 1...48)
+                Text("指针进入角尖这个范围就打开调度中心。默认 4，与系统触发角一样大；调大更容易触发，也更容易在角落附近点按钮时误触。不会超过保护区域。")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Toggle("在屏幕上显示触发角区域", isOn: $model.showCornerZones)
+                Text("拖动滑块时也会临时显示。只显示本工具接管的角落；其他角落由系统处理。")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }.padding(.top, 12)
         }.font(.callout)
     }

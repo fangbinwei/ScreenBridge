@@ -14,6 +14,10 @@ final class Model: ObservableObject {
     private let guides = AlignmentGuides()
     /// The link whose alignment lines are shown, or nil.
     @Published var guideLink: String? { didSet { refreshGuides() } }
+    private let cornerZones = CornerZones()
+    /// Keep the corner areas on screen, or show them only while a slider moves.
+    @Published var showCornerZones = false { didSet { refreshCornerZones() } }
+    @Published var editingCornerZones = false { didSet { refreshCornerZones() } }
     private var observer: NSObjectProtocol?
     private var permissionTimer: Timer?
     /// Paused only because the display arrangement was temporarily unusable (sleep,
@@ -124,6 +128,7 @@ final class Model: ObservableObject {
     func saveAndApply() {
         if let data = try? JSONEncoder().encode(config) { UserDefaults.standard.set(data, forKey: "configuration") }
         refreshGuides()
+        refreshCornerZones()
         if enabled {
             if let error = validation { pause(message: error) }
             else if !AXIsProcessTrusted() { pause(message: "辅助功能权限已撤销，已暂停。") }
@@ -151,6 +156,15 @@ final class Model: ObservableObject {
         enabled = engine.start()
         status = enabled ? runningStatus : "无法监听鼠标，请检查辅助功能权限后重新打开。"
         stateChanged?()
+    }
+    /// Show settings at launch only when something needs the user: no permission yet,
+    /// or protection is not on (first run, or the user left it paused).
+    var needsAttention: Bool { !trusted || !(enabled || waitingForDisplays) }
+    private func refreshCornerZones() {
+        guard showCornerZones || editingCornerZones else { return cornerZones.hide() }
+        // The corners that would be taken over, even while the band is dragged to 0.
+        let corners = HotCornerSupport.read(screens: nodes, cornerProtection: 1).targets.map(\.corner)
+        cornerZones.show(corners: corners, band: config.corner, trigger: config.trigger)
     }
     private func refreshGuides() {
         guard let id = guideLink, let link = links.first(where: { $0.id == id }) else { return guides.hide() }

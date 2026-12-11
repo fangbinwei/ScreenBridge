@@ -41,15 +41,18 @@ public struct BridgeConfiguration: Codable, Equatable {
     public var sizes: [String: PhysicalSize] = [:]
     public var pairs: [String: PairCalibration] = [:]
     public var corner = 48.0
+    /// Trigger area at a taken-over corner, in points (native: 4). Capped by `corner`.
+    public var trigger = HotCornerGate.touchReach
     public var correctCursor = false
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case sizes, pairs, corner, correctCursor }
+    private enum CodingKeys: String, CodingKey { case sizes, pairs, corner, trigger, correctCursor }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         sizes = try values.decode([String: PhysicalSize].self, forKey: .sizes)
         pairs = try values.decode([String: PairCalibration].self, forKey: .pairs)
         corner = try values.decode(Double.self, forKey: .corner)
+        trigger = try values.decodeIfPresent(Double.self, forKey: .trigger) ?? HotCornerGate.touchReach
         // Existing installations switch to corner protection without losing calibration.
         correctCursor = try values.decodeIfPresent(Bool.self, forKey: .correctCursor) ?? false
     }
@@ -157,6 +160,9 @@ public struct ScreenRouter {
               configuration.corner >= 0, configuration.corner <= 200 else {
             return "角落防穿越范围应为 0–200 pt。"
         }
+        guard configuration.trigger.isFinite, configuration.trigger >= 1, configuration.trigger <= 48 else {
+            return "触发区域应为 1–48 pt。"
+        }
         guard configuration.correctCursor else { return nil }
         guard screens.allSatisfy({ $0.size.valid }) else { return "屏幕尺寸应为 50–3000 mm。" }
         for link in links {
@@ -222,6 +228,7 @@ public struct ScreenRouter {
                 ? (forward ? .bottomRight : .topRight) : (forward ? .bottomRight : .bottomLeft)
             let result = Mapper.cross(previous: p, proposed: q, deltaX: d, left: a, right: b,
                                       corner: configuration.corner, correctPosition: configuration.correctCursor,
+                                      clearance: configuration.trigger + 1,
                                       protectStart: protectedCorners.contains(start), protectEnd: protectedCorners.contains(end))
             let mapped: Crossing
             switch result {

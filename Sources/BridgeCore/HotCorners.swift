@@ -30,19 +30,21 @@ public struct HotCornerTarget {
     }
 }
 
-/// One activation per visit. Free movement must reach the corner itself, like the
-/// native hot corner, so controls near the corner stay usable. A crossing that the
-/// router holds at a covered corner counts across the whole protection band,
-/// because the covered corner point itself cannot be reached.
+/// One activation per visit. By default the pointer must reach the corner itself, like
+/// the native hot corner, so controls near the corner stay usable; `reach` widens
+/// that trigger area, never beyond the protection band (`radius`).
 public struct HotCornerGate {
+    /// The native size, and the default trigger area.
     public static let touchReach = 4.0
     private let bounds: CGRect
     private let targets: [HotCornerTarget]
     private let radius: Double
+    private let reach: Double
     private var latched: Set<ScreenCorner> = []
-    public init(bounds: CGRect, targets: [HotCornerTarget], radius: Double = 48) {
+    public init(bounds: CGRect, targets: [HotCornerTarget], radius: Double = 48, reach: Double = touchReach) {
         self.bounds = bounds; self.targets = targets
         self.radius = max(0, min(radius, min(bounds.width, bounds.height) / 2))
+        self.reach = reach.isFinite ? min(max(1, reach), self.radius) : min(Self.touchReach, self.radius)
     }
     public mutating func rearmIfAway(point: CGPoint) {
         // Moving farther outside the main screen must not toggle Mission Control again.
@@ -61,7 +63,6 @@ public struct HotCornerGate {
     public mutating func activation(previous: CGPoint, point: CGPoint, flags: UInt64) -> ScreenCorner? {
         rearmIfAway(point: point)
         guard radius > 0, bounds.contains(previous), bounds.contains(point) else { return nil }
-        let reach = min(radius, Self.touchReach)
         for target in targets where !latched.contains(target.corner) {
             let p = target.corner.point(in: bounds)
             if abs(point.x - p.x) < reach && abs(point.y - p.y) < reach && target.matches(flags: flags) {

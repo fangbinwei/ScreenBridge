@@ -12,6 +12,8 @@ struct GuideLine: Identifiable {
 
 struct GuideCanvas: View {
     let vertical: Bool
+    /// True on the first (left/top) display: its edge-facing end is the far end.
+    let labelAtEnd: Bool
     let lines: [GuideLine]
     var body: some View {
         Canvas { context, size in
@@ -27,6 +29,10 @@ struct GuideCanvas: View {
                 // A dark halo keeps the line visible on light and dark content alike.
                 context.stroke(path, with: .color(.black.opacity(0.35)), lineWidth: 4)
                 context.stroke(path, with: .color(line.color), lineWidth: 2)
+                // Number each pair next to the shared edge: color alone is not enough.
+                let along = labelAtEnd ? (vertical ? size.height : size.width) - 16 : 16
+                let label = vertical ? CGPoint(x: line.position + 12, y: along) : CGPoint(x: along, y: line.position - 12)
+                Overlay.badge("\(line.id + 1)", color: line.color, at: label, in: &context)
             }
         }
         .ignoresSafeArea()
@@ -53,14 +59,14 @@ final class AlignmentGuides {
         var shown = Set<CGDirectDisplayID>()
         for display in displays {
             guard let guides = lines[display.id],
-                  let screen = NSScreen.screens.first(where: { Self.number(of: $0) == display.number }) else { continue }
+                  let screen = Overlay.screen(display.number) else { continue }
             shown.insert(display.number)
-            let canvas = GuideCanvas(vertical: link.vertical, lines: guides)
+            let canvas = GuideCanvas(vertical: link.vertical, labelAtEnd: display.id == link.first.id, lines: guides)
             if let window = windows[display.number], let host = window.contentView as? NSHostingView<GuideCanvas> {
                 host.rootView = canvas
                 window.setFrame(screen.frame, display: true)
             } else {
-                windows[display.number] = Self.window(on: screen, showing: canvas)
+                windows[display.number] = Overlay.window(on: screen, showing: canvas)
             }
         }
         for (number, window) in windows where !shown.contains(number) {
@@ -74,22 +80,40 @@ final class AlignmentGuides {
         windows.removeAll()
     }
 
-    private static func number(of screen: NSScreen) -> CGDirectDisplayID? {
-        (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+}
+
+/// Shared pieces of the click-through overlays (alignment guides, corner areas).
+enum Overlay {
+    static func screen(_ number: CGDirectDisplayID) -> NSScreen? {
+        NSScreen.screens.first {
+            ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == number
+        }
     }
 
-    private static func window(on screen: NSScreen, showing canvas: GuideCanvas) -> NSWindow {
+    /// A transparent window covering `screen` that never intercepts a click.
+    static func window<Content: View>(on screen: NSScreen, showing content: Content) -> NSWindow {
         let window = NSWindow(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = false
-        window.ignoresMouseEvents = true          // never intercept a click
+        window.ignoresMouseEvents = true
         window.level = .statusBar
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: canvas)
+        window.contentView = NSHostingView(rootView: content)
         window.setFrame(screen.frame, display: true)
         window.orderFrontRegardless()
         return window
+    }
+
+    /// A small readable label on any background.
+    static func badge(_ text: String, color: Color, at point: CGPoint, anchor: UnitPoint = .center,
+                      in context: inout GraphicsContext) {
+        let resolved = context.resolve(Text(text).font(.system(size: 13, weight: .semibold)).foregroundColor(.white))
+        let size = resolved.measure(in: CGSize(width: 400, height: 40))
+        let box = CGRect(x: point.x - size.width * anchor.x - 6, y: point.y - size.height * anchor.y - 3,
+                         width: size.width + 12, height: size.height + 6)
+        context.fill(Path(roundedRect: box, cornerRadius: 5), with: .color(color.opacity(0.9)))
+        context.draw(resolved, in: box.insetBy(dx: 6, dy: 3))
     }
 }

@@ -258,5 +258,32 @@ func runReviewChecks() -> Int {
             if !main.contains(up) || up.x > 10 { XCTFail("Entered from below at \(up)") }
         }
     }
+    check("The trigger area is configurable and never exceeds the protection band") {
+        let target = HotCornerTarget(corner: .topRight, modifiers: 0)
+        // Corner point is (2047, 0); 9 pt away on each axis.
+        let near = CGPoint(x: 2038, y: 9), from = CGPoint(x: 1900, y: 200)
+        var native = HotCornerGate(bounds: main, targets: [target])
+        if native.visit(previous: from, point: near, flags: 0) { XCTFail("Default 4 pt area activated 9 pt away") }
+        var wide = HotCornerGate(bounds: main, targets: [target], radius: 48, reach: 12)
+        if !wide.visit(previous: from, point: near, flags: 0) { XCTFail("12 pt area did not activate 9 pt away") }
+        var capped = HotCornerGate(bounds: main, targets: [target], radius: 6, reach: 12)
+        if capped.visit(previous: from, point: near, flags: 0) { XCTFail("Trigger area exceeded the 6 pt band") }
+    }
+    check("Saved settings without a trigger area keep the native size; returns stay clear of it") {
+        let legacy = BridgeConfiguration.load(#"{"sizes":{},"pairs":{},"corner":48,"correctCursor":true}"#.data(using: .utf8))
+        XCTAssertEqual(legacy.trigger, HotCornerGate.touchReach)
+        var config = legacy; config.trigger = 12
+        let round = BridgeConfiguration.load(try? JSONEncoder().encode(config))
+        XCTAssertEqual(round.trigger, 12)
+        let m = ScreenNode(id: "main", bounds: main, size: PhysicalSize(width: 597, height: 336))
+        let dell = ScreenNode(id: "dell", bounds: CGRect(x: 2048, y: -354, width: 1080, height: 1920),
+                              size: PhysicalSize(width: 336, height: 597))
+        let router = ScreenRouter(screens: [m, dell], configuration: config)
+        guard case .move(let entered) = router.cross(previous: CGPoint(x: 2049, y: -100), proposed: CGPoint(x: 2048, y: -100),
+                                                     delta: CGPoint(x: -4, y: 0)) else { return XCTFail("No return") }
+        XCTAssertEqual(entered.y, 13)
+        var bad = config; bad.trigger = 0
+        if ScreenRouter(screens: [m, dell], configuration: bad).validation == nil { XCTFail("0 pt trigger area accepted") }
+    }
     return count
 }
