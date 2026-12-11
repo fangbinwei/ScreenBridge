@@ -118,6 +118,48 @@ struct SettingsView: View {
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
+    private static let modifierChoices: [(String, UInt64)] = [
+        ("无修饰键", 0), ("⌘ Command", 1 << 20), ("⌥ Option", 1 << 19), ("⌃ Control", 1 << 18), ("⇧ Shift", 1 << 17)
+    ]
+    private var cornersSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("触发角").font(.headline)
+            Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
+                ForEach(ScreenCorner.allCases, id: \.self) { corner in
+                    GridRow {
+                        Text(corner.label)
+                        Picker(corner.label, selection: Binding(get: { model.cornerSetting(corner).action },
+                                                                set: { model.setCorner(corner, action: $0) })) {
+                            Text("不使用").tag(0)
+                            ForEach(CornerActions.all, id: \.self) { Text(CornerActions.name($0) ?? "").tag($0) }
+                        }.labelsHidden().frame(width: 160)
+                        Picker("\(corner.label)修饰键", selection: Binding(get: { model.cornerSetting(corner).modifiers },
+                                                                       set: { model.setCorner(corner, modifiers: $0) })) {
+                            ForEach(Self.modifierChoices, id: \.1) { Text($0.0).tag($0.1) }
+                        }.labelsHidden().frame(width: 120).disabled(model.cornerSetting(corner).action == 0)
+                        Text(model.isCovered(corner) ? "被邻屏挡住 · 有护栏" : "")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let system = model.cornerConflicts[corner] {
+                        GridRow {
+                            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                            HStack {
+                                Text("⚠ 系统设置里这个角也设了「\(system)」，会触发两次。")
+                                    .font(.caption).foregroundStyle(.orange)
+                                Button("打开系统设置") {
+                                    if let url = URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension") {
+                                        NSWorkspace.shared.open(url)
+                                    }
+                                }.controlSize(.small)
+                            }.gridCellColumns(3)
+                        }
+                    }
+                }
+            }
+            Text("动作由 ScreenBridge 执行，不需要在系统设置里配置；被邻屏挡住的角同样能用。在系统的「触发角」里把这些角设为「无」，避免重复触发。")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
     private var advancedSettings: some View {
         DisclosureGroup(isExpanded: $advanced) {
             VStack(alignment: .leading, spacing: 12) {
@@ -135,10 +177,10 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 slider("保护区域", value: $model.config.corner, range: 0...200)
-                Text("被邻屏挡住的调度中心触发角：在这段边缘往外推会被挡住，不会滑到邻屏，顺着边缘就能推到角尖。默认 48，设为 0 关闭接管。按住 Shift 可随时越过。")
+                Text("被邻屏挡住的触发角：在这段边缘往外推会被挡住，不会滑到邻屏，顺着边缘就能推到角尖。默认 48，设为 0 不加护栏。按住 Shift 可随时越过。")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 slider("触发区域", value: $model.config.trigger, range: 1...48)
-                Text("指针进入角尖这个范围就打开调度中心。默认 4，与系统触发角一样大；调大更容易触发，也更容易在角落附近点按钮时误触。不会超过保护区域。")
+                Text("指针进入角尖这个范围就执行该角的动作。默认 4，与系统触发角一样大；调大更容易触发，也更容易在角落附近点按钮时误触。")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Toggle("在屏幕上显示触发角区域", isOn: $model.showCornerZones)
@@ -147,7 +189,7 @@ struct SettingsView: View {
                         .disabled(model.cornerDefaults)
                         .help("保护区域 48 pt，触发区域 4 pt")
                 }
-                Text("拖动滑块时也会临时显示。四个角都会标出：被接管的角画出两块区域；其他角标明由系统处理还是未设置。")
+                Text("拖动滑块时也会临时显示。被邻屏挡住的角画出保护区域和触发区域，其他角只画触发区域。")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }.padding(.top, 12)
         } label: { sectionTitle("高级设置", isExpanded: $advanced) }.font(.callout)
@@ -191,6 +233,8 @@ struct SettingsView: View {
                     }
                     if let link { guidesToggle(link) }
                     if model.config.correctCursor { pairTuning }
+                    Divider()
+                    cornersSection
                     Divider()
                     advancedSettings
                     Text("不会修改系统排列。\(model.cornerSummary)拖拽沿用系统规则。")

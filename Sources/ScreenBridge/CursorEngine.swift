@@ -13,7 +13,7 @@ final class CursorEngine {
             // Hand a running session its new configuration on its own thread instead
             // of tearing down the tap for every settings change. Paused: nothing to do.
             guard let session, let router else { return }
-            let corners = HotCornerSupport.read(screens: router.screens, cornerProtection: router.configuration.corner)
+            let corners = HotCornerSupport.read(screens: router.screens, configuration: router.configuration)
             if !session.update(router: router, corners: corners) && !start() { onFailure?("无法重新启用鼠标监听。") }
         }
     }
@@ -22,7 +22,7 @@ final class CursorEngine {
         stop()
         guard let router else { return false }
         let token = generation
-        let corners = HotCornerSupport.read(screens: router.screens, cornerProtection: router.configuration.corner)
+        let corners = HotCornerSupport.read(screens: router.screens, configuration: router.configuration)
         let next = CursorSession(router: router, corners: corners, activateCorner: { [weak self] target, bounds in
             DispatchQueue.main.async {
                 guard let self, self.generation == token else { return }
@@ -87,7 +87,8 @@ private final class CursorSession {
         self.router = router
         self.cornerSupport = corners
         self.hotCorners = HotCornerGate(bounds: corners.bounds, targets: corners.targets,
-                                    radius: router.configuration.corner, reach: router.configuration.trigger)
+                                    radius: max(router.configuration.corner, router.configuration.trigger),
+                                    reach: router.configuration.trigger)
         self.cornerBarrier = CornerBarrier(bounds: corners.bounds, band: router.configuration.corner)
         self.activateCorner = activateCorner
         self.failure = failure
@@ -126,15 +127,16 @@ private final class CursorSession {
             // setup is unchanged (most settings edits), so a pointer resting in the
             // corner does not toggle Mission Control again.
             let sameCorners = corners.bounds == cornerSupport.bounds
-                && corners.targets.map { "\($0.corner.rawValue):\($0.modifiers)" }
-                    == cornerSupport.targets.map { "\($0.corner.rawValue):\($0.modifiers)" }
+                && corners.targets.map { "\($0.corner.rawValue):\($0.modifiers):\($0.action)" }
+                    == cornerSupport.targets.map { "\($0.corner.rawValue):\($0.modifiers):\($0.action)" }
                 && router.configuration.corner == self.router.configuration.corner
                 && router.configuration.trigger == self.router.configuration.trigger
             self.router = router
             cornerSupport = corners
             if !sameCorners {
                 hotCorners = HotCornerGate(bounds: corners.bounds, targets: corners.targets,
-                                    radius: router.configuration.corner, reach: router.configuration.trigger)
+                                    radius: max(router.configuration.corner, router.configuration.trigger),
+                                    reach: router.configuration.trigger)
                 cornerBarrier = CornerBarrier(bounds: corners.bounds, band: router.configuration.corner)
             }
             resetMotionState()

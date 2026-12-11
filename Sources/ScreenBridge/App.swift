@@ -111,7 +111,7 @@ enum ScreenBridgeApp {
             }
             let saved = BridgeConfiguration.load(UserDefaults.standard.data(forKey: "configuration"))
             print("Corner protection: \(saved.corner) pt")
-            let corners = HotCornerSupport.read(screens: nodes, cornerProtection: saved.corner)
+            let corners = HotCornerSupport.read(screens: nodes, configuration: saved)
             print(corners.summary)
             for target in corners.targets {
                 print("Corner takeover: \(target.corner.rawValue) = \(CornerActions.name(target.action) ?? "?"), modifiers=\(target.modifiers)")

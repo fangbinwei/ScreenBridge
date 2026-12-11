@@ -37,6 +37,14 @@ public struct PairCalibration: Codable, Equatable {
     }
 }
 
+/// What one corner of the main display does: an action code (the Dock's numbering,
+/// 0 = none) and the modifier keys that must be held, as CGEventFlags bits.
+public struct CornerSetting: Codable, Equatable {
+    public var action: Int
+    public var modifiers: UInt64
+    public init(action: Int, modifiers: UInt64 = 0) { self.action = action; self.modifiers = modifiers }
+}
+
 public struct BridgeConfiguration: Codable, Equatable {
     public var sizes: [String: PhysicalSize] = [:]
     public var pairs: [String: PairCalibration] = [:]
@@ -44,15 +52,19 @@ public struct BridgeConfiguration: Codable, Equatable {
     /// Trigger area at a taken-over corner, in points (native: 4). Capped by `corner`.
     public var trigger = HotCornerGate.touchReach
     public var correctCursor = false
+    /// Hot corners of the main display, keyed by ScreenCorner raw value. Nil until the
+    /// app first imports the system's hot-corner settings; afterwards this app owns them.
+    public var corners: [String: CornerSetting]?
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case sizes, pairs, corner, trigger, correctCursor }
+    private enum CodingKeys: String, CodingKey { case sizes, pairs, corner, trigger, correctCursor, corners }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         sizes = try values.decode([String: PhysicalSize].self, forKey: .sizes)
         pairs = try values.decode([String: PairCalibration].self, forKey: .pairs)
         corner = try values.decode(Double.self, forKey: .corner)
         trigger = try values.decodeIfPresent(Double.self, forKey: .trigger) ?? HotCornerGate.touchReach
+        corners = try values.decodeIfPresent([String: CornerSetting].self, forKey: .corners)
         // Existing installations switch to corner protection without losing calibration.
         correctCursor = try values.decodeIfPresent(Bool.self, forKey: .correctCursor) ?? false
     }

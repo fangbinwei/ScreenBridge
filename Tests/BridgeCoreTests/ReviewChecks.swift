@@ -285,5 +285,15 @@ func runReviewChecks() -> Int {
         var bad = config; bad.trigger = 0
         if ScreenRouter(screens: [m, dell], configuration: bad).validation == nil { XCTFail("0 pt trigger area accepted") }
     }
+    check("Corner actions are this app's own settings, absent until imported") {
+        let legacy = BridgeConfiguration.load(#"{"sizes":{},"pairs":{},"corner":48,"correctCursor":true}"#.data(using: .utf8))
+        if legacy.corners != nil { XCTFail("Saved settings without corners must import from the system once") }
+        var config = legacy
+        config.corners = ["tl": CornerSetting(action: 11), "tr": CornerSetting(action: 2, modifiers: 1 << 20)]
+        let round = BridgeConfiguration.load(try? JSONEncoder().encode(config))
+        XCTAssertEqual(Double(round.corners?["tl"]?.action ?? 0), 11)
+        XCTAssertEqual(Double(round.corners?["tr"]?.modifiers ?? 0), Double(1 << 20))
+        if round.corners?["bl"] != nil { XCTFail("Unset corner invented") }
+    }
     return count
 }

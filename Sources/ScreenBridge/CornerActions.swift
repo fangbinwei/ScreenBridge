@@ -11,6 +11,8 @@ import BridgeCore
 /// framework) that macOS itself uses; they are looked up at run time, so a future
 /// macOS that removes them makes that action do nothing instead of crashing.
 enum CornerActions {
+    /// Offered in settings, in the order System Settings lists them.
+    static let all = [2, 3, 4, 11, 12, 14, 5, 6, 10, 13]
     static func name(_ action: Int) -> String? {
         switch action {
         case 2: "调度中心"

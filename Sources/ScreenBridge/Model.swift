@@ -18,6 +18,23 @@ final class Model: ObservableObject {
     /// Keep the corner areas on screen, or show them only while a slider moves.
     @Published var showCornerZones = false { didSet { refreshCornerZones() } }
     @Published var editingCornerZones = false { didSet { refreshCornerZones() } }
+    /// System Settings' hot corners, re-read every 2 s, to warn about double triggers.
+    @Published private(set) var systemCorners = HotCornerSupport.systemCorners()
+    var cornerConflicts: [ScreenCorner: String] {
+        HotCornerSupport.conflicts(screens: nodes, configuration: config, system: systemCorners)
+    }
+    func cornerSetting(_ corner: ScreenCorner) -> CornerSetting {
+        config.corners?[corner.rawValue] ?? CornerSetting(action: 0)
+    }
+    func setCorner(_ corner: ScreenCorner, action: Int? = nil, modifiers: UInt64? = nil) {
+        var setting = cornerSetting(corner)
+        if let action { setting.action = action }
+        if let modifiers { setting.modifiers = modifiers }
+        var corners = config.corners ?? [:]
+        corners[corner.rawValue] = setting.action == 0 ? nil : setting
+        config.corners = corners
+    }
+    func isCovered(_ corner: ScreenCorner) -> Bool { HotCornerSupport.isCovered(corner, screens: nodes) }
     private var observer: NSObjectProtocol?
     private var permissionTimer: Timer?
     /// Paused only because the display arrangement was temporarily unusable (sleep,
@@ -33,6 +50,8 @@ final class Model: ObservableObject {
 
     init() {
         config = BridgeConfiguration.load(UserDefaults.standard.data(forKey: "configuration"))
+        // First run with own hot corners: start from what System Settings has.
+        if config.corners == nil { config.corners = HotCornerSupport.imported() }
         reloadDisplays(initial: true)
         engine.onFailure = { [weak self] message in
             self?.pause(message: message)
@@ -42,6 +61,8 @@ final class Model: ObservableObject {
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             guard let self else { return }
             // Publish only real changes; every assignment redraws the settings window.
+            let system = HotCornerSupport.systemCorners()
+            if system != self.systemCorners { self.systemCorners = system; self.refreshCornerZones() }
             let trusted = AXIsProcessTrusted()
             let granted = trusted && !self.trusted
             if trusted != self.trusted { self.trusted = trusted }
@@ -77,7 +98,7 @@ final class Model: ObservableObject {
     }
     var router: ScreenRouter { ScreenRouter(screens: nodes, configuration: config) }
     var links: [ScreenLink] { router.links }
-    var cornerSummary: String { HotCornerSupport.read(screens: nodes, cornerProtection: config.corner).summary }
+    var cornerSummary: String { HotCornerSupport.read(screens: nodes, configuration: config).summary }
     var validation: String? { router.validation }
     var runningStatus: String {
         config.correctCursor ? "触发角保护与跨屏位置校正已启用" : "触发角保护已启用 · 跨屏位置校正已关闭"
@@ -172,7 +193,8 @@ final class Model: ObservableObject {
     var needsAttention: Bool { !trusted || !(enabled || waitingForDisplays) }
     private func refreshCornerZones() {
         guard showCornerZones || editingCornerZones else { return cornerZones.hide() }
-        cornerZones.show(corners: HotCornerSupport.overview(screens: nodes), band: config.corner, trigger: config.trigger)
+        cornerZones.show(corners: HotCornerSupport.overview(screens: nodes, configuration: config), band: config.corner,
+                         trigger: config.trigger, conflicts: cornerConflicts)
     }
     /// Correction is in effect only while protection runs with correction on.
     var correctionActive: Bool { enabled && config.correctCursor }
