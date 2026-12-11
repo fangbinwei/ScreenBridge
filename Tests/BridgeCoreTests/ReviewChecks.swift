@@ -159,9 +159,23 @@ func runReviewChecks() -> Int {
                               size: PhysicalSize(width: 340.8, height: 598.4))
         var corrected = BridgeConfiguration(); corrected.correctCursor = true
         let router = ScreenRouter(screens: [m, dell], configuration: corrected)
-        // The top of the neighbor has no physical counterpart: a straight return stops.
-        guard case .stop = router.cross(previous: CGPoint(x: 2050, y: 100), proposed: CGPoint(x: 2047, y: 100),
-                                        delta: CGPoint(x: -3, y: 0)) else { return XCTFail("Expected an edge stop") }
+        // Beyond the main display's physical height (top and bottom of the taller
+        // neighbor, including above its logical top) a return enters at the nearest
+        // end of the main edge, clear of the corner's touch reach.
+        for (y, expected) in [(100.0, 5.0), (-200.0, 5.0), (1400.0, 1146.0), (1628.0, 1146.0)] {
+            guard case .move(let entered) = router.cross(previous: CGPoint(x: 2050, y: y), proposed: CGPoint(x: 2047, y: y),
+                                                         delta: CGPoint(x: -3, y: 0)) else { return XCTFail("No return at \(y)") }
+            XCTAssertEqual(entered.y, expected)
+            if !main.contains(entered) { XCTFail("Entered at \(entered)") }
+            // Creeping on from the entry point does not touch the covered corner.
+            var gate = HotCornerGate(bounds: main, targets: [.init(corner: .topRight, modifiers: 0)])
+            if gate.visit(previous: entered, point: CGPoint(x: entered.x - 1, y: entered.y), flags: 0) {
+                XCTFail("Entry at \(entered) triggered the corner")
+            }
+        }
+        // The edge clamped by macOS above the main display (no event past the edge).
+        guard case .move = router.cross(previous: CGPoint(x: 2049, y: -100), proposed: CGPoint(x: 2048, y: -100),
+                                        delta: CGPoint(x: -4, y: 0)) else { return XCTFail("Clamped return above main") }
         // Released (no protected corners): the crossing at the corner height is corrected
         // below that region, and the return from there reaches the main display.
         guard case .move(let landed) = router.cross(previous: CGPoint(x: 2046, y: 24), proposed: CGPoint(x: 2050, y: 24),

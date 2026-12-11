@@ -15,8 +15,6 @@ public enum Crossing {
     case move(CGPoint)
     /// Keep the pointer at the edge of a protected hot corner (may trigger Mission Control).
     case hold(CGPoint)
-    /// Keep the pointer at the source edge where no physical neighbor exists.
-    case stop(CGPoint)
 }
 
 /// Coordinates are Quartz global display points (origin at the main display's top left).
@@ -63,10 +61,13 @@ public enum Mapper {
         }
         guard correctPosition else { return .none }
         let physicalY = source.topMM + localY / source.bounds.height * source.heightMM
-        let targetY = (physicalY - target.topMM) / target.heightMM * target.bounds.height
-        // No physical screen exists at this height: keep the pointer at the source edge.
-        guard targetY >= 0, targetY < target.bounds.height else {
-            return source.bounds.contains(proposed) ? .none : .stop(held)
+        var targetY = (physicalY - target.topMM) / target.heightMM * target.bounds.height
+        if !(targetY >= 0 && targetY < target.bounds.height) {
+            // Beyond the target's physical height (a taller display's extra top or bottom):
+            // enter at the nearest end of the target edge instead of stopping, so the
+            // pointer can always come back. Stay clear of a hot corner's touch reach there.
+            let margin = min(HotCornerGate.touchReach + 1, (target.bounds.height - 1) / 2)
+            targetY = targetY < 0 ? margin : target.bounds.height - 1 - margin
         }
         // Preserve real overshoot in physical distance. A clamped event enters 1pt in.
         let overshoot = max(1, toRight ? proposed.x - edge : edge - proposed.x)

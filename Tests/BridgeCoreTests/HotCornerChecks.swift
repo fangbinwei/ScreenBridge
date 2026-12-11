@@ -151,13 +151,25 @@ func runHotCornerChecks() -> Int {
         protected.rearmIfAway(point: CGPoint(x: 2400, y: 200))
         if protected.visit(previous: previous, point: point, flags: 0) { XCTFail("Outward move rearmed action") }
     }
-    check("Diagonal outward movement cannot unlock an active barrier") {
+    check("Diagonal outward movement inside the band cannot unlock an active barrier") {
         var barrier = CornerBarrier(bounds: main, band: 48)
         barrier.arm(.topRight)
-        guard let held = barrier.constrain(CGPoint(x: 2200, y: 80)) else { return XCTFail("Diagonal escape unlocked barrier") }
+        guard let held = barrier.constrain(CGPoint(x: 2200, y: 40)) else { return XCTFail("Diagonal escape unlocked barrier") }
         if !main.contains(held) { XCTFail("Did not return to main screen") }
         _ = barrier.constrain(CGPoint(x: 2040, y: 80))
         if barrier.active != nil { XCTFail("Moving inside below corner did not release") }
+    }
+    check("Sliding down the edge out of the band ends the barrier, as without a trigger") {
+        var barrier = CornerBarrier(bounds: main, band: 48)
+        barrier.arm(.topRight)
+        var y = 30.0
+        while y < 47 {
+            guard barrier.constrain(CGPoint(x: 2059, y: y)) != nil else { return XCTFail("Released inside the band at \(y)") }
+            y += 1
+        }
+        if barrier.constrain(CGPoint(x: 2059, y: 48)) != nil || barrier.active != nil {
+            XCTFail("Barrier held the edge below the band")
+        }
     }
     check("Inward device movement releases even with stale outside coordinates") {
         var barrier = CornerBarrier(bounds: main, band: 48)

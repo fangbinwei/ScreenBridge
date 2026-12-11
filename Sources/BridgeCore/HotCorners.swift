@@ -72,7 +72,8 @@ public struct HotCornerGate {
 }
 
 /// Once a protected corner is entered, an outward event cannot transfer ownership
-/// to its neighbor. Release by moving inward past the band, never by pushing farther
+/// to its neighbor while the pointer stays in the band. Release by moving inward or
+/// by sliding out of the band along the edge, never by pushing farther
 /// outward. This state is independent of Mission Control's foreground window.
 public struct CornerBarrier {
     private let bounds: CGRect
@@ -129,14 +130,18 @@ public struct CornerBarrier {
         guard let corner = active, point.x.isFinite, point.y.isFinite else { return nil }
         let right = corner == .topRight || corner == .bottomRight
         let bottom = corner == .bottomLeft || corner == .bottomRight
-        let leftBand = right ? point.x < bounds.maxX - band : point.x >= bounds.minX + band
-        let verticalBand = bottom ? point.y < bounds.maxY - band : point.y >= bounds.minY + band
-        if bounds.contains(point) && (leftBand || verticalBand) { active = nil; return nil }
         // Stop at the main display's own edge, as at an exposed corner. An inset stop
         // made every further push travel back to the edge and snap in again (a jittering
         // wall); inside the main display nothing is corrected.
-        guard !bounds.contains(point) else { return nil }
-        return CGPoint(x: min(max(point.x, bounds.minX), bounds.maxX - 1),
-                       y: min(max(point.y, bounds.minY), bounds.maxY - 1))
+        let held = bounds.contains(point) ? point
+            : CGPoint(x: min(max(point.x, bounds.minX), bounds.maxX - 1),
+                      y: min(max(point.y, bounds.minY), bounds.maxY - 1))
+        // Judge the band where the pointer is kept, not where the event points: sliding
+        // along the edge out of the band ends the barrier even while pushing outward,
+        // exactly as an untriggered corner protects only the band.
+        let leftBand = right ? held.x < bounds.maxX - band : held.x >= bounds.minX + band
+        let verticalBand = bottom ? held.y < bounds.maxY - band : held.y >= bounds.minY + band
+        if leftBand || verticalBand { active = nil; return nil }
+        return held == point ? nil : held
     }
 }

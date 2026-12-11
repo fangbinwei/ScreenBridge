@@ -50,13 +50,12 @@ final class MappingTests {
                                          deltaX: 5, left: left, right: right, corner: 20))
         XCTAssertEqual(p.y, 680, accuracy: 0.001)
     }
-    func testNoDestinationAtPhysicalHeightHoldsPointer() {
-        let result = Mapper.cross(previous: CGPoint(x: 1921, y: 200), proposed: CGPoint(x: 1915, y: 200),
-                                  deltaX: -6, left: left, right: right, corner: 20)
-        // An edge stop, not a corner hold: no 24 pt inset and no hot-corner activation.
-        guard case .stop(let p) = result else { return XCTFail("Cannot cross beyond physical overlap") }
-        XCTAssertEqual(p.x, 1920)
-        XCTAssertEqual(p.y, 200)
+    func testNoDestinationAtPhysicalHeightEntersNearestEnd() {
+        let p = destination(Mapper.cross(previous: CGPoint(x: 1921, y: 200), proposed: CGPoint(x: 1915, y: 200),
+                                         deltaX: -6, left: left, right: right, corner: 20))
+        // Above the shorter display's physical top: its top end, kept out of corner reach.
+        XCTAssertEqual(p.x, 1915)
+        XCTAssertEqual(p.y, HotCornerGate.touchReach + 1)
     }
     func testMixedDensityUsesPhysicalHeight() {
         let dense = Surface(bounds: CGRect(x: 1920, y: -300, width: 1440, height: 2560), heightMM: 480, topMM: -105)
@@ -97,7 +96,7 @@ enum MappingChecks {
         tests.testRoundTripPreservesHeight()
         tests.testProtectedCornerStopsNativeCrossing()
         tests.testClampedEdgeCanCrossWithoutSystemOverlap()
-        tests.testNoDestinationAtPhysicalHeightHoldsPointer()
+        tests.testNoDestinationAtPhysicalHeightEntersNearestEnd()
         tests.testMixedDensityUsesPhysicalHeight()
         tests.testOrdinaryMovementDoesNotWarp()
         tests.testNegativeGlobalCoordinates()

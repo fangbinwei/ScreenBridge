@@ -1,0 +1,19 @@
+{
+  "version": "0.2.15",
+  "at": "2026-12-11T18:10:00Z",
+  "layout": "Studio Display main (0,0,2048,1152; 601x331 mm), DELL U2723QX portrait right (2048,-291,1080,1920; 341x598 mm)",
+  "configuration": {"correctCursor": true, "corner": 48},
+  "results": [
+    {"probe": "trigger then push down-right (12,3) x12", "held": [2047, 30], "crossed": [2130, 201], "back": [1830, 68], "passed": true},
+    {"probe": "trigger, 36 pt inward, cross right, back", "crossed": [2106, 166], "back": [1806, 30], "passed": true},
+    {"probe": "return left from right display y=100 (above physical top)", "end": [1807, 5], "passed": true},
+    {"probe": "return left from right display y=0", "end": [1807, 5], "passed": true},
+    {"probe": "return left from right display y=-200 (above main logical top)", "end": [1819, 5], "passed": true},
+    {"probe": "return left from right display y=1400 (below physical bottom)", "end": [1819, 1146], "passed": true},
+    {"probe": "return left from right display y=400 (control)", "end": [1807, 284], "passed": true},
+    {"probe": "relative left", "escapedSamples": 0, "samples": 40, "held": [2047, 24], "passed": true},
+    {"probe": "relative diagonal (stays in band)", "escapedSamples": 0, "samples": 20, "held": [2047, 43], "passed": true},
+    {"probe": "relative down-exit", "escapedSamples": 0, "samples": 40, "passed": true},
+    {"probe": "relative stress", "escapedSamples": 0, "samples": 400, "movedSamples": 2, "passed": true}
+  ]
+}

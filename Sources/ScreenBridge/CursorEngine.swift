@@ -368,9 +368,6 @@ private final class CursorSession {
         case .hold(let boundary):
             // Protected corner: stop at the edge like an exposed corner, no inset.
             return keep(at: rounded(boundary), corner: true)
-        case .stop(let boundary):
-            // No physical neighbor at this height: stay at the edge itself.
-            return keep(at: rounded(boundary), corner: false)
         }
         guard abs(destination.x - point.x) > 0.01 || abs(destination.y - point.y) > 0.01 else {
             return Unmanaged.passUnretained(event)

@@ -208,7 +208,6 @@ public struct ScreenRouter {
             switch result {
             case .none: continue
             case .hold(let point): mapped = .hold(transformed(point))
-            case .stop(let point): mapped = .stop(transformed(point))
             case .move(let point): mapped = .move(transformed(point))
             }
             let distance = forward ? bounds.maxX - p.x : p.x - bounds.minX

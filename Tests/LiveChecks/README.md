@@ -109,3 +109,7 @@ See `results-0.2.14.json`. The hold moved from 24 pt inside the main display to 
 
 Known difference: `PointerProbe.swift` (synthetic absolute moves) sampled 3 and then 1 of 40 positions outside the main display by 11 pt. Session counters for the second run show every outward event held (39 holds, 0 released crossings, no failure), and the excursion did not accumulate, so this is a transient read of the dropped event's position rather than an escape. It did not occur with 0.2.13's inset hold, where every other push stayed inside. Shift could not be exercised: the `IOHIDPostEvent` flags argument does not set the event's modifier flags.
 
+
+## 0.2.15 packaged acceptance
+
+See `results-0.2.15.json`. Returning left from the parts of the portrait display beyond the main display's physical height (y = 100, 0, -200 above; 1400 below) now enters the main display at y = 5 or 1146 instead of stopping. After a trigger, pushing down-right slides along the edge and crosses once out of the 48 pt band, landing with position correction; a diagonal that stays inside the band is still held. All relative corner probes passed with zero escapes.
