@@ -98,6 +98,15 @@ final class Model: ObservableObject {
         pair.offset = min(3000, max(-3000, pair.offset + amount)); config.pairs[link] = pair
     }
     func resetPair(_ id: String) { config.pairs.removeValue(forKey: id) }
+    var cornerDefaults: Bool {
+        let defaults = BridgeConfiguration()
+        return config.corner == defaults.corner && config.trigger == defaults.trigger
+    }
+    func resetCornerAreas() {
+        let defaults = BridgeConfiguration()
+        config.corner = defaults.corner
+        config.trigger = defaults.trigger
+    }
     func setDimension(_ value: Double, display: Display, width: Bool) {
         var updated = size(for: display)
         if width { updated.width = value } else { updated.height = value }
@@ -163,9 +172,7 @@ final class Model: ObservableObject {
     var needsAttention: Bool { !trusted || !(enabled || waitingForDisplays) }
     private func refreshCornerZones() {
         guard showCornerZones || editingCornerZones else { return cornerZones.hide() }
-        // The corners that would be taken over, even while the band is dragged to 0.
-        let corners = HotCornerSupport.read(screens: nodes, cornerProtection: 1).targets.map(\.corner)
-        cornerZones.show(corners: corners, band: config.corner, trigger: config.trigger)
+        cornerZones.show(corners: HotCornerSupport.overview(screens: nodes), band: config.corner, trigger: config.trigger)
     }
     /// Correction is in effect only while protection runs with correction on.
     var correctionActive: Bool { enabled && config.correctCursor }

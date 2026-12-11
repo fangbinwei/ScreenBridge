@@ -2,19 +2,35 @@ import AppKit
 import SwiftUI
 import BridgeCore
 
-/// Draws the taken-over hot corners of the main display: the protection band (a
-/// crossing there is held at the edge) and, inside it, the trigger area (Mission
-/// Control opens). Shown while the sliders move, or while the user keeps it on.
+/// Draws all four corners of the main display. A taken-over corner shows the
+/// protection band (a crossing there is held at the edge) and, inside it, the
+/// trigger area (Mission Control opens); the others say what the system does there.
+/// Shown while the sliders move, or while the user keeps it on.
 struct CornerZonesCanvas: View {
-    let corners: [ScreenCorner]
+    let corners: [(corner: ScreenCorner, state: HotCornerSupport.CornerState)]
     let band: Double
     let trigger: Double
     var body: some View {
         Canvas { context, size in
             let reach = min(trigger, band)
-            for corner in corners {
+            for (corner, state) in corners {
                 let right = corner == .topRight || corner == .bottomRight
                 let bottom = corner == .bottomLeft || corner == .bottomRight
+                let edgeLabel = CGPoint(x: right ? size.width - 10 : 10, y: bottom ? size.height - 40 : 18)
+                let edgeAnchor = UnitPoint(x: right ? 1 : 0, y: 0.5)
+                switch state {
+                case .unset:
+                    Overlay.badge("未设置", color: .gray, at: edgeLabel, anchor: edgeAnchor, in: &context)
+                    continue
+                case .native(let action):
+                    Overlay.badge("系统原生 · \(action)", color: .blue, at: edgeLabel, anchor: edgeAnchor, in: &context)
+                    continue
+                case .coveredUnsupported(let action):
+                    Overlay.badge("\(action) · 被邻屏挡住，系统已失效", color: .gray, at: edgeLabel, anchor: edgeAnchor, in: &context)
+                    continue
+                case .takenOver:
+                    break
+                }
                 func square(_ side: Double) -> CGRect {
                     CGRect(x: right ? size.width - side : 0, y: bottom ? size.height - side : 0, width: side, height: side)
                 }
@@ -23,8 +39,8 @@ struct CornerZonesCanvas: View {
                 let anchor = UnitPoint(x: right ? 1 : 0, y: 0.5)
                 let firstY = bottom ? size.height - 40 : 18
                 guard band > 0 else {
-                    Overlay.badge("保护已关闭 · 交给系统", color: .gray, at: CGPoint(x: right ? size.width - 10 : 10, y: firstY),
-                                  anchor: anchor, in: &context)
+                    Overlay.badge("调度中心 · 保护已关闭，被邻屏挡住而失效", color: .gray, at: edgeLabel,
+                                  anchor: edgeAnchor, in: &context)
                     continue
                 }
                 let protection = Path(square(band))
@@ -44,7 +60,7 @@ struct CornerZonesCanvas: View {
 final class CornerZones {
     private var window: NSWindow?
 
-    func show(corners: [ScreenCorner], band: Double, trigger: Double) {
+    func show(corners: [(corner: ScreenCorner, state: HotCornerSupport.CornerState)], band: Double, trigger: Double) {
         guard !corners.isEmpty, let screen = Overlay.screen(CGMainDisplayID()) else { return hide() }
         let canvas = CornerZonesCanvas(corners: corners, band: band, trigger: trigger)
         if let window, let host = window.contentView as? NSHostingView<CornerZonesCanvas> {

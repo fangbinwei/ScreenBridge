@@ -140,8 +140,14 @@ struct SettingsView: View {
                 slider("触发区域", value: $model.config.trigger, range: 1...48)
                 Text("指针进入角尖这个范围就打开调度中心。默认 4，与系统触发角一样大；调大更容易触发，也更容易在角落附近点按钮时误触。不会超过保护区域。")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Toggle("在屏幕上显示触发角区域", isOn: $model.showCornerZones)
-                Text("拖动滑块时也会临时显示。只显示本工具接管的角落；其他角落由系统处理。")
+                HStack {
+                    Toggle("在屏幕上显示触发角区域", isOn: $model.showCornerZones)
+                    Spacer()
+                    Button("恢复默认") { model.resetCornerAreas() }
+                        .disabled(model.cornerDefaults)
+                        .help("保护区域 48 pt，触发区域 4 pt")
+                }
+                Text("拖动滑块时也会临时显示。四个角都会标出：被接管的角画出两块区域；其他角标明由系统处理还是未设置。")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }.padding(.top, 12)
         } label: { sectionTitle("高级设置", isExpanded: $advanced) }.font(.callout)
