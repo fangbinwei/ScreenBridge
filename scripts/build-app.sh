@@ -1,24 +1,30 @@
 #!/bin/bash
+# Build dist/ScreenBridge.app. With --install, also copy it to /Applications (so it
+# appears in Apps/Spotlight and can be opened from the Dock) and open that copy.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+INSTALL=false
+[ "${1:-}" = "--install" ] && INSTALL=true
 if pgrep -x ScreenBridge >/dev/null; then
     printf '%s\n' '请先退出 ScreenBridge 再构建，避免运行中的应用与磁盘签名不一致。' >&2
     exit 1
 fi
 swift build -c release --product ScreenBridge
 APP="$PWD/dist/ScreenBridge.app"
-mkdir -p "$APP/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/ScreenBridge "$APP/Contents/MacOS/ScreenBridge"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"   # scripts/make-icon.swift
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>ScreenBridge</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleIdentifier</key><string>local.screenbridge.app</string>
 <key>CFBundleName</key><string>ScreenBridge</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.2.24</string>
-<key>CFBundleVersion</key><string>31</string>
+<key>CFBundleShortVersionString</key><string>0.2.25</string>
+<key>CFBundleVersion</key><string>32</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>
@@ -37,4 +43,11 @@ codesign --verify --deep --strict "$APP"
 printf 'Built: %s\n' "$APP"
 if [ "$SCREENBRIDGE_SIGN_IDENTITY" = '-' ]; then
     printf '%s\n' '注意：本次为临时签名，代码更新后旧辅助功能授权会失效。运行 scripts/make-signing-identity.sh 创建本机签名证书可避免。'
+fi
+if $INSTALL; then
+    # Same identifier and signing certificate, so the Accessibility grant still applies.
+    rm -rf /Applications/ScreenBridge.app
+    cp -R "$APP" /Applications/ScreenBridge.app
+    printf 'Installed: %s\n' /Applications/ScreenBridge.app
+    open /Applications/ScreenBridge.app
 fi

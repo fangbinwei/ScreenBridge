@@ -44,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = Model()
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        NSApp.mainMenu = mainMenu()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.image = NSImage(systemSymbolName: "display.2", accessibilityDescription: "ScreenBridge")
         model.stateChanged = { [weak self] in self?.refreshMenu() }
@@ -66,6 +67,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let entry = NSMenuItem(title: title, action: action, keyEquivalent: key)
         entry.target = self; menu.addItem(entry)
     }
+    /// Shown while the settings window makes the app a regular app (Dock icon, menu bar).
+    private func mainMenu() -> NSMenu {
+        func submenu(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
+            let entry = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let menu = NSMenu(title: title)
+            items.forEach(menu.addItem)
+            entry.submenu = menu
+            return entry
+        }
+        func item(_ title: String, _ action: Selector, _ key: String, _ target: AnyObject? = nil,
+                  modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+            let entry = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            entry.keyEquivalentModifierMask = modifiers
+            entry.target = target
+            return entry
+        }
+        let main = NSMenu()
+        main.addItem(submenu("ScreenBridge", [
+            item("关于 ScreenBridge", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
+            .separator(),
+            item("设置…", #selector(showSettings), ",", self),
+            .separator(),
+            item("隐藏 ScreenBridge", #selector(NSApplication.hide(_:)), "h"),
+            item("退出 ScreenBridge", #selector(quit), "q", self)
+        ]))
+        main.addItem(submenu("编辑", [
+            item("撤销", Selector(("undo:")), "z"),
+            item("重做", Selector(("redo:")), "z", modifiers: [.command, .shift]),
+            .separator(),
+            item("剪切", #selector(NSText.cut(_:)), "x"),
+            item("拷贝", #selector(NSText.copy(_:)), "c"),
+            item("粘贴", #selector(NSText.paste(_:)), "v"),
+            item("全选", #selector(NSText.selectAll(_:)), "a")
+        ]))
+        main.addItem(submenu("窗口", [
+            item("最小化", #selector(NSWindow.performMiniaturize(_:)), "m"),
+            item("关闭", #selector(NSWindow.performClose(_:)), "w")
+        ]))
+        return main
+    }
     @objc func showSettings() {
         if window == nil {
             let controller = NSHostingController(rootView: SettingsView(model: model, closeSettings: { [weak self] in
@@ -81,8 +122,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                    queue: .main) { [weak self] _ in
                 self?.model.guideLink = nil
                 self?.model.showCornerZones = false
+                // Back to a menu-bar-only app: no Dock icon while settings are closed.
+                NSApp.setActivationPolicy(.accessory)
             }
         }
+        // A Dock icon (and ⌘-Tab entry) only while the settings window is open.
+        NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }
