@@ -55,18 +55,19 @@ func runReviewChecks() -> Int {
                 return XCTFail("Interleaved \(delta) released the barrier")
             }
         }
-        // Steady inward motion still releases quickly: 1 pt is not enough, 2 pt is.
-        if barrier.shouldBypass(point: CGPoint(x: 2023, y: 24), delta: CGPoint(x: -1, y: 0), escape: false) {
-            XCTFail("A single inward point released")
+        // Steady inward motion releases after the release travel, not before:
+        // tremor at the edge must not reopen the crossing.
+        if barrier.shouldBypass(point: CGPoint(x: 2024, y: 24), delta: CGPoint(x: -23, y: 0), escape: false) {
+            XCTFail("Less than the release travel released")
         }
-        if !barrier.shouldBypass(point: CGPoint(x: 2022, y: 24), delta: CGPoint(x: -1, y: 0), escape: false) {
-            XCTFail("Two inward points did not release")
+        if !barrier.shouldBypass(point: CGPoint(x: 2023, y: 24), delta: CGPoint(x: -1, y: 0), escape: false) {
+            XCTFail("The full release travel did not release")
         }
     }
     check("Clearing the release inside main still passes that event (stale predecessor)") {
         var barrier = CornerBarrier(bounds: main, band: 48)
         barrier.arm(.topRight)
-        if !barrier.shouldBypass(point: CGPoint(x: 2060, y: 10), delta: CGPoint(x: -5, y: 0), escape: false) {
+        if !barrier.shouldBypass(point: CGPoint(x: 2060, y: 10), delta: CGPoint(x: -24, y: 0), escape: false) {
             return XCTFail("Inward release not bypassed")
         }
         if !barrier.shouldBypass(point: CGPoint(x: 1979, y: 24), delta: CGPoint(x: -5, y: 0), escape: false) {
@@ -150,6 +151,25 @@ func runReviewChecks() -> Int {
         if legacy.oriented(toLandscape: nil) != legacy { XCTFail("Square display swapped") }
         let decoded = try? JSONDecoder().decode(PhysicalSize.self, from: Data(#"{"width":600,"height":340}"#.utf8))
         if decoded?.landscape != nil { XCTFail("Legacy JSON should decode without orientation") }
+    }
+    check("A released corner crossing is corrected, so the pointer can move straight back") {
+        // Reported layout: 27-inch landscape main, taller portrait neighbor on the right.
+        let m = ScreenNode(id: "main", bounds: main, size: PhysicalSize(width: 601.4, height: 330.6))
+        let dell = ScreenNode(id: "dell", bounds: CGRect(x: 2048, y: -291, width: 1080, height: 1920),
+                              size: PhysicalSize(width: 340.8, height: 598.4))
+        var corrected = BridgeConfiguration(); corrected.correctCursor = true
+        let router = ScreenRouter(screens: [m, dell], configuration: corrected)
+        // The top of the neighbor has no physical counterpart: a straight return stops.
+        guard case .stop = router.cross(previous: CGPoint(x: 2050, y: 100), proposed: CGPoint(x: 2047, y: 100),
+                                        delta: CGPoint(x: -3, y: 0)) else { return XCTFail("Expected an edge stop") }
+        // Released (no protected corners): the crossing at the corner height is corrected
+        // below that region, and the return from there reaches the main display.
+        guard case .move(let landed) = router.cross(previous: CGPoint(x: 2046, y: 24), proposed: CGPoint(x: 2050, y: 24),
+                                                    delta: CGPoint(x: 4, y: 0)) else { return XCTFail("Released crossing not corrected") }
+        if landed.y < 139 { XCTFail("Landed at \(landed) with no way straight back") }
+        guard case .move(let back) = router.cross(previous: CGPoint(x: 2049, y: landed.y),
+                                                  proposed: CGPoint(x: 2046, y: landed.y), delta: CGPoint(x: -3, y: 0)),
+              abs(back.y - 24) < 1 else { return XCTFail("Return from the corrected landing failed") }
     }
     return count
 }

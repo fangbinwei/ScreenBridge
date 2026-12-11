@@ -55,7 +55,7 @@ func runHotCornerChecks() -> Int {
     }
     check("A crossing held at the covered corner activates across the protection band") {
         var fresh = HotCornerGate(bounds: main, targets: [.init(corner: .topRight, modifiers: 0)])
-        let held = CornerStop.point(CGPoint(x: 2047, y: 30), in: main)
+        let held = CGPoint(x: 2047, y: 30)
         if !fresh.visit(previous: CGPoint(x: 2040, y: 30), point: held, flags: 0, pushed: true) {
             XCTFail("Pushing into the covered corner did not activate")
         }
@@ -81,8 +81,8 @@ func runHotCornerChecks() -> Int {
         barrier.arm(.topRight)
         for _ in 0..<1000 {
             guard let held = barrier.constrain(CGPoint(x: 2060, y: 3)) else { return XCTFail("Lost barrier") }
-            XCTAssertEqual(held.x, 2038)
-            XCTAssertEqual(held.y, 10)
+            XCTAssertEqual(held.x, 2047)
+            XCTAssertEqual(held.y, 3)
         }
     }
     check("Moving down out of the protection band allows normal crossing") {
@@ -97,11 +97,12 @@ func runHotCornerChecks() -> Int {
         _ = barrier.constrain(CGPoint(x: 2000, y: 1))
         if barrier.active != nil { XCTFail("Did not release inward") }
     }
-    check("Standing at the inset stop requires no repeated repositioning") {
+    check("Standing or sliding at the edge requires no repeated repositioning") {
         var barrier = CornerBarrier(bounds: main, band: 48)
         barrier.arm(.topRight)
-        for _ in 0..<1000 {
-            if barrier.constrain(CGPoint(x: 2024, y: 24)) != nil { XCTFail("Unnecessary corner correction") }
+        for y in 0..<40 {
+            if barrier.constrain(CGPoint(x: 2047.5, y: Double(y))) != nil { XCTFail("Unnecessary corner correction") }
+            if barrier.constrain(CGPoint(x: 2007.5 + Double(y), y: 0)) != nil { XCTFail("Top edge corrected") }
         }
         if barrier.active == nil { XCTFail("Legal point released barrier") }
     }
@@ -161,7 +162,7 @@ func runHotCornerChecks() -> Int {
     check("Inward device movement releases even with stale outside coordinates") {
         var barrier = CornerBarrier(bounds: main, band: 48)
         barrier.arm(.topRight)
-        if !barrier.shouldBypass(point: CGPoint(x: 2100, y: 24), delta: CGPoint(x: -2, y: 0), escape: false) {
+        if !barrier.shouldBypass(point: CGPoint(x: 2100, y: 24), delta: CGPoint(x: -CornerBarrier.releaseTravel, y: 0), escape: false) {
             XCTFail("Stale absolute coordinates trapped inward movement")
         }
         if barrier.active != nil { XCTFail("Barrier still armed") }
@@ -180,7 +181,8 @@ func runHotCornerChecks() -> Int {
         for corner in ScreenCorner.allCases {
             let right = corner == .topRight || corner == .bottomRight
             let bottom = corner == .bottomLeft || corner == .bottomRight
-            for delta in [CGPoint(x: right ? -3 : 3, y: 0), CGPoint(x: 0, y: bottom ? -3 : 3)] {
+            let travel = CornerBarrier.releaseTravel
+            for delta in [CGPoint(x: right ? -travel : travel, y: 0), CGPoint(x: 0, y: bottom ? -travel : travel)] {
                 var barrier = CornerBarrier(bounds: main, band: 48)
                 barrier.arm(corner)
                 if !barrier.shouldBypass(point: corner.point(in: main), delta: delta, escape: false) {
@@ -202,19 +204,15 @@ func runHotCornerChecks() -> Int {
         if !barrier.shouldBypass(point: point, delta: .zero, escape: true) { XCTFail("Escape ignored") }
         if !barrier.shouldBypass(point: point, delta: CGPoint(x: 10, y: 0), escape: false) { XCTFail("Escape recaptured") }
     }
-    check("Held cursor has visible clearance inside the main display") {
-        let held = CornerStop.point(CGPoint(x: 2047, y: 0), in: main)
-        XCTAssertEqual(held.x, 2024)
-        XCTAssertEqual(held.y, 24)
-        if !main.insetBy(dx: 23, dy: 23).contains(held) { XCTFail("Pointer too close to neighbor") }
-    }
-    check("Visible clearance applies to negative-coordinate displays and all corners") {
-        let bounds = CGRect(x: -1600, y: -900, width: 1600, height: 900)
-        for corner in ScreenCorner.allCases {
-            if !bounds.insetBy(dx: 23, dy: 23).contains(CornerStop.point(corner.point(in: bounds), in: bounds)) {
-                XCTFail("Pointer escaped source display inset")
-            }
-        }
+    check("A push past the corner is held at the main display's own edge, not inset") {
+        var barrier = CornerBarrier(bounds: main, band: 48)
+        barrier.arm(.topRight)
+        guard let held = barrier.constrain(CGPoint(x: 2056, y: 30)) else { return XCTFail("Push escaped") }
+        XCTAssertEqual(held.x, 2047)
+        XCTAssertEqual(held.y, 30)
+        guard let corner = barrier.constrain(CGPoint(x: 2052, y: -3)) else { return XCTFail("Diagonal escaped") }
+        XCTAssertEqual(corner.x, 2047)
+        XCTAssertEqual(corner.y, 0)
     }
     return count
 }

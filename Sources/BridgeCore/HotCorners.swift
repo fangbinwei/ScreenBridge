@@ -1,17 +1,5 @@
 import Foundation
 
-/// Leave enough room for the rendered pointer, whose hotspot alone can be
-/// inside a display while most of its image lies on the neighboring display.
-public enum CornerStop {
-    public static func point(_ point: CGPoint, in bounds: CGRect, clearance: Double = 24) -> CGPoint {
-        // Whole points: the pointer is placed at integer coordinates, so a fractional
-        // inset would round outside this box and be corrected again on every move.
-        let inset = floor(min(max(1, clearance), min(bounds.width, bounds.height) / 4))
-        return CGPoint(x: min(max(point.x, bounds.minX + inset), bounds.maxX - inset),
-                       y: min(max(point.y, bounds.minY + inset), bounds.maxY - inset))
-    }
-}
-
 public enum ScreenCorner: String, CaseIterable {
     case topLeft = "tl", topRight = "tr", bottomLeft = "bl", bottomRight = "br"
     public func point(in bounds: CGRect) -> CGPoint {
@@ -93,9 +81,11 @@ public struct CornerBarrier {
     private var releasing: ScreenCorner?
     /// Inward device travel since the last event that had an outward component.
     private var inwardTravel = 0.0
-    /// Enough for one ordinary inward event, but not for a lone single-axis event
-    /// that a mouse interleaves into a diagonal toward the neighbor.
-    public static let releaseTravel = 2.0
+    /// The pointer is held at the edge itself, so release needs real inward travel:
+    /// hand tremor at the edge must not reopen the crossing (the same 24 pt margin the
+    /// old inset hold left before a crossing), and neither can a lone single-axis
+    /// event that a mouse interleaves into a diagonal toward the neighbor.
+    public static let releaseTravel = 24.0
     public init(bounds: CGRect, band: Double) {
         self.bounds = bounds
         self.band = max(0, min(band, min(bounds.width, bounds.height) / 2))
@@ -142,7 +132,11 @@ public struct CornerBarrier {
         let leftBand = right ? point.x < bounds.maxX - band : point.x >= bounds.minX + band
         let verticalBand = bottom ? point.y < bounds.maxY - band : point.y >= bounds.minY + band
         if bounds.contains(point) && (leftBand || verticalBand) { active = nil; return nil }
-        let held = CornerStop.point(point, in: bounds, clearance: min(24, band / 2))
-        return held == point ? nil : held
+        // Stop at the main display's own edge, as at an exposed corner. An inset stop
+        // made every further push travel back to the edge and snap in again (a jittering
+        // wall); inside the main display nothing is corrected.
+        guard !bounds.contains(point) else { return nil }
+        return CGPoint(x: min(max(point.x, bounds.minX), bounds.maxX - 1),
+                       y: min(max(point.y, bounds.minY), bounds.maxY - 1))
     }
 }

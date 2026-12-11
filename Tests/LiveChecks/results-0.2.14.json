@@ -1,0 +1,18 @@
+{
+  "version": "0.2.14",
+  "at": "2026-12-11T17:46:00Z",
+  "layout": "Studio Display main (0,0,2048,1152; 601x331 mm), DELL U2723QX portrait right (2048,-291,1080,1920; 341x598 mm), Built-in left",
+  "configuration": {"correctCursor": true, "corner": 48},
+  "reproductionBefore": {"probe": "back-probe from right display y=100, 25 x (-12,0)", "end": [2048, 100], "backOnMain": false},
+  "results": [
+    {"probe": "relative left", "escapedSamples": 0, "movedSamples": 2, "samples": 40, "held": [2047, 24], "firstInwardProgress": true, "passed": true},
+    {"probe": "relative diagonal", "escapedSamples": 0, "movedSamples": 2, "samples": 20, "held": [2047, 43], "passed": true},
+    {"probe": "relative down-exit", "escapedSamples": 0, "movedSamples": 2, "samples": 40, "held": [2047, 24], "passed": true},
+    {"probe": "relative stress", "escapedSamples": 0, "movedSamples": 2, "samples": 400, "held": [2047, 24], "passed": true},
+    {"probe": "release-cross inward", "held": [2047, 30], "released": [2011, 30], "crossed": [2106, 166], "back": [1818, 30], "backOnMain": true, "passed": true},
+    {"probe": "release-cross shift", "note": "inconclusive: IOHIDPostEvent flags do not set event modifier flags", "crossed": [2047, 30]},
+    {"probe": "absolute PointerProbe run 1", "escapedSamples": 3, "maxOutsidePoints": 11, "passed": false},
+    {"probe": "absolute PointerProbe run 2", "escapedSamples": 1, "maxOutsidePoints": 11, "passed": false,
+     "session": {"mouseEvents": 47, "holds": 39, "cornerBarrierHolds": 38, "pointerPlacements": 41, "releasedCrossings": 0, "failed": false, "maxCallbackMS": 0.75}}
+  ]
+}

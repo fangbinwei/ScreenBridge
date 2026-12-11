@@ -13,7 +13,7 @@ public struct Surface {
 public enum Crossing {
     case none
     case move(CGPoint)
-    /// Keep the pointer at a protected hot corner (inset, may trigger Mission Control).
+    /// Keep the pointer at the edge of a protected hot corner (may trigger Mission Control).
     case hold(CGPoint)
     /// Keep the pointer at the source edge where no physical neighbor exists.
     case stop(CGPoint)

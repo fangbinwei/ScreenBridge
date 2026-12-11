@@ -72,6 +72,7 @@ private final class CursorSession {
     private var failed = false
     private var failureReason: String?
     private var barrierHolds = 0
+    private var releasedCrossings = 0
     private var pointerPlacements = 0
     private var moves = 0, corrections = 0, holds = 0, discarded = 0
     private var maxCallbackMS = 0.0
@@ -290,12 +291,23 @@ private final class CursorSession {
         let escape = event.flags.contains(.maskShift) && cornerBarrier.active.map { active in
             !(cornerSupport.targets.first { $0.corner == active }?.requiresShift ?? false)
         } ?? false
-        if cornerBarrier.shouldBypass(point: point, delta: delta, escape: escape) {
+        let released = cornerBarrier.shouldBypass(point: point, delta: delta, escape: escape)
+        if released {
             hotCorners.rearmIfAway(point: point)
-            return Unmanaged.passUnretained(event)
+            // A released corner skips the hold, not position correction. A native
+            // crossing out of the main display here lands on the part of the neighbor
+            // that has no physical counterpart, and the pointer then cannot move
+            // straight back. Only a crossing that starts on the main display is routed:
+            // a stale previous coordinate on the neighbor must not read as a return.
+            guard router.configuration.correctCursor, cornerSupport.bounds.contains(previous),
+                  !cornerSupport.bounds.contains(point) else { return Unmanaged.passUnretained(event) }
         }
         let result: Crossing
-        if let held = cornerBarrier.constrain(point) {
+        if released {
+            result = router.cross(previous: previous, proposed: point, delta: delta, protectedCorners: [])
+            if case .none = result { return Unmanaged.passUnretained(event) }
+            releasedCrossings += 1
+        } else if let held = cornerBarrier.constrain(point) {
             result = .hold(held)
             barrierHolds += 1
         } else {
@@ -337,10 +349,9 @@ private final class CursorSession {
             }
             return nil
         }
-        func rounded(_ point: CGPoint, inset clearance: Double?) -> CGPoint {
+        func rounded(_ point: CGPoint) -> CGPoint {
             guard let screen = router.screens.first(where: { $0.bounds.contains(point) }) else { return point }
-            let kept = clearance.map { CornerStop.point(point, in: screen.bounds, clearance: $0) } ?? point
-            return PointerDestination.rounded(kept, in: screen.bounds) ?? kept
+            return PointerDestination.rounded(point, in: screen.bounds) ?? point
         }
         switch result {
         case .none:
@@ -355,11 +366,11 @@ private final class CursorSession {
             destination = rounded
             hotCorners.rearmIfAway(point: destination)
         case .hold(let boundary):
-            // Protected corner: leave room for the rendered pointer image.
-            return keep(at: rounded(boundary, inset: min(24, router.configuration.corner / 2)), corner: true)
+            // Protected corner: stop at the edge like an exposed corner, no inset.
+            return keep(at: rounded(boundary), corner: true)
         case .stop(let boundary):
             // No physical neighbor at this height: stay at the edge itself.
-            return keep(at: rounded(boundary, inset: nil), corner: false)
+            return keep(at: rounded(boundary), corner: false)
         }
         guard abs(destination.x - point.x) > 0.01 || abs(destination.y - point.y) > 0.01 else {
             return Unmanaged.passUnretained(event)
@@ -395,7 +406,7 @@ private final class CursorSession {
             "tapLocation": "hid", "positionCorrection": router.configuration.correctCursor,
             "corrections": corrections, "holds": holds, "staleEvents": discarded,
             "maxCallbackMS": maxCallbackMS, "failed": failed,
-            "cornerBarrierHolds": barrierHolds, "failureReason": failureReason ?? "",
+            "cornerBarrierHolds": barrierHolds, "releasedCrossings": releasedCrossings, "failureReason": failureReason ?? "",
             "endedAt": ISO8601DateFormatter().string(from: Date())]
         let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/ScreenBridge")
         do {

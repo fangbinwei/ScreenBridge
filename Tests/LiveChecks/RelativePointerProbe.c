@@ -69,8 +69,9 @@ int main(int argc, char **argv) {
     }
     atomic_store(&pushing, 0);
     CGPoint held = position();
-    // A diagonal slides down inside the band while x stays at the corner stop.
-    bool heldInside = fabs(held.x - (edge - 24)) < 0.5 && (diagonal
+    // Held at the main display's own edge (0.2.14: no inset). A diagonal slides
+    // down inside the band while x stays at the edge.
+    bool heldInside = fabs(held.x - (edge - 1)) < 0.5 && (diagonal
         ? held.y >= top + 24 - 0.5 && held.y < top + 48 : fabs(held.y - (top + 24)) < 0.5);
     bool firstInwardProgress = false;
     double exitSteps[20] = {0};
