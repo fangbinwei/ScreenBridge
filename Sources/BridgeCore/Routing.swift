@@ -55,9 +55,12 @@ public struct BridgeConfiguration: Codable, Equatable {
     /// Hot corners of the main display, keyed by ScreenCorner raw value. Nil until the
     /// app first imports the system's hot-corner settings; afterwards this app owns them.
     public var corners: [String: CornerSetting]?
+    /// Cross where the neighbor has no counterpart (a taller display's extra part):
+    /// enter it at the nearest end instead of stopping at the edge as macOS does.
+    public var crossBeyond = true
     public init() {}
 
-    private enum CodingKeys: String, CodingKey { case sizes, pairs, corner, trigger, correctCursor, corners }
+    private enum CodingKeys: String, CodingKey { case sizes, pairs, corner, trigger, correctCursor, corners, crossBeyond }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         sizes = try values.decode([String: PhysicalSize].self, forKey: .sizes)
@@ -65,6 +68,7 @@ public struct BridgeConfiguration: Codable, Equatable {
         corner = try values.decode(Double.self, forKey: .corner)
         trigger = try values.decodeIfPresent(Double.self, forKey: .trigger) ?? HotCornerGate.touchReach
         corners = try values.decodeIfPresent([String: CornerSetting].self, forKey: .corners)
+        crossBeyond = try values.decodeIfPresent(Bool.self, forKey: .crossBeyond) ?? true
         // Existing installations switch to corner protection without losing calibration.
         correctCursor = try values.decodeIfPresent(Bool.self, forKey: .correctCursor) ?? false
     }

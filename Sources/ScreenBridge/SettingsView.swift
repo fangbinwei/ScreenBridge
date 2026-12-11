@@ -231,6 +231,13 @@ struct SettingsView: View {
                              : "只保留触发角保护，普通跨屏移动沿用 macOS。")
                             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Toggle("超出邻屏范围时也能跨屏", isOn: $model.config.crossBeyond)
+                        Text(model.config.crossBeyond
+                             ? "一块屏比旁边的屏高或矮时，超出的那段边缘也能跨过去，落到对方最近的一端。回主屏一碰即过；从主屏往外要持续推一下，轻碰停在边缘。"
+                             : "与 macOS 一致：旁边没有屏幕的那段边缘会停住，过不去。")
+                            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                     if let link { guidesToggle(link) }
                     if model.config.correctCursor { pairTuning }
                     Divider()

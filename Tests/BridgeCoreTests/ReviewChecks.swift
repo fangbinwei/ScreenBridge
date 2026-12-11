@@ -320,5 +320,12 @@ func runReviewChecks() -> Int {
         _ = resistance.passes(push: 30, at: 1000 * ms)
         if resistance.passes(push: 12, at: 2000 * ms) { XCTFail("Push survived a pause") }
     }
+    check("Crossing beyond a neighbor's extent is a setting, on by default and for saved settings") {
+        if !BridgeConfiguration().crossBeyond { XCTFail("Off by default") }
+        let legacy = BridgeConfiguration.load(#"{"sizes":{},"pairs":{},"corner":48,"correctCursor":true}"#.data(using: .utf8))
+        if !legacy.crossBeyond { XCTFail("Saved settings lost the behavior") }
+        var off = legacy; off.crossBeyond = false
+        if BridgeConfiguration.load(try? JSONEncoder().encode(off)).crossBeyond { XCTFail("Setting not saved") }
+    }
     return count
 }

@@ -360,6 +360,8 @@ private final class CursorSession {
             enterCorner(at: point)
             return Unmanaged.passUnretained(event)
         case .beyond(let target):
+            // Turned off: stop at the edge, as macOS does.
+            guard router.configuration.crossBeyond else { return Unmanaged.passUnretained(event) }
             // Beyond the neighbor's extent: macOS has stopped the pointer at the edge.
             // Leaving the main display there takes a deliberate push, so its edges and
             // corners stay put under a light touch; coming back to it never does.
