@@ -247,6 +247,7 @@ public struct ScreenRouter {
             case .none: continue
             case .hold(let point): mapped = .hold(transformed(point))
             case .move(let point): mapped = .move(transformed(point))
+            case .beyond(let point): mapped = .beyond(transformed(point))
             }
             let distance = forward ? bounds.maxX - p.x : p.x - bounds.minX
             let movement = max(abs(q.x - p.x), abs(d), 0.001)

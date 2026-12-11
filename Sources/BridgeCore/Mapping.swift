@@ -15,6 +15,9 @@ public enum Crossing {
     case move(CGPoint)
     /// Keep the pointer at the edge of a protected hot corner (may trigger Mission Control).
     case hold(CGPoint)
+    /// Enter at this point only after a deliberate push (EdgeResistance): the pointer is
+    /// beyond the neighbor's extent, where macOS would stop it at the edge.
+    case beyond(CGPoint)
 }
 
 /// Coordinates are Quartz global display points (origin at the main display's top left).
@@ -67,7 +70,8 @@ public enum Mapper {
             ? (source.topMM + localY / source.bounds.height * source.heightMM - target.topMM)
                 / target.heightMM * target.bounds.height
             : sourceY - target.bounds.minY
-        if !(targetY >= 0 && targetY < target.bounds.height) {
+        let beyond = !(targetY >= 0 && targetY < target.bounds.height)
+        if beyond {
             // Beyond the target's height (physical, or logical without correction):
             // enter at the nearest end of the target edge instead of stopping, so the
             // pointer can always come back. Stay clear of a hot corner's touch reach there.
@@ -80,7 +84,30 @@ public enum Mapper {
         let overshoot = max(1, toRight ? proposed.x - edge : edge - proposed.x)
         let ratio = correctPosition ? (source.heightMM / source.bounds.height) / (target.heightMM / target.bounds.height) : 1
         let inset = min(max(1, overshoot * ratio), target.bounds.width - 1)
-        return .move(CGPoint(x: toRight ? target.bounds.minX + inset : target.bounds.maxX - inset,
-                             y: target.bounds.minY + targetY))
+        let entry = CGPoint(x: toRight ? target.bounds.minX + inset : target.bounds.maxX - inset, y: target.bounds.minY + targetY)
+        return beyond ? .beyond(entry) : .move(entry)
     }
+}
+
+/// A crossing out of the main display beyond the neighbor's extent (where macOS would
+/// stop the pointer) goes only after a deliberate push, so a pointer flung at that
+/// edge, or into an unconfigured corner there, stays put; a configured hot corner holds
+/// before this. Returning to the main display needs no push.
+public struct EdgeResistance {
+    /// Outward travel needed against the edge, in points.
+    public static let distance = 36.0
+    /// A pause longer than this starts over.
+    public static let window: UInt64 = 400_000_000
+    private var pushed = 0.0
+    private var last: UInt64?
+    public init() {}
+    public mutating func passes(push: Double, at time: UInt64) -> Bool {
+        if let last, time < last || time - last > Self.window { pushed = 0 }
+        last = time
+        pushed += abs(push)
+        guard pushed >= Self.distance else { return false }
+        pushed = 0
+        return true
+    }
+    public mutating func reset() { pushed = 0; last = nil }
 }

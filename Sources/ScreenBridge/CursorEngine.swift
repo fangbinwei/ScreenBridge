@@ -72,6 +72,7 @@ private final class CursorSession {
     private var failed = false
     private var failureReason: String?
     private var barrierHolds = 0
+    private var edgeResistance = EdgeResistance()
     private var releasedCrossings = 0
     private var pointerPlacements = 0
     private var moves = 0, corrections = 0, holds = 0, discarded = 0
@@ -358,6 +359,21 @@ private final class CursorSession {
         case .none:
             enterCorner(at: point)
             return Unmanaged.passUnretained(event)
+        case .beyond(let target):
+            // Beyond the neighbor's extent: macOS has stopped the pointer at the edge.
+            // Leaving the main display there takes a deliberate push, so its edges and
+            // corners stay put under a light touch; coming back to it never does.
+            if cornerSupport.bounds.contains(previous),
+               !edgeResistance.passes(push: max(abs(delta.x), abs(delta.y)), at: began) {
+                return Unmanaged.passUnretained(event)
+            }
+            guard let screen = router.screens.first(where: { $0.bounds.contains(target) }),
+                  let rounded = PointerDestination.rounded(target, in: screen.bounds) else {
+                fail("跨屏落点不在目标屏内，已自动暂停。")
+                return Unmanaged.passUnretained(event)
+            }
+            destination = rounded
+            hotCorners.rearmIfAway(point: destination)
         case .move(let target):
             guard let screen = router.screens.first(where: { $0.bounds.contains(target) }),
                   let rounded = PointerDestination.rounded(target, in: screen.bounds) else {

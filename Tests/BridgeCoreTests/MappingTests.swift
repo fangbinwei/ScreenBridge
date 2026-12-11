@@ -51,8 +51,10 @@ final class MappingTests {
         XCTAssertEqual(p.y, 680, accuracy: 0.001)
     }
     func testNoDestinationAtPhysicalHeightEntersNearestEnd() {
-        let p = destination(Mapper.cross(previous: CGPoint(x: 1921, y: 200), proposed: CGPoint(x: 1915, y: 200),
-                                         deltaX: -6, left: left, right: right, corner: 20))
+        guard case .beyond(let p) = Mapper.cross(previous: CGPoint(x: 1921, y: 200), proposed: CGPoint(x: 1915, y: 200),
+                                                 deltaX: -6, left: left, right: right, corner: 20) else {
+            return XCTFail("Expected a beyond crossing")
+        }
         // Above the shorter display's physical top: its top end, kept out of corner reach.
         XCTAssertEqual(p.x, 1915)
         XCTAssertEqual(p.y, HotCornerGate.touchReach + 1)

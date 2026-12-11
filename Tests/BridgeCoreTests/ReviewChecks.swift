@@ -164,7 +164,7 @@ func runReviewChecks() -> Int {
         // neighbor, including above its logical top) a return enters at the nearest
         // end of the main edge, clear of the corner's touch reach.
         for (y, expected) in [(100.0, 5.0), (-200.0, 5.0), (1400.0, 1146.0), (1628.0, 1146.0)] {
-            guard case .move(let entered) = router.cross(previous: CGPoint(x: 2050, y: y), proposed: CGPoint(x: 2047, y: y),
+            guard case .beyond(let entered) = router.cross(previous: CGPoint(x: 2050, y: y), proposed: CGPoint(x: 2047, y: y),
                                                          delta: CGPoint(x: -3, y: 0)) else { return XCTFail("No return at \(y)") }
             XCTAssertEqual(entered.y, expected)
             if !main.contains(entered) { XCTFail("Entered at \(entered)") }
@@ -175,7 +175,7 @@ func runReviewChecks() -> Int {
             }
         }
         // The edge clamped by macOS above the main display (no event past the edge).
-        guard case .move = router.cross(previous: CGPoint(x: 2049, y: -100), proposed: CGPoint(x: 2048, y: -100),
+        guard case .beyond = router.cross(previous: CGPoint(x: 2049, y: -100), proposed: CGPoint(x: 2048, y: -100),
                                         delta: CGPoint(x: -4, y: 0)) else { return XCTFail("Clamped return above main") }
         // Released (no protected corners): the crossing at the corner height is corrected
         // below that region, and the return from there reaches the main display.
@@ -218,7 +218,7 @@ func runReviewChecks() -> Int {
         let native = ScreenRouter(screens: [m, dell], configuration: BridgeConfiguration())   // correction off
         // Above and below the main display's logical range macOS would stop at the edge.
         for (y, expected) in [(-100.0, 5.0), (-354.0, 5.0), (1300.0, 1146.0)] {
-            guard case .move(let entered) = native.cross(previous: CGPoint(x: 2049, y: y), proposed: CGPoint(x: 2048, y: y),
+            guard case .beyond(let entered) = native.cross(previous: CGPoint(x: 2049, y: y), proposed: CGPoint(x: 2048, y: y),
                                                          delta: CGPoint(x: -4, y: 0)) else { return XCTFail("Stuck at \(y)") }
             XCTAssertEqual(entered.y, expected)
             if !main.contains(entered) { XCTFail("Entered at \(entered)") }
@@ -240,7 +240,7 @@ func runReviewChecks() -> Int {
             let router = ScreenRouter(screens: [left, m], configuration: config)
             for (y, expected) in [(-200.0, 5.0), (1400.0, 1146.0)] {
                 // macOS clamps the pointer at the portrait display's right edge.
-                guard case .move(let entered) = router.cross(previous: CGPoint(x: -2, y: y), proposed: CGPoint(x: -1, y: y),
+                guard case .beyond(let entered) = router.cross(previous: CGPoint(x: -2, y: y), proposed: CGPoint(x: -1, y: y),
                                                              delta: CGPoint(x: 4, y: 0)) else {
                     return XCTFail("Stuck on the left display at \(y), correction \(correct)")
                 }
@@ -251,7 +251,7 @@ func runReviewChecks() -> Int {
             let below = ScreenNode(id: "wide", bounds: CGRect(x: -500, y: 1152, width: 3000, height: 1000),
                                    size: PhysicalSize(width: 900, height: 300))
             let stack = ScreenRouter(screens: [m, below], configuration: config)
-            guard case .move(let up) = stack.cross(previous: CGPoint(x: -300, y: 1154), proposed: CGPoint(x: -300, y: 1152),
+            guard case .beyond(let up) = stack.cross(previous: CGPoint(x: -300, y: 1154), proposed: CGPoint(x: -300, y: 1152),
                                                    delta: CGPoint(x: 0, y: -4)) else {
                 return XCTFail("Stuck below at x = -300, correction \(correct)")
             }
@@ -279,7 +279,7 @@ func runReviewChecks() -> Int {
         let dell = ScreenNode(id: "dell", bounds: CGRect(x: 2048, y: -354, width: 1080, height: 1920),
                               size: PhysicalSize(width: 336, height: 597))
         let router = ScreenRouter(screens: [m, dell], configuration: config)
-        guard case .move(let entered) = router.cross(previous: CGPoint(x: 2049, y: -100), proposed: CGPoint(x: 2048, y: -100),
+        guard case .beyond(let entered) = router.cross(previous: CGPoint(x: 2049, y: -100), proposed: CGPoint(x: 2048, y: -100),
                                                      delta: CGPoint(x: -4, y: 0)) else { return XCTFail("No return") }
         XCTAssertEqual(entered.y, 13)
         var bad = config; bad.trigger = 0
@@ -294,6 +294,31 @@ func runReviewChecks() -> Int {
         XCTAssertEqual(Double(round.corners?["tl"]?.action ?? 0), 11)
         XCTAssertEqual(Double(round.corners?["tr"]?.modifiers ?? 0), Double(1 << 20))
         if round.corners?["bl"] != nil { XCTFail("Unset corner invented") }
+    }
+    check("A crossing beyond the neighbor's extent needs a deliberate push; a configured corner never goes") {
+        // Main display (1152 tall) beside a shorter laptop display on its left (982 tall):
+        // the bottom of main's left edge has no neighbor.
+        let m = ScreenNode(id: "main", bounds: main, size: PhysicalSize(width: 597, height: 336))
+        let laptop = ScreenNode(id: "laptop", bounds: CGRect(x: -1512, y: 0, width: 1512, height: 982),
+                                size: PhysicalSize(width: 301, height: 196))
+        let router = ScreenRouter(screens: [laptop, m], configuration: BridgeConfiguration())
+        guard case .beyond = router.cross(previous: CGPoint(x: 1, y: 1050), proposed: CGPoint(x: 0, y: 1050),
+                                          delta: CGPoint(x: -4, y: 0)) else { return XCTFail("Not marked as beyond") }
+        // The configured bottom-left corner stays (macOS keeps it at the edge) instead of
+        // sending the pointer away.
+        switch router.cross(previous: CGPoint(x: 1, y: 1140), proposed: CGPoint(x: 0, y: 1140),
+                            delta: CGPoint(x: -4, y: 0), protectedCorners: [.bottomLeft]) {
+        case .move, .beyond: return XCTFail("Configured corner sent away")
+        case .none, .hold: break
+        }
+        // A brief touch stays; a sustained push (36 pt within the pause window) goes.
+        var resistance = EdgeResistance()
+        let ms: UInt64 = 1_000_000
+        if resistance.passes(push: 12, at: 0) || resistance.passes(push: 12, at: 20 * ms) { XCTFail("Light touch crossed") }
+        if !resistance.passes(push: 12, at: 40 * ms) { XCTFail("Sustained push did not cross") }
+        // A pause clears what was pushed.
+        _ = resistance.passes(push: 30, at: 1000 * ms)
+        if resistance.passes(push: 12, at: 2000 * ms) { XCTFail("Push survived a pause") }
     }
     return count
 }
