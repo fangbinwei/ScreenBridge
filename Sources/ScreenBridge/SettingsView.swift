@@ -53,33 +53,65 @@ struct GeneralPane: View {
     }
 }
 
-/// 跨屏: position correction and its calibration, crossing beyond a neighbor's extent.
+/// 跨屏: a to-scale picture of where the pointer lands, the correction switch, one
+/// offset per seam between displays, and the screen sizes the correction relies on.
 struct CrossingPane: View {
     @ObservedObject var model: Model
-    @State private var selectedLink = ""
     @State private var sizesShown = false
     @State private var dimensionsShown = false
-    private var link: ScreenLink? { model.links.first { $0.id == selectedLink } ?? model.links.first }
+    /// The seam whose offset row the pointer is over; highlighted in the picture.
+    @State private var hovered: String?
+    private var links: [ScreenLink] {
+        model.links.sorted {
+            $0.first.bounds.minX == $1.first.bounds.minX ? $0.first.bounds.minY < $1.first.bounds.minY
+                                                         : $0.first.bounds.minX < $1.first.bounds.minX
+        }
+    }
+    private var unreliableSize: Bool {
+        model.displays.contains { !$0.sizeFromEDID && !$0.sizePlausible && model.config.sizes[$0.id] == nil }
+    }
 
     var body: some View {
         Form {
-            if let waiting = model.router.crossingUnavailable {
-                Section { Label(waiting, systemImage: "display").foregroundStyle(.secondary) }
+            Section {
+                if let main = model.mainID {
+                    CrossingDiagramView(diagram: model.router.diagram(from: main), router: model.router, main: main,
+                                        displays: model.displays, corrected: model.config.correctCursor, highlighted: hovered)
+                }
+                if let waiting = model.router.crossingUnavailable {
+                    Label(waiting, systemImage: "display").foregroundStyle(.secondary)
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("线跨过屏缝是直的，指针横着过去就落在同样的高度；未校正时离基准点越远偏得越多。拖动主屏上的蓝点，看指针从那里出去会落在哪。")
+                        Text("● 基准点：偏移为 0 时，在系统设置的排列里对齐这一点，打开校正后就不用再调。")
+                        Text("图是按设置推算的。实际是否对齐，打开「在屏幕上显示对齐线」跨过屏缝看：全部同向偏同样多，调偏移；中间直、两头越偏越多，查屏幕尺寸。")
+                        if !model.enabled {
+                            Text("ScreenBridge 未启用：图按当前设置演示，实际仍是系统原生落点。").foregroundStyle(.orange)
+                        }
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
+                }
             }
             Section {
                 Toggle(isOn: $model.config.correctCursor) {
                     Text("跨屏位置校正")
-                    Text("按屏幕实际尺寸换算落点，指针跨屏时停在物理上对应的高度。")
+                    Text("按屏幕实际尺寸换算，指针跨过去后停在和原来一样高的地方。")
                 }.toggleStyle(.switch)
-                if model.config.correctCursor, let link { calibration(link) }
+                if let main = model.mainID {
+                    ForEach(links) { link in offsetRow(link, main: main) }
+                }
+                if !links.isEmpty && !model.config.correctCursor {
+                    Text("校正关闭时，偏移只改变图上的偏差，实际落点仍是系统原生。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             if !model.links.isEmpty {
                 Section {
                     Toggle(isOn: $model.showGuides) {
-                        Text("显示对齐线")
+                        Text("在屏幕上显示对齐线")
                         Text(model.correctionActive
-                             ? "主屏上的编号线延续到每块邻屏，指针从主屏横着过去就落在同号线上。跨过屏幕缝隙应连成直线；不直时在系统排列里拖动屏幕，或调整那一对屏的偏移。"
-                             : "\(model.enabled ? "位置校正已关闭" : "尚未启用")：线条显示的是系统原生落点。")
+                             ? "把图上的编号线画到真实屏幕上，用来核对：跨过屏幕缝隙应连成直线。"
+                             : "\(model.enabled ? "位置校正已关闭" : "尚未启用")：屏幕上的线显示的是系统原生落点。")
                     }.toggleStyle(.switch)
                 }
             }
@@ -91,6 +123,10 @@ struct CrossingPane: View {
             }
             Section {
                 DisclosureGroup("屏幕尺寸", isExpanded: $sizesShown) {
+                    if unreliableSize {
+                        Label("有显示器的尺寸读数不可靠，请填写它的英寸数，否则校正可能不准。", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                    }
                     ForEach(model.displays) { display in sizeRows(display) }
                     Text("一般不用改：优先读取显示器自带的尺寸信息。只有对齐线在中间对齐、越往两头越偏时才需要填写。")
                         .font(.caption).foregroundStyle(.secondary)
@@ -103,38 +139,37 @@ struct CrossingPane: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: paneWidth, height: 600)
+        .frame(width: 720, height: 800)
+        .onAppear { if unreliableSize { sizesShown = true } }
     }
 
-    @ViewBuilder private func calibration(_ link: ScreenLink) -> some View {
-        if model.links.count > 1 {
-            Picker("调整哪两块屏：", selection: Binding(get: { link.id }, set: { selectedLink = $0 })) {
-                ForEach(model.links) { Text(model.title(for: $0)).tag($0.id) }
-            }
-        }
-        Picker("对齐：", selection: Binding(get: { model.calibration(for: link.id).alignment },
-                                        set: { model.setAlignment($0, link: link.id) })) {
-            Text("自动（跟随系统排列）").tag("auto")
-            Text(link.vertical ? "左边" : "顶边").tag("start")
-            Text("中心").tag("center")
-            Text(link.vertical ? "右边" : "底边").tag("end")
-        }
+    /// One seam: how far the neighbor really sits from where the system arrangement
+    /// has it. The stored offset is "second display relative to first"; the caption
+    /// says it as the neighbor's movement in the picture.
+    @ViewBuilder private func offsetRow(_ link: ScreenLink, main: String) -> some View {
         let offset = model.calibration(for: link.id).offset
         let value = Binding(get: { offset }, set: { model.setOffset($0, link: link.id) })
-        LabeledContent(link.vertical ? "左右偏移：" : "上下偏移：") {
+        let neighbor = link.second.id == main ? link.first.id : link.second.id
+        let shift = link.neighborShift(offset: offset, main: main)
+        let direction = link.vertical ? (shift > 0 ? "靠右" : "靠左") : (shift > 0 ? "低" : "高")
+        LabeledContent {
             HStack(spacing: 6) {
                 // Type the amount directly; the stepper is for fine 1 mm touches.
                 TextField("偏移", value: value, format: .number.precision(.fractionLength(0...1)))
-                    .labelsHidden().frame(width: 64).multilineTextAlignment(.trailing)
+                    .textFieldStyle(.roundedBorder).labelsHidden()
+                    .frame(width: 64).multilineTextAlignment(.trailing)
                 Stepper("偏移", value: value, in: -3000...3000, step: 1).labelsHidden()
                 Text("mm").foregroundStyle(.secondary)
-                Text(offset == 0 ? "" : offset > 0 ? (link.vertical ? "往左" : "往上") : (link.vertical ? "往右" : "往下"))
-                    .foregroundStyle(.secondary).frame(width: 32, alignment: .leading)
                 Button("恢复") { model.resetPair(link.id) }.disabled(model.config.pairs[link.id] == nil)
             }
+        } label: {
+            Text(model.title(for: link))
+            Text(abs(shift) < 0.05 ? "偏移 0：与系统排列一致"
+                 : "\(model.displayName(neighbor)) 实际比排列\(direction) \(abs(shift).formatted(.number.precision(.fractionLength(0...1)))) mm")
         }
-        Text(link.vertical ? "正数往左、负数往右，可直接输入毫米数后按回车。" : "正数往上、负数往下，可直接输入毫米数后按回车。")
-            .font(.caption).foregroundStyle(.secondary)
+        .onHover { inside in
+            if inside { hovered = link.id } else if hovered == link.id { hovered = nil }
+        }
     }
 
     private func sourceText(_ display: Display) -> String {

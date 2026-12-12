@@ -24,8 +24,12 @@ public struct CrossingDiagram {
         public let screen: String
         /// The link it crossed to get here; nil on the display it starts on.
         public let seam: String?
+        /// The display it came from across `seam` (its own display where it starts).
+        public let source: String
+        /// "" for the main display's lines; otherwise the link whose own lines these are.
+        public let group: String
         public let vertical: Bool
-        public let secondary: Bool
+        public var secondary: Bool { !group.isEmpty }
         /// Millimeters in the picture: y for a row, x for a column.
         public let position: Double
         /// How far it lands from level with the same line on the display it came from:
@@ -162,8 +166,8 @@ extension ScreenRouter {
                    }), let level = position(source, on: mark.source) {
                     deviation = own - level
                 }
-                lines.append(CrossingDiagram.Line(index: mark.index, screen: screen.id, seam: mark.seam, vertical: mark.vertical,
-                                                  secondary: mark.secondary, position: own, deviation: deviation))
+                lines.append(CrossingDiagram.Line(index: mark.index, screen: screen.id, seam: mark.seam, source: mark.source,
+                                                  group: mark.group, vertical: mark.vertical, position: own, deviation: deviation))
             }
         }
         return CrossingDiagram(screens: placedScreens, lines: lines, seams: seams)

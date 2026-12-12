@@ -134,18 +134,20 @@ final class Model: ObservableObject {
         "\(displayLabel(link.first.id)) ↔ \(displayLabel(link.second.id))"
     }
     func calibration(for id: String) -> PairCalibration { config.pairs[id] ?? .init() }
-    func setAlignment(_ value: String, link: String) {
-        var pair = calibration(for: link); pair.alignment = value; config.pairs[link] = pair
-    }
-    func nudge(_ amount: Double, link: String) {
-        var pair = calibration(for: link)
-        pair.offset = min(3000, max(-3000, pair.offset + amount)); config.pairs[link] = pair
-    }
     func resetPair(_ id: String) { config.pairs.removeValue(forKey: id) }
+    /// A field that only lost focus changes nothing (an offset converted from an older
+    /// alignment mode may lie outside the range new input is limited to).
     func setOffset(_ value: Double, link: String) {
         var pair = calibration(for: link)
+        guard value.isFinite, abs(value - pair.offset) >= 0.05 else { return }
         pair.offset = min(3000, max(-3000, value)); config.pairs[link] = pair
     }
+    /// The display System Settings marks as main (the one with the menu bar).
+    var mainID: String? {
+        let bounds = CGDisplayBounds(CGMainDisplayID())
+        return displays.first { $0.bounds == bounds }?.id
+    }
+    func displayName(_ id: String) -> String { displays.first { $0.id == id }?.name ?? "显示器" }
     /// The menu bar icon is optional (HIG: people decide); without it, opening the app
     /// from Applications, Spotlight or the Dock shows settings.
     @Published var showMenuBarIcon = UserDefaults.standard.object(forKey: "showMenuBarIcon") as? Bool ?? true {
