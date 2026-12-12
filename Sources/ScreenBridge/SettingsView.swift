@@ -17,7 +17,7 @@ struct GeneralPane: View {
         Form {
             Section {
                 Toggle(isOn: running) {
-                    Text("ScreenBridge")
+                    Text("启用 ScreenBridge")
                     Text(model.status)
                 }
                 .toggleStyle(.switch)
@@ -44,7 +44,7 @@ struct GeneralPane: View {
             Section {
                 Toggle(isOn: $model.showMenuBarIcon) {
                     Text("在菜单栏显示图标")
-                    Text("隐藏后，从「应用程序」或 Spotlight 打开 ScreenBridge 即可进入设置。")
+                    Text("隐藏后可从 Spotlight 打开设置。")
                 }.toggleStyle(.switch)
             }
         }
@@ -53,14 +53,47 @@ struct GeneralPane: View {
     }
 }
 
-/// 跨屏: a to-scale picture of where the pointer lands, the correction switch, one
+private struct DimensionEntry: Identifiable {
+    let display: Display
+    var id: String { "dimensions:" + display.id }
+}
+
+/// A disclosure row whose whole width toggles it (the stock DisclosureGroup only
+/// answers to its small triangle); Space toggles it from the keyboard.
+private struct DisclosureRow: View {
+    let title: String
+    @Binding var isExpanded: Bool
+    var body: some View {
+        Button {
+            isExpanded.toggle()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                Text(title)
+                Spacer()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(isExpanded ? "已展开" : "已收起")
+    }
+}
+
+/// 跨屏: the correction switch with a to-scale picture of where the pointer lands, one
 /// offset per seam between displays, and the screen sizes the correction relies on.
+/// Explanations live behind 如何校准; the pane itself stays short.
 struct CrossingPane: View {
     @ObservedObject var model: Model
     @State private var sizesShown = false
     @State private var dimensionsShown = false
-    /// The seam whose offset row the pointer is over; highlighted in the picture.
+    @State private var helpShown = false
+    /// The seam whose offset row the pointer is over, or whose field has the keyboard.
     @State private var hovered: String?
+    @FocusState private var editing: String?
+    /// The seam whose last typed offset was refused.
+    @State private var refused: String?
     private var links: [ScreenLink] {
         model.links.sorted {
             $0.first.bounds.minX == $1.first.bounds.minX ? $0.first.bounds.minY < $1.first.bounds.minY
@@ -70,87 +103,109 @@ struct CrossingPane: View {
     private var unreliableSize: Bool {
         model.displays.contains { !$0.sizeFromEDID && !$0.sizePlausible && model.config.sizes[$0.id] == nil }
     }
+    /// The window follows the pane: as tall as its rows need, never taller than the screen.
+    private var height: CGFloat {
+        var rows: CGFloat = links.isEmpty ? 480 : 596 + CGFloat(links.count) * 46
+        if sizesShown { rows += 70 + CGFloat(model.displays.count) * 48 + (unreliableSize ? 30 : 0) }
+        if sizesShown && dimensionsShown { rows += 34 + CGFloat(model.displays.count) * 36 }
+        return min(rows, (NSScreen.main?.visibleFrame.height ?? 900) - 200)
+    }
 
     var body: some View {
         Form {
             Section {
+                if !links.isEmpty {
+                    Toggle(isOn: $model.config.correctCursor) {
+                        Text("跨屏位置校正")
+                        Text("按屏幕实际尺寸换算，跨过去后高度不变。")
+                    }.toggleStyle(.switch)
+                }
                 if let main = model.mainID {
                     CrossingDiagramView(diagram: model.router.diagram(from: main), router: model.router, main: main,
-                                        displays: model.displays, corrected: model.config.correctCursor, highlighted: hovered)
+                                        displays: model.displays, corrected: model.config.correctCursor,
+                                        preview: !model.enabled, highlighted: hovered ?? editing)
                 }
-                if let waiting = model.router.crossingUnavailable {
-                    Label(waiting, systemImage: "display").foregroundStyle(.secondary)
+                if links.isEmpty {
+                    Label("接上另一台显示器后可设置跨屏。触发角照常工作。", systemImage: "display").foregroundStyle(.secondary)
                 } else {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("线跨过屏缝是直的，指针横着过去就落在同样的高度；未校正时离基准点越远偏得越多。拖动主屏上的箭头，看指针从那里出去会落在哪（蓝色圆点是落点）。")
-                        Text("● 基准点：偏移为 0 时，在系统设置的排列里对齐这一点，打开校正后就不用再调。")
-                        Text("图是按设置推算的。实际是否对齐，打开「在屏幕上显示对齐线」跨过屏缝看：全部同向偏同样多，调偏移；中间直、两头越偏越多，查屏幕尺寸。")
-                        if !model.enabled {
-                            Text("ScreenBridge 未启用：图按当前设置演示，实际仍是系统原生落点。").foregroundStyle(.orange)
-                        }
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(model.enabled ? "拖动主屏上的箭头看落点；线在屏缝两侧对齐，表示能直着过去。"
+                                           : "已暂停：图是预览，实际指针和屏幕上的对齐线按系统排列。")
+                            .font(.caption).foregroundStyle(model.enabled ? Color.secondary : Color.orange)
+                        Spacer()
+                        Button("如何校准…") { helpShown = true }
+                            .popover(isPresented: $helpShown, arrowEdge: .bottom) { calibrationHelp }
                     }
-                    .font(.caption).foregroundStyle(.secondary)
+                    Toggle("在屏幕上显示对齐线", isOn: $model.showGuides).toggleStyle(.switch)
                 }
             }
-            Section {
-                Toggle(isOn: $model.config.correctCursor) {
-                    Text("跨屏位置校正")
-                    Text("按屏幕实际尺寸换算，指针跨过去后停在和原来一样高的地方。")
-                }.toggleStyle(.switch)
-                if let main = model.mainID {
-                    ForEach(links) { link in offsetRow(link, main: main) }
-                }
-                if !links.isEmpty && !model.config.correctCursor {
-                    Text("校正关闭时，偏移只改变图上的偏差，实际落点仍是系统原生。")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            if !model.links.isEmpty {
+            if let main = model.mainID, !links.isEmpty {
                 Section {
-                    Toggle(isOn: $model.showGuides) {
-                        Text("在屏幕上显示对齐线")
-                        Text(model.correctionActive
-                             ? "把图上的编号线画到真实屏幕上，用来核对：跨过屏幕缝隙应连成直线。"
-                             : "\(model.enabled ? "位置校正已关闭" : "尚未启用")：屏幕上的线显示的是系统原生落点。")
+                    ForEach(links) { link in offsetRow(link, main: main) }
+                    if !model.config.correctCursor && links.contains(where: { model.calibration(for: $0.id).offset != 0 }) {
+                        Text("校正关闭：偏移已保存，开启后生效。").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Section {
+                    Toggle(isOn: $model.config.crossBeyond) {
+                        Text("超出邻屏范围时也能跨屏")
+                        Text("从主屏出去要多推一下。")
                     }.toggleStyle(.switch)
                 }
             }
             Section {
-                Toggle(isOn: $model.config.crossBeyond) {
-                    Text("超出邻屏范围时也能跨屏")
-                    Text("比旁边高或矮的那段边缘也能跨过去。回主屏一碰即过；从主屏出去要持续推一下。")
-                }.toggleStyle(.switch)
-            }
-            Section {
-                DisclosureGroup("屏幕尺寸", isExpanded: $sizesShown) {
+                DisclosureRow(title: "屏幕尺寸", isExpanded: $sizesShown)
+                if sizesShown {
                     if unreliableSize {
-                        Label("有显示器的尺寸读数不可靠，请填写它的英寸数，否则校正可能不准。", systemImage: "exclamationmark.triangle")
+                        Label("有显示器的尺寸读数不可靠，请填写它的英寸数。", systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.orange)
                     }
                     ForEach(model.displays) { display in sizeRows(display) }
-                    Text("一般不用改：优先读取显示器自带的尺寸信息。只有对齐线在中间对齐、越往两头越偏时才需要填写。")
-                        .font(.caption).foregroundStyle(.secondary)
-                    DisclosureGroup("高级：直接填宽高（mm）", isExpanded: $dimensionsShown) {
-                        ForEach(model.displays) { display in dimensionRows(display) }
-                        Text("用于拉伸显示或留黑边的屏幕：填画面可视区域的宽和高，不含边框。")
-                            .font(.caption).foregroundStyle(.secondary)
+                    Text("通常自动读取；不准时填屏幕对角线的英寸数。").font(.caption).foregroundStyle(.secondary)
+                    DisclosureRow(title: "高级：直接填宽高（mm）", isExpanded: $dimensionsShown)
+                    if dimensionsShown {
+                        // Row identity in a form section comes from the element id; the size
+                        // rows above already use the displays' own ids.
+                        ForEach(model.displays.map { DimensionEntry(display: $0) }) { entry in dimensionRows(entry.display) }
+                        Text("用于拉伸显示或留黑边的屏幕，填可视区域。").font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
         }
         .formStyle(.grouped)
-        .frame(width: 720, height: 800)
+        .frame(width: 720, height: height)
         .onAppear { if unreliableSize { sizesShown = true } }
     }
 
-    /// One seam: how far the neighbor really sits from where the system arrangement
-    /// has it. The stored offset is "second display relative to first"; the caption
-    /// says it as the neighbor's movement in the picture.
+    /// Everything the pane used to say in paragraphs, for when someone wants it.
+    private var calibrationHelp: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("如何校准").font(.headline)
+            Text("1. 打开「在屏幕上显示对齐线」，看同号的线跨过屏缝是否连直。")
+            Text("2. 各条线错开得差不多：调那条屏缝的偏移，或在系统设置的「排列」里拖动屏幕。")
+            Text("3. 中间对齐、越往两头偏得越多：屏幕尺寸不准，在「屏幕尺寸」里填英寸数。")
+            Divider()
+            Text("● 黑点是基准点。偏移为 0 时，在系统排列里对齐这一点，打开校正后不用再调。")
+            Text("图是按设置推算的，以屏幕上的对齐线为准。").foregroundStyle(.secondary)
+        }
+        .font(.callout)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: 340, alignment: .leading)
+        .padding(16)
+    }
+
+    /// One seam: how far the neighbor really sits from where the system arrangement has
+    /// it. Shown and typed as the neighbor's own movement, positive = lower (further
+    /// right for stacked displays); stored as "second display relative to first".
     @ViewBuilder private func offsetRow(_ link: ScreenLink, main: String) -> some View {
-        let offset = model.calibration(for: link.id).offset
-        let value = Binding(get: { offset }, set: { model.setOffset($0, link: link.id) })
         let neighbor = link.second.id == main ? link.first.id : link.second.id
-        let shift = link.neighborShift(offset: offset, main: main)
+        let anchor = link.other(neighbor)
+        let sign: Double = link.first.id == neighbor ? -1 : 1
+        // "+ 0" turns a negative zero into zero, which a field would show as "-0".
+        let shift = link.neighborShift(offset: model.calibration(for: link.id).offset, main: main) + 0
+        let value = Binding(get: { shift }, set: { typed in
+            refused = model.setOffset(typed * sign, link: link.id) ? nil : link.id
+        })
         let direction = link.vertical ? (shift > 0 ? "靠右" : "靠左") : (shift > 0 ? "低" : "高")
         LabeledContent {
             HStack(spacing: 6) {
@@ -158,14 +213,20 @@ struct CrossingPane: View {
                 TextField("偏移", value: value, format: .number.precision(.fractionLength(0...1)))
                     .textFieldStyle(.roundedBorder).labelsHidden()
                     .frame(width: 64).multilineTextAlignment(.trailing)
+                    .focused($editing, equals: link.id)
+                    .help(link.vertical ? "正数：这块屏更靠右" : "正数：这块屏更低")
                 Stepper("偏移", value: value, in: -3000...3000, step: 1).labelsHidden()
                 Text("mm").foregroundStyle(.secondary)
-                Button("恢复") { model.resetPair(link.id) }.disabled(model.config.pairs[link.id] == nil)
+                Button("归零") { model.resetPair(link.id); refused = nil }
+                    .disabled(model.config.pairs[link.id] == nil)
             }
         } label: {
-            Text(model.title(for: link))
-            Text(abs(shift) < 0.05 ? "偏移 0：与系统排列一致"
-                 : "\(model.displayName(neighbor)) 实际比排列\(direction) \(abs(shift).formatted(.number.precision(.fractionLength(0...1)))) mm")
+            Text("\(model.displayName(neighbor)) 相对 \(model.displayName(anchor))")
+            if refused == link.id {
+                Text("这个偏移会让两块屏没有等高的部分，未采用。").foregroundStyle(.orange)
+            } else if abs(shift) >= 0.05 {
+                Text("比系统排列\(direction) \(abs(shift).formatted(.number.precision(.fractionLength(0...1)))) mm")
+            }
         }
         .onHover { inside in
             if inside { hovered = link.id } else if hovered == link.id { hovered = nil }
@@ -188,7 +249,7 @@ struct CrossingPane: View {
                     .frame(width: 64).multilineTextAlignment(.trailing)
                     .help("就是买屏幕时说的几寸")
                 Text("英寸").foregroundStyle(.secondary)
-                Button("自动") { model.config.sizes.removeValue(forKey: display.id) }
+                Button("恢复自动") { model.config.sizes.removeValue(forKey: display.id) }
                     .disabled(model.config.sizes[display.id] == nil)
             }
         } label: {
@@ -240,7 +301,7 @@ struct CornersPane: View {
                 .padding(.vertical, 6)
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("动作由 ScreenBridge 执行，被邻屏挡住的角同样能用，并自动加护栏。")
+                    Text("被邻屏挡住的角同样能用，并自动加护栏。")
                     if !model.cornerConflicts.isEmpty {
                         HStack {
                             Label("系统设置里也设了\(model.cornerConflicts.keys.map(\.label).sorted().joined(separator: "、"))角，会触发两次。",
@@ -260,15 +321,15 @@ struct CornersPane: View {
                      help: "被邻屏挡住的角，在这段边缘往外推会被挡住，顺着边缘推到角尖。0 = 不加护栏。按住 Shift 可越过。")
                 area("触发区域：", value: $model.config.trigger, range: 1...48, fallback: 4,
                      help: "指针进入角尖这个范围就执行动作。默认 4，与系统触发角一样大；调大更容易误触。")
-                Toggle("在屏幕上显示区域", isOn: $model.showCornerZones).toggleStyle(.switch)
+                Toggle("持续显示区域", isOn: $model.showCornerZones).toggleStyle(.switch)
                 HStack {
                     Spacer()
-                    Button("恢复默认") { model.resetCornerAreas() }
+                    Button("恢复默认区域大小") { model.resetCornerAreas() }
                         .disabled(model.cornerDefaults)
                         .help("保护区域 48 pt，触发区域 4 pt")
                 }
             } footer: {
-                Text("拖动滑块时，屏幕角落会实时画出区域：半透明为保护区域，实心为触发区域。")
+                Text("拖动滑块时会在屏幕角落画出区域：半透明是保护区域，实心是触发区域。")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -328,7 +389,9 @@ private struct CornerPicker: View {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                         .help("系统设置里这个角也设了「\(model.cornerConflicts[corner] ?? "")」，会触发两次。")
                 }
-                Text(model.isCovered(corner) ? "被邻屏挡住 · 有护栏" : " ")
+                // A barrier exists only for a configured corner a neighbor covers, with a
+                // protection area to hold in.
+                Text(setting.action != 0 && model.isCovered(corner) && model.config.corner > 0 ? "被邻屏挡住 · 有护栏" : " ")
             }.font(.caption2).foregroundStyle(.secondary)
         }
     }

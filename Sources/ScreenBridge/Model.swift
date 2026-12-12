@@ -139,12 +139,16 @@ final class Model: ObservableObject {
     /// alignment mode may lie outside the range new input is limited to).
     /// An offset that would leave the two displays with no physical overlap is refused:
     /// stored, it would stop everything, hot corners included.
-    func setOffset(_ value: Double, link id: String) {
+    @discardableResult
+    func setOffset(_ value: Double, link id: String) -> Bool {
         var pair = calibration(for: id)
-        guard value.isFinite, !BridgeConfiguration.sameAsShown(value, pair.offset) else { return }
+        guard value.isFinite else { return false }
+        // The same value the field already shows: not an edit, and not a refusal.
+        guard !BridgeConfiguration.sameAsShown(value, pair.offset) else { return true }
         let limited = min(3000, max(-3000, value))
-        guard let link = links.first(where: { $0.id == id }), router.accepts(offset: limited, on: link) else { return }
+        guard let link = links.first(where: { $0.id == id }), router.accepts(offset: limited, on: link) else { return false }
         pair.offset = limited; config.pairs[id] = pair
+        return true
     }
     /// The display System Settings marks as main (the one with the menu bar).
     var mainID: String? {

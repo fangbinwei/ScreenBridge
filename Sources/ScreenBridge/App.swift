@@ -223,5 +223,18 @@ final class SettingsTabs: NSTabViewController {
     override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
         super.tabView(tabView, didSelect: tabViewItem)
         UserDefaults.standard.set(selectedTabViewItemIndex, forKey: "settingsPane")
+        releaseFirstField()
+    }
+    /// A pane must not open with a number field already being edited: AppKit gives the
+    /// first field the keyboard, and a stray key would then change a setting.
+    private func releaseFirstField() {
+        DispatchQueue.main.async { [weak self] in
+            guard let window = self?.view.window, window.firstResponder is NSTextView else { return }
+            window.makeFirstResponder(nil)
+        }
+    }
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        releaseFirstField()
     }
 }

@@ -14,6 +14,9 @@ struct CrossingDiagramView: View {
     let main: String
     let displays: [Display]
     let corrected: Bool
+    /// ScreenBridge is paused: the picture previews the settings; the real pointer
+    /// still follows the system arrangement.
+    let preview: Bool
     /// The seam whose offset row the pointer is over.
     let highlighted: String?
     /// The demonstration pointer, as fractions of the main display.
@@ -81,8 +84,8 @@ struct CrossingDiagramView: View {
     private var notes: [String] {
         previews.compactMap { edge, preview in
             switch preview {
-            case .nearestEnd: "\(edgeName(edge))：这个位置超出了邻屏的范围。满足条件时从空心圆点处进入（从主屏出去要持续推一下）。"
-            case .leftToSystem: "\(edgeName(edge))：这个位置超出了邻屏的范围，交给 macOS：可能在原来那一行过去，或停在边缘。"
+            case .nearestEnd: "\(edgeName(edge))：超出邻屏范围，多推一下后从空心点进入。"
+            case .leftToSystem: "\(edgeName(edge))：超出邻屏范围，由 macOS 决定是过去还是停在边缘。"
             default: nil
             }
         }
@@ -105,11 +108,15 @@ struct CrossingDiagramView: View {
                     .onEnded { _ in endDrag() })
             }
             .frame(height: Self.height)
+            .overlay(alignment: .bottomLeading) {
+                Text("● 基准点").font(.caption2).foregroundStyle(.secondary)
+            }
             .overlay(alignment: .topLeading) {
-                Text(corrected ? "已校正" : "未校正")
+                Text(preview ? "仅预览" : corrected ? "已校正" : "未校正")
                     .font(.caption.weight(.semibold))
                     .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(Capsule().fill(corrected ? Color.green.opacity(0.2) : Color.orange.opacity(0.2)))
+                    .background(Capsule().fill(preview ? Color.secondary.opacity(0.2)
+                                               : corrected ? Color.green.opacity(0.2) : Color.orange.opacity(0.2)))
             }
             .onDisappear { endDrag() }
             .modifier(PointerKeys(focused: $focused) { dx, dy in nudge(dx, dy) })
@@ -220,7 +227,7 @@ struct CrossingDiagramView: View {
                 connector.addLine(to: CGPoint(x: after ? frame.minX : frame.maxX, y: at))
             }
             layer.stroke(connector, with: .color(color), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
-            guard !conflicting.contains(seam) else { continue }
+            guard !conflicting.contains(seam), abs(line.deviation) >= 0.05 else { continue }
             let label = line.vertical
                 ? CGPoint(x: at + 4, y: after ? frame.maxY - 8 : frame.minY + 8)
                 : CGPoint(x: after ? frame.maxX - 4 : frame.minX + 4, y: at - 6)
