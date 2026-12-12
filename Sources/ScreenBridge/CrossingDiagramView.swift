@@ -19,6 +19,8 @@ struct CrossingDiagramView: View {
     /// The demonstration pointer, as fractions of the main display.
     /// Starts between two guide lines so it does not sit on one.
     @State private var pointer = CGPoint(x: 0.5, y: 0.25)
+    /// The "drag me" hint goes away once the pointer has been moved.
+    @State private var moved = false
 
     private static let height: CGFloat = 290
     private static let labelSpace: CGFloat = 30
@@ -133,6 +135,7 @@ struct CrossingDiagramView: View {
         guard frame.width > 0, frame.height > 0 else { return }
         pointer = CGPoint(x: min(max((location.x - frame.minX) / frame.width, 0), 1),
                           y: min(max((location.y - frame.minY) / frame.height, 0), 1))
+        moved = true
     }
 
     private func draw(in context: inout GraphicsContext, layout: Layout) {
@@ -233,10 +236,21 @@ struct CrossingDiagramView: View {
             var path = Path()
             path.move(to: here); path.addLine(to: exit)
             let stroke = StrokeStyle(lineWidth: 1, dash: [2, 3])
+            /// The landing is drawn a little inside the neighbor, clear of the seam and
+            /// the base point on it; the path enters at the true height first.
+            func inside(_ entry: CGPoint) -> CGPoint {
+                let depth: CGFloat = 16
+                switch edge {
+                case .left: return CGPoint(x: entry.x - depth, y: entry.y)
+                case .right: return CGPoint(x: entry.x + depth, y: entry.y)
+                case .top: return CGPoint(x: entry.x, y: entry.y - depth)
+                case .bottom: return CGPoint(x: entry.x, y: entry.y + depth)
+                }
+            }
             switch preview {
             case .lands(_, let target, let deviation):
-                let landing = layout.point(target)
-                path.addLine(to: landing)
+                let entry = layout.point(target), landing = inside(entry)
+                path.addLine(to: entry); path.addLine(to: landing)
                 context.stroke(path, with: .color(.accentColor), style: stroke)
                 context.fill(Path(ellipseIn: CGRect(x: landing.x - 4, y: landing.y - 4, width: 8, height: 8)), with: .color(.accentColor))
                 let vertical = edge == .top || edge == .bottom
@@ -247,8 +261,8 @@ struct CrossingDiagramView: View {
                 context.fill(Path(roundedRect: plate, cornerRadius: 4), with: .color(.accentColor))
                 context.draw(label, at: CGPoint(x: plate.midX, y: plate.midY), anchor: .center)
             case .nearestEnd(_, let target):
-                let landing = layout.point(target)
-                path.addLine(to: landing)
+                let entry = layout.point(target), landing = inside(entry)
+                path.addLine(to: entry); path.addLine(to: landing)
                 context.stroke(path, with: .color(.primary.opacity(0.45)), style: stroke)
                 context.stroke(Path(ellipseIn: CGRect(x: landing.x - 4, y: landing.y - 4, width: 8, height: 8)),
                                with: .color(.accentColor), lineWidth: 1.5)
@@ -265,8 +279,22 @@ struct CrossingDiagramView: View {
                 break
             }
         }
-        let marker = CGRect(x: here.x - 6, y: here.y - 6, width: 12, height: 12)
-        context.fill(Path(ellipseIn: marker.insetBy(dx: -2, dy: -2)), with: .color(.white))
-        context.fill(Path(ellipseIn: marker), with: .color(.accentColor))
+        // The demonstration pointer looks like the real one: an arrow with its tip at
+        // the spot, and a hint until it has been dragged.
+        var arrow = Path()
+        for (index, corner) in [(0.0, 0.0), (0, 16), (4.2, 12.2), (7.2, 18.6), (9.8, 17.4), (6.9, 11.2), (12, 11.2)].enumerated() {
+            let point = CGPoint(x: here.x + corner.0, y: here.y + corner.1)
+            if index == 0 { arrow.move(to: point) } else { arrow.addLine(to: point) }
+        }
+        arrow.closeSubpath()
+        context.stroke(arrow, with: .color(.white), style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
+        context.fill(arrow, with: .color(.black))
+        if !moved {
+            let hint = context.resolve(text("拖动我", color: .white, weight: .semibold))
+            let extent = hint.measure(in: CGSize(width: 200, height: 40))
+            let plate = CGRect(x: here.x + 16, y: here.y + 6, width: extent.width + 10, height: extent.height + 4)
+            context.fill(Path(roundedRect: plate, cornerRadius: 4), with: .color(.accentColor))
+            context.draw(hint, at: CGPoint(x: plate.midX, y: plate.midY), anchor: .center)
+        }
     }
 }

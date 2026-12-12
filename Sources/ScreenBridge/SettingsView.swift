@@ -82,7 +82,7 @@ struct CrossingPane: View {
                     Label(waiting, systemImage: "display").foregroundStyle(.secondary)
                 } else {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("线跨过屏缝是直的，指针横着过去就落在同样的高度；未校正时离基准点越远偏得越多。拖动主屏上的蓝点，看指针从那里出去会落在哪。")
+                        Text("线跨过屏缝是直的，指针横着过去就落在同样的高度；未校正时离基准点越远偏得越多。拖动主屏上的箭头，看指针从那里出去会落在哪（蓝色圆点是落点）。")
                         Text("● 基准点：偏移为 0 时，在系统设置的排列里对齐这一点，打开校正后就不用再调。")
                         Text("图是按设置推算的。实际是否对齐，打开「在屏幕上显示对齐线」跨过屏缝看：全部同向偏同样多，调偏移；中间直、两头越偏越多，查屏幕尺寸。")
                         if !model.enabled {
