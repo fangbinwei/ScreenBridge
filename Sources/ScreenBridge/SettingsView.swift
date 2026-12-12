@@ -209,7 +209,7 @@ struct CornersPane: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: paneWidth, height: 560)
+        .frame(width: paneWidth, height: 490)
     }
 
     private var screen: some View {

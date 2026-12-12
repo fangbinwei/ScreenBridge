@@ -120,14 +120,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                    queue: .main) { [weak self] _ in
                 self?.model.guideLink = nil
                 self?.model.showCornerZones = false
-                // Back to a menu-bar-only app: no Dock icon while settings are closed.
-                NSApp.setActivationPolicy(.accessory)
+                self?.leaveForeground()
             }
         }
         // A Dock icon (and ⌘-Tab entry) only while the settings window is open.
+        if !NSApp.isActive, let front = NSWorkspace.shared.frontmostApplication, front != .current {
+            previousApp = front
+        }
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+    }
+    /// The app that was in front before settings opened; it gets the focus back.
+    private var previousApp: NSRunningApplication?
+    /// Back to a menu-bar-only app. Dropping the Dock icon while still the active app
+    /// blanks the menu bar for a moment before another app takes it. So give the
+    /// focus back first, then drop the icon. (NSApp.hide does not hand the focus over
+    /// on macOS 27; the app stays "in front" with no windows.)
+    private func leaveForeground() {
+        guard NSApp.isActive, let previous = previousApp, !previous.isTerminated else {
+            NSApp.setActivationPolicy(.accessory)
+            return
+        }
+        previous.activate()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard self?.window?.isVisible != true else { return }   // reopened meanwhile
+            NSApp.setActivationPolicy(.accessory)
+        }
     }
     @objc func toggle() { model.toggle() }
     @objc func quit() { model.pause(); NSApp.terminate(nil) }
