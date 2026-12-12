@@ -58,6 +58,13 @@ final class Model: ObservableObject {
             UserDefaults.standard.set(stored, forKey: "configuration.unreadable")
         }
         config = BridgeConfiguration.load(stored)
+        // A new installation corrects positions from the start, unless a display's size
+        // is only macOS's rough estimate with the wrong shape: then correcting could land
+        // worse than not, so it stays off until the size is filled in.
+        if stored == nil {
+            let found = Display.all()
+            config.correctCursor = !found.isEmpty && found.allSatisfy { $0.sizeFromEDID || $0.sizePlausible }
+        }
         // First run with own hot corners: start from what System Settings has.
         if config.corners == nil { config.corners = HotCornerSupport.imported() }
         reloadDisplays(initial: true)
@@ -160,6 +167,19 @@ final class Model: ObservableObject {
         guard abs(value - (width ? updated.width : updated.height)) >= 0.05 else { return }
         if width { updated.width = value } else { updated.height = value }
         updated.landscape = display.landscape
+        store(updated, for: display)
+    }
+    /// The size given as the screen's diagonal in inches. A field that only lost focus
+    /// (same value to one decimal) or holds an unusable number changes nothing.
+    func setDiagonal(_ inches: Double, display: Display) {
+        guard abs(inches - size(for: display).diagonalInches) >= 0.05,
+              let updated = PhysicalSize(diagonalInches: inches, pixelWidth: display.bounds.width,
+                                         pixelHeight: display.bounds.height) else { return }
+        store(updated, for: display)
+    }
+    private func store(_ updated: PhysicalSize, for display: Display) {
+        // An impossible size (zero, negative, enormous) is never saved.
+        guard updated.valid else { return }
         // Typed back to what the display reports: that is the automatic size again.
         let reported = display.size
         if abs(updated.width - reported.width) < 0.05 && abs(updated.height - reported.height) < 0.05 {

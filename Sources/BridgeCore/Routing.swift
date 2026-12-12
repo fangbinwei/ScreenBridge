@@ -9,6 +9,17 @@ public struct PhysicalSize: Codable, Equatable {
     public init(width: Double, height: Double, landscape: Bool? = nil) {
         self.width = width; self.height = height; self.landscape = landscape
     }
+    /// From the size screens are sold by: the diagonal of the picture in inches, shared
+    /// between width and height by the pixel shape (pixels are square).
+    public init?(diagonalInches: Double, pixelWidth: Double, pixelHeight: Double) {
+        guard diagonalInches.isFinite, diagonalInches >= 3, diagonalInches <= 200,
+              pixelWidth.isFinite, pixelHeight.isFinite, pixelWidth > 0, pixelHeight > 0 else { return nil }
+        let unit = diagonalInches * 25.4 / (pixelWidth * pixelWidth + pixelHeight * pixelHeight).squareRoot()
+        self.init(width: pixelWidth * unit, height: pixelHeight * unit,
+                  landscape: pixelWidth == pixelHeight ? nil : pixelWidth > pixelHeight)
+        guard valid else { return nil }
+    }
+    public var diagonalInches: Double { (width * width + height * height).squareRoot() / 25.4 }
     public var valid: Bool { [width, height].allSatisfy { $0.isFinite && $0 >= 50 && $0 <= 3000 } }
     /// Follow a display rotation. Only the recorded orientation decides, so an
     /// intermediate value typed by the user (width < height on a landscape

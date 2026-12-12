@@ -113,5 +113,21 @@ func runDisplayChecks() -> Int {
         if HotCornerTarget.modifierLabel((1 << 20) | (1 << 19)) != "⌥⌘" { XCTFail("Option-Command") }
         if HotCornerTarget.modifierLabel((1 << 17) | (1 << 18) | (1 << 19) | (1 << 20)) != "⌃⌥⇧⌘" { XCTFail("All four") }
     }
+    check("A screen size can be given as its diagonal in inches") {
+        guard let studio = PhysicalSize(diagonalInches: 27, pixelWidth: 5120, pixelHeight: 2880) else { return XCTFail("27 inch") }
+        XCTAssertEqual(studio.width, 597.7, accuracy: 0.1)
+        XCTAssertEqual(studio.height, 336.2, accuracy: 0.1)
+        if studio.landscape != true { XCTFail("Landscape not recorded") }
+        guard let portrait = PhysicalSize(diagonalInches: 27, pixelWidth: 2160, pixelHeight: 3840) else { return XCTFail("Portrait") }
+        XCTAssertEqual(portrait.width, 336.2, accuracy: 0.1)
+        XCTAssertEqual(portrait.height, 597.7, accuracy: 0.1)
+        if portrait.landscape != false { XCTFail("Portrait not recorded") }
+        if PhysicalSize(diagonalInches: 20, pixelWidth: 1000, pixelHeight: 1000)?.landscape != nil { XCTFail("Square has no orientation") }
+        for bad in [0.0, -1, 1e9, .nan, .infinity, 2.9] {
+            if PhysicalSize(diagonalInches: bad, pixelWidth: 5120, pixelHeight: 2880) != nil { XCTFail("Accepted \(bad) inches") }
+        }
+        if PhysicalSize(diagonalInches: 27, pixelWidth: 0, pixelHeight: 2880) != nil { XCTFail("Accepted zero pixels") }
+        XCTAssertEqual(PhysicalSize(width: 595, height: 335).diagonalInches, 26.88, accuracy: 0.01)
+    }
     return count
 }

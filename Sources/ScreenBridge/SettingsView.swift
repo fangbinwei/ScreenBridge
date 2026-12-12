@@ -58,6 +58,7 @@ struct CrossingPane: View {
     @ObservedObject var model: Model
     @State private var selectedLink = ""
     @State private var sizesShown = false
+    @State private var dimensionsShown = false
     private var link: ScreenLink? { model.links.first { $0.id == selectedLink } ?? model.links.first }
 
     var body: some View {
@@ -88,11 +89,14 @@ struct CrossingPane: View {
                     Text("比旁边高或矮的那段边缘也能跨过去。回主屏一碰即过；从主屏出去要持续推一下。")
                 }.toggleStyle(.switch)
             }
-            if model.config.correctCursor {
-                Section {
-                    DisclosureGroup("屏幕尺寸", isExpanded: $sizesShown) {
-                        ForEach(model.displays) { display in sizeRows(display) }
-                        Text("一般不用改：优先读取显示器自带的尺寸信息。只有对齐线在中间对齐、越往两头越偏时才需要手动填写，填可视区域，不含边框。")
+            Section {
+                DisclosureGroup("屏幕尺寸", isExpanded: $sizesShown) {
+                    ForEach(model.displays) { display in sizeRows(display) }
+                    Text("一般不用改：优先读取显示器自带的尺寸信息。只有对齐线在中间对齐、越往两头越偏时才需要填写。")
+                        .font(.caption).foregroundStyle(.secondary)
+                    DisclosureGroup("高级：直接填宽高（mm）", isExpanded: $dimensionsShown) {
+                        ForEach(model.displays) { display in dimensionRows(display) }
+                        Text("用于拉伸显示或留黑边的屏幕：填画面可视区域的宽和高，不含边框。")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -133,8 +137,33 @@ struct CrossingPane: View {
             .font(.caption).foregroundStyle(.secondary)
     }
 
+    private func sourceText(_ display: Display) -> String {
+        model.config.sizes[display.id] != nil ? "手动填写"
+            : display.sizeFromEDID ? "显示器自带信息" : display.sizePlausible ? "系统读数" : "系统估算，比例不对，可能不准"
+    }
+
+    /// The size people know a screen by: its diagonal in inches.
     @ViewBuilder private func sizeRows(_ display: Display) -> some View {
         LabeledContent {
+            HStack(spacing: 6) {
+                TextField("英寸", value: Binding(get: { model.size(for: display).diagonalInches },
+                                                 set: { model.setDiagonal($0, display: display) }),
+                          format: .number.precision(.fractionLength(0...1)))
+                    .textFieldStyle(.roundedBorder).labelsHidden()
+                    .frame(width: 64).multilineTextAlignment(.trailing)
+                    .help("就是买屏幕时说的几寸")
+                Text("英寸").foregroundStyle(.secondary)
+                Button("自动") { model.config.sizes.removeValue(forKey: display.id) }
+                    .disabled(model.config.sizes[display.id] == nil)
+            }
+        } label: {
+            Text(model.displayLabel(display.id))
+            Text("\(sourceText(display)) · \(model.size(for: display).width.formatted(.number.precision(.fractionLength(0))))×\(model.size(for: display).height.formatted(.number.precision(.fractionLength(0)))) mm")
+        }
+    }
+
+    @ViewBuilder private func dimensionRows(_ display: Display) -> some View {
+        LabeledContent(model.displayLabel(display.id)) {
             HStack(spacing: 6) {
                 TextField("宽", value: Binding(get: { model.size(for: display).width },
                                                set: { model.setDimension($0, display: display, width: true) }),
@@ -148,13 +177,7 @@ struct CrossingPane: View {
                     .textFieldStyle(.roundedBorder).labelsHidden()
                     .frame(width: 64).multilineTextAlignment(.trailing)
                 Text("mm").foregroundStyle(.secondary)
-                Button("自动") { model.config.sizes.removeValue(forKey: display.id) }
-                    .disabled(model.config.sizes[display.id] == nil)
             }
-        } label: {
-            Text(model.displayLabel(display.id))
-            Text(model.config.sizes[display.id] != nil ? "手动填写"
-                 : display.sizeFromEDID ? "显示器自带信息" : display.sizePlausible ? "系统读数" : "系统估算，比例不对，可能不准")
         }
     }
 }
