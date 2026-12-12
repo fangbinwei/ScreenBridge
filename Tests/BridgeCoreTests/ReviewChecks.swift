@@ -314,11 +314,50 @@ func runReviewChecks() -> Int {
         // A brief touch stays; a sustained push (36 pt within the pause window) goes.
         var resistance = EdgeResistance()
         let ms: UInt64 = 1_000_000
-        if resistance.passes(push: 12, at: 0) || resistance.passes(push: 12, at: 20 * ms) { XCTFail("Light touch crossed") }
-        if !resistance.passes(push: 12, at: 40 * ms) { XCTFail("Sustained push did not cross") }
+        let out = CGPoint(x: -12, y: 0)
+        if resistance.passes(edge: .left, delta: out, at: 0) || resistance.passes(edge: .left, delta: out, at: 20 * ms) {
+            XCTFail("Light touch crossed")
+        }
+        if !resistance.passes(edge: .left, delta: out, at: 40 * ms) { XCTFail("Sustained push did not cross") }
         // A pause clears what was pushed.
-        _ = resistance.passes(push: 30, at: 1000 * ms)
-        if resistance.passes(push: 12, at: 2000 * ms) { XCTFail("Push survived a pause") }
+        _ = resistance.passes(edge: .left, delta: CGPoint(x: -30, y: 0), at: 1000 * ms)
+        if resistance.passes(edge: .left, delta: out, at: 2000 * ms) { XCTFail("Push survived a pause") }
+    }
+    check("Edge resistance counts only outward push on one edge") {
+        let ms: UInt64 = 1_000_000
+        // Sliding along the edge is not pushing through it.
+        var slide = EdgeResistance()
+        if slide.passes(edge: .right, delta: CGPoint(x: 1, y: 40), at: 0) { XCTFail("Sliding along the edge crossed") }
+        // Backing off between two light pushes starts over.
+        var twice = EdgeResistance()
+        _ = twice.passes(edge: .right, delta: CGPoint(x: 20, y: 0), at: 0)
+        twice.observe(delta: CGPoint(x: -5, y: 0))
+        if twice.passes(edge: .right, delta: CGPoint(x: 16, y: 0), at: 100 * ms) { XCTFail("Two separate pushes crossed") }
+        // A steady push crosses once it adds up to 36 pt.
+        var steady = EdgeResistance()
+        var crossedAt: Int?
+        for step in 1...9 where crossedAt == nil {
+            if steady.passes(edge: .right, delta: CGPoint(x: 4, y: 1), at: UInt64(step) * 10 * ms) { crossedAt = step }
+        }
+        if crossedAt != 9 { XCTFail("Steady push crossed at \(String(describing: crossedAt))") }
+        // Another edge starts over.
+        var corner = EdgeResistance()
+        _ = corner.passes(edge: .right, delta: CGPoint(x: 20, y: 0), at: 0)
+        if corner.passes(edge: .bottom, delta: CGPoint(x: 0, y: 20), at: 10 * ms) { XCTFail("Push carried to another edge") }
+        // A mouse interleaves single-axis events into a diagonal: those do not reset.
+        var diagonal = EdgeResistance()
+        _ = diagonal.passes(edge: .right, delta: CGPoint(x: 20, y: 0), at: 0)
+        diagonal.observe(delta: CGPoint(x: 0, y: 6))
+        if !diagonal.passes(edge: .right, delta: CGPoint(x: 16, y: 0), at: 20 * ms) { XCTFail("Tangential event reset the push") }
+        // Which edge, and how much of a movement points out through it.
+        let bounds = CGRect(x: 0, y: 0, width: 2048, height: 1152)
+        if ScreenEdge.leaving(bounds, toward: CGPoint(x: 2060, y: 500)) != .right
+            || ScreenEdge.leaving(bounds, toward: CGPoint(x: -5, y: 500)) != .left
+            || ScreenEdge.leaving(bounds, toward: CGPoint(x: 500, y: -5)) != .top
+            || ScreenEdge.leaving(bounds, toward: CGPoint(x: 500, y: 1160)) != .bottom
+            || ScreenEdge.leaving(bounds, toward: CGPoint(x: 500, y: 500)) != nil { XCTFail("Wrong edge") }
+        XCTAssertEqual(ScreenEdge.left.outward(CGPoint(x: -3, y: 9)), 3)
+        XCTAssertEqual(ScreenEdge.bottom.outward(CGPoint(x: 7, y: -2)), -2)
     }
     check("Crossing beyond a neighbor's extent is a setting, on by default and for saved settings") {
         if !BridgeConfiguration().crossBeyond { XCTFail("Off by default") }

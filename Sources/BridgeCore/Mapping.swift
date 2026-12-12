@@ -89,10 +89,35 @@ public enum Mapper {
     }
 }
 
+/// One side of a display, for motion out through it.
+public enum ScreenEdge: Equatable {
+    case left, right, top, bottom
+    /// The edge of `bounds` a pointer leaves to reach `target`, a point outside it.
+    public static func leaving(_ bounds: CGRect, toward target: CGPoint) -> ScreenEdge? {
+        if target.x < bounds.minX { return .left }
+        if target.x >= bounds.maxX { return .right }
+        if target.y < bounds.minY { return .top }
+        if target.y >= bounds.maxY { return .bottom }
+        return nil
+    }
+    /// How far `delta` points out through this edge; negative is back inward.
+    public func outward(_ delta: CGPoint) -> Double {
+        switch self {
+        case .left: -delta.x
+        case .right: delta.x
+        case .top: -delta.y
+        case .bottom: delta.y
+        }
+    }
+}
+
 /// A crossing out of the main display beyond the neighbor's extent (where macOS would
 /// stop the pointer) goes only after a deliberate push, so a pointer flung at that
 /// edge, or into an unconfigured corner there, stays put; a configured hot corner holds
 /// before this. Returning to the main display needs no push.
+///
+/// Only motion out through that one edge counts: sliding along it does not, and backing
+/// off, changing edge, or pausing starts over, so two light touches never add up.
 public struct EdgeResistance {
     /// Outward travel needed against the edge, in points.
     public static let distance = 36.0
@@ -100,14 +125,28 @@ public struct EdgeResistance {
     public static let window: UInt64 = 400_000_000
     private var pushed = 0.0
     private var last: UInt64?
+    private var edge: ScreenEdge?
     public init() {}
-    public mutating func passes(push: Double, at time: UInt64) -> Bool {
+    public mutating func passes(edge: ScreenEdge, delta: CGPoint, at time: UInt64) -> Bool {
+        if edge != self.edge { pushed = 0 }
         if let last, time < last || time - last > Self.window { pushed = 0 }
+        self.edge = edge
         last = time
-        pushed += abs(push)
+        let outward = edge.outward(delta)
+        guard outward > 0 else {
+            if outward < 0 { pushed = 0 }
+            return false
+        }
+        pushed += outward
         guard pushed >= Self.distance else { return false }
         pushed = 0
         return true
     }
-    public mutating func reset() { pushed = 0; last = nil }
+    /// Any other pointer event: moving back in from the edge being pushed starts over.
+    /// Motion along the edge does not, since a mouse reports a diagonal as alternating
+    /// single-axis events.
+    public mutating func observe(delta: CGPoint) {
+        if let edge, edge.outward(delta) < 0 { pushed = 0 }
+    }
+    public mutating func reset() { pushed = 0; last = nil; edge = nil }
 }

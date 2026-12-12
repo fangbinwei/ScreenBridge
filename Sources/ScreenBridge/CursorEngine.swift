@@ -292,6 +292,8 @@ private final class CursorSession {
         guard let previous else { return Unmanaged.passUnretained(event) }
         let delta = CGPoint(x: event.getDoubleValueField(.mouseEventDeltaX),
                             y: event.getDoubleValueField(.mouseEventDeltaY))
+        // Backing off from an edge being pushed starts its resistance over.
+        edgeResistance.observe(delta: delta)
         // Shift escapes an active corner unless that corner itself requires Shift.
         // Letting go of the corner's other modifiers does not: pushing outward
         // after Mission Control opened must never release the barrier.
@@ -368,9 +370,11 @@ private final class CursorSession {
             // Beyond the neighbor's extent: macOS has stopped the pointer at the edge.
             // Leaving the main display there takes a deliberate push, so its edges and
             // corners stay put under a light touch; coming back to it never does.
-            if cornerSupport.bounds.contains(previous),
-               !edgeResistance.passes(push: max(abs(delta.x), abs(delta.y)), at: began) {
-                return Unmanaged.passUnretained(event)
+            if cornerSupport.bounds.contains(previous) {
+                guard let edge = ScreenEdge.leaving(cornerSupport.bounds, toward: target),
+                      edgeResistance.passes(edge: edge, delta: delta, at: began) else {
+                    return Unmanaged.passUnretained(event)
+                }
             }
             guard let screen = router.screens.first(where: { $0.bounds.contains(target) }),
                   let rounded = PointerDestination.rounded(target, in: screen.bounds) else {
