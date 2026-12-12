@@ -100,6 +100,16 @@ public enum ScreenEdge: Equatable {
         if target.y >= bounds.maxY { return .bottom }
         return nil
     }
+    /// The edge of `source` that faces `target`, a display beside it. Taken from where
+    /// the displays are, not from an entry point: a display below that starts near the
+    /// source's right end is entered at a point right of the source's own range.
+    public static func between(_ source: CGRect, _ target: CGRect) -> ScreenEdge? {
+        if target.minY >= source.maxY - 1 { return .bottom }
+        if target.maxY <= source.minY + 1 { return .top }
+        if target.minX >= source.maxX - 1 { return .right }
+        if target.maxX <= source.minX + 1 { return .left }
+        return nil
+    }
     /// How far `delta` points out through this edge; negative is back inward.
     public func outward(_ delta: CGPoint) -> Double {
         switch self {

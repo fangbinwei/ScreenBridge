@@ -21,6 +21,8 @@ struct CrossingDiagramView: View {
     @State private var pointer = CGPoint(x: 0.5, y: 0.25)
     /// The "drag me" hint goes away once the pointer has been moved.
     @State private var moved = false
+    /// Keyboard focus is on the demonstration pointer (arrow keys move it).
+    @FocusState private var focused: Bool
 
     private static let height: CGFloat = 290
     private static let labelSpace: CGFloat = 30
@@ -102,18 +104,14 @@ struct CrossingDiagramView: View {
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(Capsule().fill(corrected ? Color.green.opacity(0.2) : Color.orange.opacity(0.2)))
             }
-            // Not focusable: a focusable picture takes the window's first focus and draws
-            // a ring around all of it. VoiceOver moves the pointer with adjust instead.
+            .modifier(PointerKeys(focused: $focused) { dx, dy in nudge(dx, dy) })
             .accessibilityElement()
             .accessibilityLabel("演示指针")
             .accessibilityValue(accessibilityValue)
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment: pointer.y = min(1, pointer.y + 0.05)
-                case .decrement: pointer.y = max(0, pointer.y - 0.05)
-                @unknown default: break
-                }
-            }
+            .accessibilityAction(named: "往上移") { nudge(0, -0.05) }
+            .accessibilityAction(named: "往下移") { nudge(0, 0.05) }
+            .accessibilityAction(named: "往左移") { nudge(-0.05, 0) }
+            .accessibilityAction(named: "往右移") { nudge(0.05, 0) }
             ForEach(notes, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
         }
     }
@@ -129,6 +127,10 @@ struct CrossingDiagramView: View {
         }.joined(separator: "；")
     }
 
+    private func nudge(_ dx: CGFloat, _ dy: CGFloat) {
+        pointer = CGPoint(x: min(max(pointer.x + dx, 0), 1), y: min(max(pointer.y + dy, 0), 1))
+        moved = true
+    }
     private func move(to location: CGPoint, in size: CGSize) {
         guard let layout = layout(in: size), let screen = mainScreen else { return }
         let frame = layout.rect(screen.frame)
@@ -192,8 +194,10 @@ struct CrossingDiagramView: View {
             let fromAt = line.vertical
                 ? sourceFrame.minX + (from.position - sourceScreen.frame.minX) * layout.scale
                 : sourceFrame.minY + (from.position - sourceScreen.frame.minY) * layout.scale
-            // The far side of this display from the seam it was reached through.
-            let after = line.vertical ? frame.minY >= sourceFrame.maxY : frame.minX >= sourceFrame.maxX
+            // Which side of the seam this display is on comes from the seam itself (its
+            // second display is the right or lower one), not from where the boxes ended
+            // up: in a loop that does not close, two boxes can overlap.
+            let after = diagram.seams.first { $0.id == seam }?.second == line.screen
             var connector = Path()
             if line.vertical {
                 connector.move(to: CGPoint(x: fromAt, y: after ? sourceFrame.maxY : sourceFrame.minY))
@@ -287,6 +291,10 @@ struct CrossingDiagramView: View {
             if index == 0 { arrow.move(to: point) } else { arrow.addLine(to: point) }
         }
         arrow.closeSubpath()
+        if focused {
+            context.stroke(Path(ellipseIn: CGRect(x: here.x - 9, y: here.y - 6, width: 30, height: 30)),
+                           with: .color(.accentColor), lineWidth: 2)
+        }
         context.stroke(arrow, with: .color(.white), style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
         context.fill(arrow, with: .color(.black))
         if !moved {
@@ -295,6 +303,31 @@ struct CrossingDiagramView: View {
             let plate = CGRect(x: here.x + 16, y: here.y + 6, width: extent.width + 10, height: extent.height + 4)
             context.fill(Path(roundedRect: plate, cornerRadius: 4), with: .color(.accentColor))
             context.draw(hint, at: CGPoint(x: plate.midX, y: plate.midY), anchor: .center)
+        }
+    }
+}
+
+/// Arrow keys move the demonstration pointer 1% at a time while it has keyboard focus.
+/// The ring is drawn around the pointer itself; the system's would surround the whole
+/// picture. Before macOS 14 that ring cannot be turned off, so the picture stays out of
+/// the key loop there and VoiceOver's actions move the pointer.
+private struct PointerKeys: ViewModifier {
+    var focused: FocusState<Bool>.Binding
+    let nudge: (CGFloat, CGFloat) -> Void
+    func body(content: Content) -> some View {
+        if #available(macOS 14.0, *) {
+            content.focusable().focused(focused).focusEffectDisabled()
+                .onMoveCommand { direction in
+                    switch direction {
+                    case .up: nudge(0, -0.01)
+                    case .down: nudge(0, 0.01)
+                    case .left: nudge(-0.01, 0)
+                    case .right: nudge(0.01, 0)
+                    default: break
+                    }
+                }
+        } else {
+            content
         }
     }
 }

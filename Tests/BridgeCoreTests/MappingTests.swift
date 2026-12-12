@@ -9,7 +9,7 @@ func XCTFail(_ message: String, file: StaticString = #filePath, line: UInt = #li
 }
 func XCTAssertEqual(_ actual: Double, _ expected: Double, accuracy: Double = 0.000001,
                             file: StaticString = #filePath, line: UInt = #line) {
-    if !actual.isFinite || abs(actual - expected) > accuracy {
+    if !actual.isFinite || !expected.isFinite || abs(actual - expected) > accuracy {
         XCTFail("Expected \(expected), got \(actual)", file: file, line: line)
     }
 }

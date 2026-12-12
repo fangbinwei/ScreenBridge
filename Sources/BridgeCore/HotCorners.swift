@@ -51,6 +51,16 @@ public struct HotCornerLayout {
         self.bounds = bounds; self.targets = targets
         covered = Set(ScreenCorner.allCases.filter { $0.isCovered(in: bounds, by: neighbors) })
     }
+    /// The configured corner whose trigger area (`reach` points from the corner itself)
+    /// holds `point`, with its modifiers held. A pointer macOS has stopped there must
+    /// trigger the corner, whatever the routing says lies beyond that edge.
+    public func triggering(at point: CGPoint, flags: UInt64, reach: Double) -> ScreenCorner? {
+        guard bounds.contains(point) else { return nil }
+        return targets.first { target in
+            let corner = target.corner.point(in: bounds)
+            return abs(point.x - corner.x) < reach && abs(point.y - corner.y) < reach && target.matches(flags: flags)
+        }?.corner
+    }
     /// Corners that hold a crossing now: configured, their modifiers held, and covered.
     public func protectedCorners(previous: CGPoint, flags: UInt64) -> Set<ScreenCorner> {
         guard bounds.contains(previous) else { return [] }

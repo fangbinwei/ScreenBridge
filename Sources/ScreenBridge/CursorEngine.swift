@@ -155,6 +155,8 @@ private final class CursorSession {
         continuity = PointerContinuity(previous: CGEvent(source: nil)?.location)
         pendingPlacement = nil
         burstCount = 0
+        // A push counted against an edge of the old layout, or before lost input, is over.
+        edgeResistance.reset()
     }
 
     private func run(ready: DispatchSemaphore) {
@@ -274,6 +276,7 @@ private final class CursorSession {
         // Dragging always belongs to macOS, including events queued during a crossing.
         guard type == .mouseMoved, pressedButtons == 0 else {
             cornerBarrier.clear()
+            edgeResistance.reset()
             continuity = PointerContinuity(previous: event.location)
             return Unmanaged.passUnretained(event)
         }
@@ -365,13 +368,24 @@ private final class CursorSession {
             enterCorner(at: point)
             return Unmanaged.passUnretained(event)
         case .beyond(let target):
+            // macOS has stopped the pointer at the edge. In a configured corner's trigger
+            // area that is the corner being used: fire it and stay, as an exposed native
+            // hot corner does; only the edge beside it is a crossing.
+            if cornerSupport.layout.triggering(at: point, flags: event.flags.rawValue,
+                                               reach: router.configuration.trigger) != nil {
+                enterCorner(at: point)
+                return Unmanaged.passUnretained(event)
+            }
             // Turned off: stop at the edge, as macOS does.
             guard router.configuration.crossBeyond else { return Unmanaged.passUnretained(event) }
             // Beyond the neighbor's extent: macOS has stopped the pointer at the edge.
             // Leaving the main display there takes a deliberate push, so its edges and
             // corners stay put under a light touch; coming back to it never does.
             if cornerSupport.bounds.contains(previous) {
-                guard let edge = ScreenEdge.leaving(cornerSupport.bounds, toward: target),
+                // The edge comes from where the neighbor is, not from the entry point,
+                // which can lie outside the main display's own range on the other axis.
+                guard let neighbor = router.screens.first(where: { $0.bounds.contains(target) }),
+                      let edge = ScreenEdge.between(cornerSupport.bounds, neighbor.bounds),
                       edgeResistance.passes(edge: edge, delta: delta, at: began) else {
                     return Unmanaged.passUnretained(event)
                 }

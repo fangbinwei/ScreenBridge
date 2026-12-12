@@ -113,8 +113,16 @@ final class ScreenSaverHold {
     static let shared = ScreenSaverHold()
     private var assertion: IOPMAssertionID = 0
     private var timer: Timer?
+    /// The corner the pointer is resting in, while the assertion is held.
+    private var holding: ScreenCorner?
+
+    /// Settings changed: the hold ends unless the corner it came from still asks for it.
+    func release(unlessHeldBy corners: Set<ScreenCorner>) {
+        if let holding, !corners.contains(holding) { release() }
+    }
 
     func hold(while corner: ScreenCorner, in bounds: CGRect) {
+        holding = corner
         if assertion == 0 {
             IOPMAssertionCreateWithName(kIOPMAssertPreventUserIdleDisplaySleep as CFString,
                                         IOPMAssertionLevel(kIOPMAssertionLevelOn),
@@ -131,6 +139,7 @@ final class ScreenSaverHold {
 
     func release() {
         timer?.invalidate(); timer = nil
+        holding = nil
         if assertion != 0 { IOPMAssertionRelease(assertion); assertion = 0 }
     }
 }

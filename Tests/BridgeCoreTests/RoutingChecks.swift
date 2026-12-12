@@ -210,11 +210,19 @@ func runRoutingChecks() -> Int {
         // Apart: no shared edge. Still valid for corners.
         let apart = ScreenRouter(screens: [a, node("far", 5000, 0, 800, 600)], configuration: correcting)
         if apart.validation != nil || apart.crossingUnavailable == nil { XCTFail("Displays without a shared edge") }
-        // A large offset is not an error by itself, as long as the displays still overlap physically.
+        // An offset is judged by whether the displays still overlap physically.
+        let key = ScreenLink.key("a", "b", vertical: false)
+        guard let link = pair.links.first(where: { $0.id == key }) else { return XCTFail("No link") }
+        if !pair.accepts(offset: 20, on: link) { XCTFail("A small offset refused") }
+        if pair.accepts(offset: 5000, on: link) || pair.accepts(offset: .nan, on: link) { XCTFail("An offset without overlap accepted") }
         var wide = correcting
-        wide.pairs[ScreenLink.key("a", "b", vertical: false)] = PairCalibration(alignment: "auto", offset: 5000)
-        let message = ScreenRouter(screens: [a, b], configuration: wide).validation
-        if message == "跨屏微调超出有效范围。" { XCTFail("Offset limit still enforced") }
+        wide.pairs[key] = PairCalibration(alignment: "auto", offset: 5000)
+        if ScreenRouter(screens: [a, b], configuration: wide).validation != "有一组屏幕的实际区域不再重叠，请重置该连接的微调。" {
+            XCTFail("No overlap must be reported as such")
+        }
+        // One display with an unusable size, correction on: the corners must still run.
+        let odd = ScreenNode(id: "odd", bounds: a.bounds, size: PhysicalSize(width: 1, height: 1))
+        if let error = ScreenRouter(screens: [odd], configuration: correcting).validation { XCTFail("Single display blocked: \(error)") }
     }
     return count
 }

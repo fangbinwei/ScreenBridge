@@ -383,6 +383,12 @@ func runReviewChecks() -> Int {
         let sparse = BridgeConfiguration.load(#"{"sizes":{},"pairs":{},"corner":30}"#.data(using: .utf8))
         if sparse.corners != nil || sparse.correctCursor || !sparse.crossBeyond || sparse.corner != 30 { XCTFail("Sparse defaults") }
         if BridgeConfiguration.readable(Data("garbage".utf8)) { XCTFail("Garbage reads as settings") }
+        // Another format (a future one, or the oldest with a damaged field) is not ours to overwrite.
+        if BridgeConfiguration.readable(Data(#"{"version":9,"screens":[]}"#.utf8)) { XCTFail("Unknown format reads as settings") }
+        if BridgeConfiguration.readable(Data(#"{"leftID":"L","rightID":"R","leftHeight":"tall","rightHeight":597,"alignment":"top","offset":2,"corner":40}"#.utf8)) {
+            XCTFail("Damaged oldest format reads as settings")
+        }
+        if !BridgeConfiguration.readable(Data(#"{"sizes":{},"pairs":{},"corner":48}"#.utf8)) { XCTFail("Current format not recognized") }
         if !BridgeConfiguration.readable(json.data(using: .utf8)!) { XCTFail("Damaged settings must still be readable") }
         // The oldest format still migrates.
         let legacy = #"{"leftID":"L","rightID":"R","leftHeight":336,"rightHeight":597,"alignment":"top","offset":2,"corner":40}"#
@@ -419,6 +425,20 @@ func runReviewChecks() -> Int {
         XCTAssertEqual(link.neighborShift(offset: 5, main: "main"), 5)     // dell is second: lower
         XCTAssertEqual(link.neighborShift(offset: 5, main: "dell"), -5)    // main is first: higher
         XCTAssertEqual(link.neighborShift(offset: 5, main: "other"), 5)
+    }
+    check("The edge a crossing leaves by comes from where the two displays are") {
+        let source = CGRect(x: 0, y: 0, width: 1000, height: 1000)
+        // Below, starting 998 pt in: an entry point there is right of the source's range.
+        if ScreenEdge.between(source, CGRect(x: 998, y: 1000, width: 800, height: 600)) != .bottom { XCTFail("Below") }
+        if ScreenEdge.between(source, CGRect(x: 1000, y: -300, width: 800, height: 1600)) != .right { XCTFail("Right") }
+        if ScreenEdge.between(source, CGRect(x: -800, y: 200, width: 800, height: 600)) != .left { XCTFail("Left") }
+        if ScreenEdge.between(source, CGRect(x: 100, y: -600, width: 800, height: 600)) != .top { XCTFail("Above") }
+        if ScreenEdge.between(source, CGRect(x: 100, y: 100, width: 300, height: 300)) != nil { XCTFail("Overlapping") }
+        // Pushing down against that edge adds up, though the entry point is to the right.
+        var resistance = EdgeResistance()
+        var crossed = false
+        for step in 1...9 { crossed = resistance.passes(edge: .bottom, delta: CGPoint(x: 0, y: 4), at: UInt64(step) * 10_000_000) || crossed }
+        if !crossed { XCTFail("Downward push never crossed") }
     }
     return count
 }

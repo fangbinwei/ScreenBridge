@@ -110,8 +110,17 @@ public struct BridgeConfiguration: Codable, Equatable {
     /// something this app cannot interpret and should keep aside instead of overwriting.
     public static func readable(_ data: Data) -> Bool {
         let decoder = JSONDecoder()
-        return (try? decoder.decode(Legacy.self, from: data)) != nil || (try? decoder.decode(Self.self, from: data)) != nil
+        if (try? decoder.decode(Legacy.self, from: data)) != nil { return true }
+        // The current format always writes these two; reading is lenient about the rest,
+        // so without this any JSON object (a future format, a damaged oldest one) would
+        // pass as settings and be overwritten with defaults.
+        struct Marker: Decodable { let sizes: [String: Skipped]; let pairs: [String: Skipped] }
+        struct Skipped: Decodable { init(from decoder: Decoder) throws {} }
+        return (try? decoder.decode(Marker.self, from: data)) != nil
     }
+    /// Whether a typed value differs from one a field shows to one decimal. Rounding for
+    /// display must not read back as an edit.
+    public static func sameAsShown(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.075 }
     private struct Legacy: Decodable {
         let leftID: String, rightID: String
         let leftHeight: Double, rightHeight: Double
@@ -273,18 +282,49 @@ public struct ScreenRouter {
         guard configuration.trigger.isFinite, configuration.trigger >= 1, configuration.trigger <= 48 else {
             return "触发区域应为 1–48 pt。"
         }
-        guard configuration.correctCursor else { return nil }
+        // Sizes and offsets only matter where something can cross.
+        guard configuration.correctCursor, !links.isEmpty else { return nil }
         guard screens.allSatisfy({ $0.size.valid }) else { return "屏幕尺寸应为 50–3000 mm。" }
         for link in links {
             let calibration = configuration.pairs[link.id] ?? .init()
             // No size limit: an offset converted from an older alignment mode can be large.
             guard calibration.offset.isFinite else { return "跨屏偏移不是有效的数值。" }
-            let origin = link.secondOrigin(calibration: calibration, branching: branching(link))
-            guard max(0, origin) < min(link.firstLength, origin + link.secondLength) else {
+            guard physicalOverlap(link, calibration: calibration) != nil else {
                 return "有一组屏幕的实际区域不再重叠，请重置该连接的微调。"
             }
         }
         return nil
+    }
+    /// The part of the first display's physical extent (mm from its start) that the second
+    /// display also covers under `calibration`; nil when they no longer overlap.
+    func physicalOverlap(_ link: ScreenLink, calibration: PairCalibration) -> (lower: Double, upper: Double)? {
+        let origin = link.secondOrigin(calibration: calibration, branching: branching(link))
+        let lower = max(0, origin), upper = min(link.firstLength, origin + link.secondLength)
+        return lower.isFinite && upper.isFinite && lower < upper ? (lower, upper) : nil
+    }
+    /// Whether `offset` can be used for `link`: finite, and the two displays still
+    /// overlap physically, so something can cross. An offset that fails would stop
+    /// everything, hot corners included; it must be refused when typed.
+    public func accepts(offset: Double, on link: ScreenLink) -> Bool {
+        guard offset.isFinite else { return false }
+        var calibration = configuration.pairs[link.id] ?? .init()
+        calibration.offset = offset
+        return physicalOverlap(link, calibration: calibration) != nil
+    }
+    /// The stretch of the first display (global points along the seam) from which a
+    /// pointer crosses `link` into the second: where they overlap physically with
+    /// correction, the shared edge without, and never another neighbor's part of the edge.
+    func crossable(_ link: ScreenLink) -> (lower: Double, upper: Double)? {
+        var lower = link.sharedStart, upper = link.sharedEnd
+        if configuration.correctCursor {
+            guard let overlap = physicalOverlap(link, calibration: configuration.pairs[link.id] ?? .init()) else { return nil }
+            let from = link.firstStart + overlap.lower / link.firstLength * link.firstSpan
+            let to = link.firstStart + overlap.upper / link.firstLength * link.firstSpan
+            let competing = links.contains { $0.id != link.id && sameEdge(link, $0, screen: link.first.id) }
+            lower = competing ? max(lower, from) : from
+            upper = competing ? min(upper, to) : to
+        }
+        return lower < upper ? (lower, upper) : nil
     }
     /// Where a line across `link.first` at global coordinate `tangent` along the shared
     /// edge continues on `link.second`: the same mapping a crossing uses (physical with
@@ -366,10 +406,10 @@ public struct ScreenRouter {
             }
         }
         for link in links where !crossed.contains(link.id) {
-            // The fifths of the first display; if none of them crosses, the part of the
-            // edge the two displays share.
-            let candidates = [fractions(from: link.firstStart, span: link.firstSpan),
-                              fractions(from: link.sharedStart, span: link.sharedEnd - link.sharedStart)]
+            // The fifths of the first display; if none of them crosses, the stretch of
+            // it that does cross, however narrow.
+            var candidates = [fractions(from: link.firstStart, span: link.firstSpan)]
+            if let range = crossable(link) { candidates.append(fractions(from: range.lower, span: range.upper - range.lower)) }
             for positions in candidates {
                 let own = positions.enumerated().map {
                     GuideMark(index: $0.offset, vertical: link.vertical, position: $0.element, source: link.first.id, group: link.id)

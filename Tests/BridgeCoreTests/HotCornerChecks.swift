@@ -251,5 +251,20 @@ func runHotCornerChecks() -> Int {
         let layout = HotCornerLayout(bounds: main, targets: [target], neighbors: [right])
         if !layout.protectedCorners(previous: CGPoint(x: 2100, y: 30), flags: 0).isEmpty { XCTFail("Protected off the main display") }
     }
+    check("An exposed corner still triggers when the pointer is pushed straight into it") {
+        let neighbor = CGRect(x: 2048, y: 20, width: 1080, height: 1920)      // top 20 pt lower: the corner is exposed
+        let layout = HotCornerLayout(bounds: main, targets: [HotCornerTarget(corner: .topRight, modifiers: 0)], neighbors: [neighbor])
+        if layout.triggering(at: CGPoint(x: 2047, y: 0), flags: 0, reach: 4) != .topRight { XCTFail("Corner tip not recognized") }
+        if layout.triggering(at: CGPoint(x: 2047, y: 30), flags: 0, reach: 4) != nil { XCTFail("Edge beside the corner taken for it") }
+        if layout.triggering(at: CGPoint(x: 2100, y: 0), flags: 0, reach: 4) != nil { XCTFail("Off the main display") }
+        let command = HotCornerLayout(bounds: main, targets: [HotCornerTarget(corner: .topRight, modifiers: 1 << 20)], neighbors: [neighbor])
+        if command.triggering(at: CGPoint(x: 2047, y: 0), flags: 0, reach: 4) != nil { XCTFail("Modifier not held") }
+        // The event there is one macOS has stopped at the corner; routing calls it "beyond"
+        // the lower neighbor, and the gate must still fire for it.
+        var gate = HotCornerGate(bounds: main, targets: layout.targets)
+        if gate.activation(previous: CGPoint(x: 2040, y: 8), point: CGPoint(x: 2047, y: 0), flags: 0) != .topRight {
+            XCTFail("Exposed corner did not activate")
+        }
+    }
     return count
 }

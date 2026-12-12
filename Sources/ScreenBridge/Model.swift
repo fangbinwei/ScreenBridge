@@ -137,10 +137,14 @@ final class Model: ObservableObject {
     func resetPair(_ id: String) { config.pairs.removeValue(forKey: id) }
     /// A field that only lost focus changes nothing (an offset converted from an older
     /// alignment mode may lie outside the range new input is limited to).
-    func setOffset(_ value: Double, link: String) {
-        var pair = calibration(for: link)
-        guard value.isFinite, abs(value - pair.offset) >= 0.05 else { return }
-        pair.offset = min(3000, max(-3000, value)); config.pairs[link] = pair
+    /// An offset that would leave the two displays with no physical overlap is refused:
+    /// stored, it would stop everything, hot corners included.
+    func setOffset(_ value: Double, link id: String) {
+        var pair = calibration(for: id)
+        guard value.isFinite, !BridgeConfiguration.sameAsShown(value, pair.offset) else { return }
+        let limited = min(3000, max(-3000, value))
+        guard let link = links.first(where: { $0.id == id }), router.accepts(offset: limited, on: link) else { return }
+        pair.offset = limited; config.pairs[id] = pair
     }
     /// The display System Settings marks as main (the one with the menu bar).
     var mainID: String? {
@@ -166,7 +170,7 @@ final class Model: ObservableObject {
         var updated = size(for: display)
         // A field commits its shown value (one decimal) when it loses focus; that is
         // not an edit, and must not turn the automatic size into a manual one.
-        guard abs(value - (width ? updated.width : updated.height)) >= 0.05 else { return }
+        guard !BridgeConfiguration.sameAsShown(value, width ? updated.width : updated.height) else { return }
         if width { updated.width = value } else { updated.height = value }
         updated.landscape = display.landscape
         store(updated, for: display)
@@ -174,7 +178,7 @@ final class Model: ObservableObject {
     /// The size given as the screen's diagonal in inches. A field that only lost focus
     /// (same value to one decimal) or holds an unusable number changes nothing.
     func setDiagonal(_ inches: Double, display: Display) {
-        guard abs(inches - size(for: display).diagonalInches) >= 0.05,
+        guard !BridgeConfiguration.sameAsShown(inches, size(for: display).diagonalInches),
               let updated = PhysicalSize(diagonalInches: inches, pixelWidth: display.bounds.width,
                                          pixelHeight: display.bounds.height) else { return }
         store(updated, for: display)
@@ -219,7 +223,8 @@ final class Model: ObservableObject {
         refreshGuides()
         refreshCornerZones()
         // "Disable Screen Saver" must not outlive the corner that asked for it.
-        if !(config.corners ?? [:]).values.contains(where: { $0.action == 6 }) { ScreenSaverHold.shared.release() }
+        ScreenSaverHold.shared.release(unlessHeldBy: Set((config.corners ?? [:]).filter { $0.value.action == 6 }
+            .keys.compactMap(ScreenCorner.init(rawValue:))))
         if enabled {
             if let error = validation { pause(message: error) }
             else if !AXIsProcessTrusted() { pause(message: "辅助功能权限已撤销，已暂停。") }

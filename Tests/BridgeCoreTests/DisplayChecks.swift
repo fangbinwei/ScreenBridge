@@ -53,8 +53,10 @@ func runDisplayChecks() -> Int {
             config.correctCursor = correct
             let router = ScreenRouter(screens: [left, main], configuration: config)
             guard let link = router.links.first, link.first.id == "left" else { return XCTFail("No left link") }
-            for y in [300.0, 576, 900] {
-                guard let there = router.counterpart(of: y, on: link, from: "main") else { continue }
+            for y in [400.0, 576, 900] {
+                // Every one of these main-display rows lies within the left display's extent,
+                // by points and physically (row 300 does not once sizes are applied).
+                guard let there = router.counterpart(of: y, on: link, from: "main") else { XCTFail("Row \(y) has no landing"); continue }
                 XCTAssertEqual(router.counterpart(of: there, on: link, from: "left") ?? .nan, y, accuracy: 0.5)
                 // A return crossing from that row lands on the guide's main-display row.
                 if correct, case .move(let landed) = router.cross(previous: CGPoint(x: 1, y: y), proposed: CGPoint(x: -2, y: y),
@@ -122,7 +124,9 @@ func runDisplayChecks() -> Int {
         XCTAssertEqual(portrait.width, 336.2, accuracy: 0.1)
         XCTAssertEqual(portrait.height, 597.7, accuracy: 0.1)
         if portrait.landscape != false { XCTFail("Portrait not recorded") }
-        if PhysicalSize(diagonalInches: 20, pixelWidth: 1000, pixelHeight: 1000)?.landscape != nil { XCTFail("Square has no orientation") }
+        guard let square = PhysicalSize(diagonalInches: 20, pixelWidth: 1000, pixelHeight: 1000) else { return XCTFail("Square display") }
+        if square.landscape != nil { XCTFail("Square has no orientation") }
+        XCTAssertEqual(square.width, square.height, accuracy: 0.001)
         for bad in [0.0, -1, 1e9, .nan, .infinity, 2.9] {
             if PhysicalSize(diagonalInches: bad, pixelWidth: 5120, pixelHeight: 2880) != nil { XCTFail("Accepted \(bad) inches") }
         }
@@ -185,6 +189,27 @@ func runDisplayChecks() -> Int {
             let here = (marks["main"] ?? []).filter(\.secondary)
             if here.contains(where: { $0.position < 1112 || $0.position >= 1152 }) { XCTFail("Sampled outside the shared edge: \(here)") }
         }
+    }
+    check("A seam that is only narrowly crossable still gets lines, inside the part that crosses") {
+        let a = screen("a", 0, 0, 1000, 1000, mm: 250), b = screen("b", 1000, 0, 1000, 1000, mm: 250)
+        var config = BridgeConfiguration(); config.correctCursor = true
+        let key = ScreenLink.key("a", "b", vertical: false)
+        config.pairs[key] = PairCalibration(offset: 247.5)      // 2.5 mm, 10 pt, still cross
+        let router = ScreenRouter(screens: [a, b], configuration: config)
+        if router.validation != nil { XCTFail("Still overlapping: \(router.validation ?? "")") }
+        let marks = router.guides(from: "a")
+        let there = marks["b"] ?? []
+        if there.count < 3 { XCTFail("Narrow seam has \(there.count) lines") }
+        if (marks["a"] ?? []).filter(\.secondary).contains(where: { $0.position < 990 || $0.position >= 1000 }) {
+            XCTFail("Sampled outside the 10 pt that cross")
+        }
+    }
+    check("A value equal to what a field shows is not an edit") {
+        if !BridgeConfiguration.sameAsShown(3100.25, 3100.2) || !BridgeConfiguration.sameAsShown(3100.25, 3100.3) {
+            XCTFail("A value shown to one decimal read back as a change")
+        }
+        if BridgeConfiguration.sameAsShown(5, 5.1) || BridgeConfiguration.sameAsShown(0, -0.1) { XCTFail("A real 0.1 edit ignored") }
+        if BridgeConfiguration.sameAsShown(5, .nan) { XCTFail("NaN equals nothing") }
     }
     return count
 }
