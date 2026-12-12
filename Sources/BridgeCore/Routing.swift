@@ -176,6 +176,32 @@ public struct ScreenLink: Identifiable {
     public var secondSpan: Double { vertical ? second.bounds.width : second.bounds.height }
 }
 
+extension ScreenLink {
+    /// How far the display that is not `main` moves in a picture drawn around the main
+    /// display when this link has `offset`: positive is down (right for stacked
+    /// displays). The offset is stored as "second relative to first".
+    public func neighborShift(offset: Double, main: String) -> Double {
+        first.id == main || second.id != main ? offset : -offset
+    }
+}
+
+extension BridgeConfiguration {
+    /// Alignment is always automatic (it follows the system arrangement). A pair saved
+    /// with an older mode keeps its landing: the difference becomes its offset. Only
+    /// `links` — pairs whose displays are connected — can be converted; others wait.
+    public func convertingAlignments(for links: [ScreenLink]) -> BridgeConfiguration {
+        var result = self
+        for link in links {
+            guard let saved = pairs[link.id], saved.alignment != "auto" else { continue }
+            let automatic = link.secondOrigin(calibration: PairCalibration(), branching: false)
+            let offset = link.secondOrigin(calibration: saved, branching: false) - automatic
+            guard offset.isFinite else { continue }
+            result.pairs[link.id] = PairCalibration(alignment: "auto", offset: offset)
+        }
+        return result
+    }
+}
+
 /// Discover every shared edge. Corner-only contact has no traversable edge. Never
 /// create a shortcut through an intervening screen or modify the desktop layout.
 public enum Topology {

@@ -391,5 +391,34 @@ func runReviewChecks() -> Int {
             XCTFail("Legacy migration: \(migrated.pairs)")
         }
     }
+    check("A saved alignment mode converts to an automatic offset with the same landing") {
+        let m = ScreenNode(id: "main", bounds: main, size: PhysicalSize(width: 597, height: 336))
+        let dell = ScreenNode(id: "dell", bounds: CGRect(x: 2048, y: -354, width: 1080, height: 1920),
+                              size: PhysicalSize(width: 336, height: 597))
+        let links = Topology.links([m, dell])
+        guard let link = links.first else { return XCTFail("No link") }
+        for mode in ["center", "start", "end"] {
+            var saved = BridgeConfiguration(); saved.correctCursor = true
+            saved.pairs[link.id] = PairCalibration(alignment: mode, offset: 3)
+            saved.pairs["h:gone:away"] = PairCalibration(alignment: "center", offset: 7)
+            let converted = saved.convertingAlignments(for: links)
+            if converted.pairs[link.id]?.alignment != "auto" { XCTFail("\(mode) not converted") }
+            let before = ScreenRouter(screens: [m, dell], configuration: saved)
+            let after = ScreenRouter(screens: [m, dell], configuration: converted)
+            for y in [100.0, 576, 1000] {
+                XCTAssertEqual(after.counterpart(of: y, on: link) ?? .nan, before.counterpart(of: y, on: link) ?? .nan, accuracy: 0.001)
+            }
+            // A pair whose displays are not connected waits for them, untouched.
+            if converted.pairs["h:gone:away"] != PairCalibration(alignment: "center", offset: 7) { XCTFail("Disconnected pair changed") }
+            if converted.convertingAlignments(for: links) != converted { XCTFail("Converting twice changed the result") }
+        }
+        // Already automatic: nothing to do.
+        var auto = BridgeConfiguration(); auto.pairs[link.id] = PairCalibration(alignment: "auto", offset: 2)
+        if auto.convertingAlignments(for: links) != auto { XCTFail("Automatic pair changed") }
+        // The neighbor's movement in a picture drawn around the main display.
+        XCTAssertEqual(link.neighborShift(offset: 5, main: "main"), 5)     // dell is second: lower
+        XCTAssertEqual(link.neighborShift(offset: 5, main: "dell"), -5)    // main is first: higher
+        XCTAssertEqual(link.neighborShift(offset: 5, main: "other"), 5)
+    }
     return count
 }

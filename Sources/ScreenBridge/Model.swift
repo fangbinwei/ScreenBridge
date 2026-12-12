@@ -176,6 +176,9 @@ final class Model: ObservableObject {
                                                        height: saved.height, landscape: display.landscape)
             }
         }
+        // Older alignment modes become an automatic offset once their displays are here.
+        let converted = config.convertingAlignments(for: links)
+        if converted != config { config = converted }
         guard !initial && (enabled || waitingForDisplays) else { return saveAndApply() }
         guard AXIsProcessTrusted() else {
             pause(message: "辅助功能权限已撤销，已暂停。")
