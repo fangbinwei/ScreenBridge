@@ -147,9 +147,18 @@ final class Model: ObservableObject {
     }
     func setDimension(_ value: Double, display: Display, width: Bool) {
         var updated = size(for: display)
+        // A field commits its shown value (one decimal) when it loses focus; that is
+        // not an edit, and must not turn the automatic size into a manual one.
+        guard abs(value - (width ? updated.width : updated.height)) >= 0.05 else { return }
         if width { updated.width = value } else { updated.height = value }
         updated.landscape = display.landscape
-        config.sizes[display.id] = updated
+        // Typed back to what the display reports: that is the automatic size again.
+        let reported = display.size
+        if abs(updated.width - reported.width) < 0.05 && abs(updated.height - reported.height) < 0.05 {
+            config.sizes.removeValue(forKey: display.id)
+        } else {
+            config.sizes[display.id] = updated
+        }
     }
     func reloadDisplays(initial: Bool = false) {
         displays = Display.all()

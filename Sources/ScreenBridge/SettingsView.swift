@@ -96,7 +96,7 @@ struct CrossingPane: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: paneWidth, height: 520)
+        .frame(width: paneWidth, height: 600)
     }
 
     @ViewBuilder private func calibration(_ link: ScreenLink) -> some View {
