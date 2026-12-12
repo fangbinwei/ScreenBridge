@@ -112,9 +112,12 @@ final class Model: ObservableObject {
     var router: ScreenRouter { ScreenRouter(screens: nodes, configuration: config) }
     var links: [ScreenLink] { router.links }
     var cornerSummary: String { HotCornerSupport.read(screens: nodes, configuration: config).summary }
-    var validation: String? { router.validation }
+    /// No display at all (asleep, mid-replug) waits like an unusable setting; one
+    /// display is fine: the corners work, crossing waits for a neighbor.
+    var validation: String? { displays.isEmpty ? "未检测到显示器，显示器恢复后会自动继续。" : router.validation }
     var runningStatus: String {
-        config.correctCursor ? "触发角保护与跨屏位置校正已启用" : "触发角保护已启用 · 跨屏位置校正已关闭"
+        if router.crossingUnavailable != nil { return "单屏：只执行触发角" }
+        return config.correctCursor ? "触发角保护与跨屏位置校正已启用" : "触发角保护已启用 · 跨屏位置校正已关闭"
     }
     func displayLabel(_ id: String) -> String {
         guard let index = displays.firstIndex(where: { $0.id == id }) else { return "未连接" }

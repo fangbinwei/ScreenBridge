@@ -62,6 +62,9 @@ struct CrossingPane: View {
 
     var body: some View {
         Form {
+            if let waiting = model.router.crossingUnavailable {
+                Section { Label(waiting, systemImage: "display").foregroundStyle(.secondary) }
+            }
             Section {
                 Toggle(isOn: $model.config.correctCursor) {
                     Text("跨屏位置校正")

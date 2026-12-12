@@ -198,5 +198,23 @@ func runRoutingChecks() -> Int {
             XCTFail("Correction preference did not persist")
         }
     }
+    check("One display is valid: corners keep working and only crossing waits") {
+        let only = ScreenRouter(screens: [a], configuration: correcting)
+        if let error = only.validation { XCTFail("Single display rejected: \(error)") }
+        if only.crossingUnavailable == nil { XCTFail("Crossing reported available on one display") }
+        if case .none = only.cross(previous: CGPoint(x: -3, y: 400), proposed: CGPoint(x: -1, y: 400), delta: CGPoint(x: 5, y: 0)) {} else {
+            XCTFail("A single display must pass every event through")
+        }
+        let pair = ScreenRouter(screens: [a, b], configuration: correcting)
+        if pair.crossingUnavailable != nil || pair.validation != nil { XCTFail("Two adjacent displays must be fully available") }
+        // Apart: no shared edge. Still valid for corners.
+        let apart = ScreenRouter(screens: [a, node("far", 5000, 0, 800, 600)], configuration: correcting)
+        if apart.validation != nil || apart.crossingUnavailable == nil { XCTFail("Displays without a shared edge") }
+        // A large offset is not an error by itself, as long as the displays still overlap physically.
+        var wide = correcting
+        wide.pairs[ScreenLink.key("a", "b", vertical: false)] = PairCalibration(alignment: "auto", offset: 5000)
+        let message = ScreenRouter(screens: [a, b], configuration: wide).validation
+        if message == "跨屏微调超出有效范围。" { XCTFail("Offset limit still enforced") }
+    }
     return count
 }

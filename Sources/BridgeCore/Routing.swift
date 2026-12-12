@@ -210,9 +210,16 @@ public struct ScreenRouter {
     public func branching(_ link: ScreenLink) -> Bool {
         links.contains { $0.id != link.id && (sameEdge(link, $0, screen: link.first.id) || sameEdge(link, $0, screen: link.second.id)) }
     }
-    public var validation: String? {
-        guard screens.count >= 2 else { return "请连接至少两块扩展显示器。" }
+    /// Why nothing can cross between displays right now, though the hot corners of the
+    /// main display still work: one display only, or displays that share no edge.
+    public var crossingUnavailable: String? {
+        guard screens.count >= 2 else { return "只连接了一块显示器，跨屏功能等待外接显示器。" }
         guard !links.isEmpty else { return "未发现可跨越的共享边缘，请检查系统显示器排列。" }
+        return nil
+    }
+    /// A setting that cannot be used. The number of displays is not one: with a single
+    /// display the corners keep working (see `crossingUnavailable`).
+    public var validation: String? {
         guard configuration.corner.isFinite,
               configuration.corner >= 0, configuration.corner <= 200 else {
             return "角落防穿越范围应为 0–200 pt。"
@@ -224,7 +231,8 @@ public struct ScreenRouter {
         guard screens.allSatisfy({ $0.size.valid }) else { return "屏幕尺寸应为 50–3000 mm。" }
         for link in links {
             let calibration = configuration.pairs[link.id] ?? .init()
-            guard calibration.offset.isFinite, abs(calibration.offset) <= 3000 else { return "跨屏微调超出有效范围。" }
+            // No size limit: an offset converted from an older alignment mode can be large.
+            guard calibration.offset.isFinite else { return "跨屏偏移不是有效的数值。" }
             let origin = link.secondOrigin(calibration: calibration, branching: branching(link))
             guard max(0, origin) < min(link.firstLength, origin + link.secondLength) else {
                 return "有一组屏幕的实际区域不再重叠，请重置该连接的微调。"
