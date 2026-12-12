@@ -23,6 +23,8 @@ struct CrossingDiagramView: View {
     @State private var moved = false
     /// Keyboard focus is on the demonstration pointer (arrow keys move it).
     @FocusState private var focused: Bool
+    /// The real pointer is hidden while it drags the drawn one, so only one arrow shows.
+    @State private var dragging = false
 
     private static let height: CGFloat = 290
     private static let labelSpace: CGFloat = 30
@@ -95,7 +97,12 @@ struct CrossingDiagramView: View {
                 }
                 .contentShape(Rectangle())
                 // The drag is mapped back through the layout the drawing uses.
-                .gesture(DragGesture(minimumDistance: 0).onChanged { value in move(to: value.location, in: proxy.size) })
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        if !dragging { dragging = true; NSCursor.hide() }
+                        move(to: value.location, in: proxy.size)
+                    }
+                    .onEnded { _ in endDrag() })
             }
             .frame(height: Self.height)
             .overlay(alignment: .topLeading) {
@@ -104,6 +111,7 @@ struct CrossingDiagramView: View {
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(Capsule().fill(corrected ? Color.green.opacity(0.2) : Color.orange.opacity(0.2)))
             }
+            .onDisappear { endDrag() }
             .modifier(PointerKeys(focused: $focused) { dx, dy in nudge(dx, dy) })
             .accessibilityElement()
             .accessibilityLabel("演示指针")
@@ -127,6 +135,11 @@ struct CrossingDiagramView: View {
         }.joined(separator: "；")
     }
 
+    /// Hiding is counted by AppKit: exactly one unhide per hide, also if the view goes
+    /// away mid-drag.
+    private func endDrag() {
+        if dragging { dragging = false; NSCursor.unhide() }
+    }
     private func nudge(_ dx: CGFloat, _ dy: CGFloat) {
         pointer = CGPoint(x: min(max(pointer.x + dx, 0), 1), y: min(max(pointer.y + dy, 0), 1))
         moved = true
