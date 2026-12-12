@@ -24,12 +24,9 @@ enum DisplayEDID {
         return result
     }
 
-    /// The EDID of one display; a zero serial (not reported) matches on model alone
-    /// when that model is connected only once.
+    /// The EDID of one display (see EDIDInfo.match).
     static func info(for display: CGDirectDisplayID, in all: [EDIDInfo]) -> EDIDInfo? {
-        let vendor = CGDisplayVendorNumber(display), model = CGDisplayModelNumber(display)
-        let serial = CGDisplaySerialNumber(display)
-        let models = all.filter { $0.vendor == vendor && $0.product == model }
-        return models.first { $0.serial == serial && serial != 0 } ?? (models.count == 1 ? models.first : nil)
+        EDIDInfo.match(vendor: CGDisplayVendorNumber(display), product: CGDisplayModelNumber(display),
+                       serial: CGDisplaySerialNumber(display), in: all)
     }
 }

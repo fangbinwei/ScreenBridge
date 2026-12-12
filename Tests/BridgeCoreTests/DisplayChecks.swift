@@ -92,5 +92,26 @@ func runDisplayChecks() -> Int {
         XCTAssertEqual(BridgeConfiguration.clamped(.infinity, to: 1...48, fallback: 4), 4)
         XCTAssertEqual(BridgeConfiguration.clamped(12.4, to: 1...48, fallback: 4), 12)
     }
+    check("An EDID matches a display by serial; a different serial never matches") {
+        func edid(_ serial: UInt32) -> EDIDInfo {
+            var raw = second
+            raw[12] = UInt8(serial & 0xFF); raw[13] = UInt8(serial >> 8 & 0xFF)
+            raw[14] = UInt8(serial >> 16 & 0xFF); raw[15] = UInt8(serial >> 24 & 0xFF)
+            return EDIDInfo.parse(raw)!
+        }
+        let v: UInt32 = 0x5678, p: UInt32 = 0x1357
+        if EDIDInfo.match(vendor: v, product: p, serial: 22, in: [edid(11)]) != nil { XCTFail("Different serials matched") }
+        if EDIDInfo.match(vendor: v, product: p, serial: 0, in: [edid(11)])?.serial != 11 { XCTFail("Unreported serial, one candidate") }
+        if EDIDInfo.match(vendor: v, product: p, serial: 22, in: [edid(0)])?.serial != 0 { XCTFail("EDID without serial, one candidate") }
+        if EDIDInfo.match(vendor: v, product: p, serial: 22, in: [edid(11), edid(22)])?.serial != 22 { XCTFail("Equal serial") }
+        if EDIDInfo.match(vendor: v, product: p, serial: 0, in: [edid(11), edid(22)]) != nil { XCTFail("Ambiguous model matched") }
+        if EDIDInfo.match(vendor: v, product: 1, serial: 11, in: [edid(11)]) != nil { XCTFail("Another model matched") }
+    }
+    check("Modifier labels show a combination of keys") {
+        if HotCornerTarget.modifierLabel(0) != "无修饰键" { XCTFail("None") }
+        if HotCornerTarget.modifierLabel(1 << 20) != "⌘" { XCTFail("Command") }
+        if HotCornerTarget.modifierLabel((1 << 20) | (1 << 19)) != "⌥⌘" { XCTFail("Option-Command") }
+        if HotCornerTarget.modifierLabel((1 << 17) | (1 << 18) | (1 << 19) | (1 << 20)) != "⌃⌥⇧⌘" { XCTFail("All four") }
+    }
     return count
 }

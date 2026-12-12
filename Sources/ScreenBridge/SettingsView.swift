@@ -257,6 +257,10 @@ private struct CornerPicker: View {
             }.labelsHidden().frame(width: 150)
             Picker("\(corner.label)修饰键", selection: Binding(get: { setting.modifiers }, set: { model.setCorner(corner, modifiers: $0) })) {
                 ForEach(Self.modifiers, id: \.1) { Text($0.0).tag($0.1) }
+                // A combination imported from System Settings: show it as it is.
+                if !Self.modifiers.contains(where: { $0.1 == setting.modifiers }) {
+                    Text(HotCornerTarget.modifierLabel(setting.modifiers)).tag(setting.modifiers)
+                }
             }.labelsHidden().controlSize(.small).frame(width: 150).disabled(setting.action == 0)
             HStack(spacing: 4) {
                 if model.cornerConflicts[corner] != nil {

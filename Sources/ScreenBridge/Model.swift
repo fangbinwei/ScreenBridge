@@ -190,6 +190,8 @@ final class Model: ObservableObject {
         if let data = try? JSONEncoder().encode(config) { UserDefaults.standard.set(data, forKey: "configuration") }
         refreshGuides()
         refreshCornerZones()
+        // "Disable Screen Saver" must not outlive the corner that asked for it.
+        if !(config.corners ?? [:]).values.contains(where: { $0.action == 6 }) { ScreenSaverHold.shared.release() }
         if enabled {
             if let error = validation { pause(message: error) }
             else if !AXIsProcessTrusted() { pause(message: "辅助功能权限已撤销，已暂停。") }
@@ -241,6 +243,7 @@ final class Model: ObservableObject {
     func pause(message: String = "已暂停 · 系统排列保持不变") {
         waitingForDisplays = false
         engine.stop(); enabled = false; status = message
+        ScreenSaverHold.shared.release()
         refreshGuides()
         stateChanged?()
     }

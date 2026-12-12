@@ -35,6 +35,16 @@ public struct EDIDInfo: Equatable {
         return EDIDInfo(vendor: vendor, product: product, serial: serial, size: size)
     }
 
+    /// The EDID of the display macOS reports with these numbers. An equal serial wins.
+    /// When a serial is not reported on either side, the model alone decides, and only
+    /// if it is connected once; two different serials are two different displays.
+    public static func match(vendor: UInt32, product: UInt32, serial: UInt32, in all: [EDIDInfo]) -> EDIDInfo? {
+        let models = all.filter { $0.vendor == vendor && $0.product == product }
+        if serial != 0, let exact = models.first(where: { $0.serial == serial }) { return exact }
+        guard models.count == 1, let only = models.first, serial == 0 || only.serial == 0 else { return nil }
+        return only
+    }
+
     /// The size for a display shown `pixelWidth` × `pixelHeight` (any orientation):
     /// turned to match, and only when its shape agrees with the pixels (pixels are
     /// square), so a bogus or placeholder value is never used.

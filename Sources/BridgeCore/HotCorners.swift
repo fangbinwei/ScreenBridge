@@ -28,6 +28,12 @@ public struct HotCornerTarget {
     /// the Dock's hot-corner modifier value.
     public static let shift: UInt64 = 0x20000
     public var requiresShift: Bool { modifiers & Self.shift != 0 }
+    /// The modifier keys in `flags` (CGEventFlags bits) as macOS writes them: ⌃⌥⇧⌘.
+    public static func modifierLabel(_ flags: UInt64) -> String {
+        let keys: [(UInt64, String)] = [(1 << 18, "⌃"), (1 << 19, "⌥"), (1 << 17, "⇧"), (1 << 20, "⌘")]
+        let held = keys.filter { flags & $0.0 != 0 }.map(\.1).joined()
+        return held.isEmpty ? "无修饰键" : held
+    }
     /// The corner's own modifiers are held, and Shift is not being used to escape it.
     public func matches(flags: UInt64) -> Bool {
         flags & modifiers == modifiers && (flags & Self.shift == 0 || requiresShift)
