@@ -34,6 +34,24 @@ public struct HotCornerTarget {
     }
 }
 
+/// The main display's configured corners and which of them a neighbor covers. Every
+/// configured corner triggers; only a covered one guards its edge, because an exposed
+/// corner stops the pointer by itself and the edge beside it is an ordinary crossing.
+public struct HotCornerLayout {
+    public let bounds: CGRect
+    public let targets: [HotCornerTarget]
+    public let covered: Set<ScreenCorner>
+    public init(bounds: CGRect, targets: [HotCornerTarget], neighbors: [CGRect]) {
+        self.bounds = bounds; self.targets = targets
+        covered = Set(ScreenCorner.allCases.filter { $0.isCovered(in: bounds, by: neighbors) })
+    }
+    /// Corners that hold a crossing now: configured, their modifiers held, and covered.
+    public func protectedCorners(previous: CGPoint, flags: UInt64) -> Set<ScreenCorner> {
+        guard bounds.contains(previous) else { return [] }
+        return Set(targets.filter { $0.matches(flags: flags) && covered.contains($0.corner) }.map(\.corner))
+    }
+}
+
 /// One activation per visit. By default the pointer must reach the corner itself, like
 /// the native hot corner, so controls near the corner stay usable; `reach` widens
 /// that trigger area, never beyond the protection band (`radius`).

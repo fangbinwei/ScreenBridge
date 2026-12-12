@@ -7,11 +7,14 @@ import BridgeCore
 /// to configure them. System Settings is read only to import once and to warn when
 /// an exposed corner would fire twice.
 struct HotCornerSupport {
-    let bounds: CGRect
-    let targets: [HotCornerTarget]
+    let layout: HotCornerLayout
+    var bounds: CGRect { layout.bounds }
+    var targets: [HotCornerTarget] { layout.targets }
+    init(bounds: CGRect, targets: [HotCornerTarget], neighbors: [CGRect] = []) {
+        layout = HotCornerLayout(bounds: bounds, targets: targets, neighbors: neighbors)
+    }
     func protectedCorners(previous: CGPoint, flags: UInt64) -> Set<ScreenCorner> {
-        guard bounds.contains(previous) else { return [] }
-        return Set(targets.filter { $0.matches(flags: flags) }.map(\.corner))
+        layout.protectedCorners(previous: previous, flags: flags)
     }
     var summary: String {
         guard !targets.isEmpty else { return "未设置触发角。" }
@@ -27,7 +30,7 @@ struct HotCornerSupport {
                   CornerActions.name(setting.action) != nil else { return nil }
             return HotCornerTarget(corner: corner, modifiers: setting.modifiers, action: setting.action)
         }
-        return Self(bounds: bounds, targets: targets)
+        return Self(bounds: bounds, targets: targets, neighbors: screens.map(\.bounds).filter { $0 != bounds })
     }
 
     /// System Settings › Desktop & Dock › Hot Corners, as the Dock stores it.

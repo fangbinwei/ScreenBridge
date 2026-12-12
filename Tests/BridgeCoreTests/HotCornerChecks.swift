@@ -230,5 +230,26 @@ func runHotCornerChecks() -> Int {
         XCTAssertEqual(corner.x, 2047)
         XCTAssertEqual(corner.y, 0)
     }
+    check("An exposed corner triggers but does not hold a crossing; a covered one holds") {
+        let target = HotCornerTarget(corner: .topRight, modifiers: 0)
+        func node(_ id: String, _ rect: CGRect) -> ScreenNode {
+            ScreenNode(id: id, bounds: rect, size: PhysicalSize(width: rect.width / 3, height: rect.height / 3))
+        }
+        for (top, covered) in [(20.0, false), (-384.0, true)] {
+            let neighbor = CGRect(x: 2048, y: top, width: 1080, height: 1920)
+            let layout = HotCornerLayout(bounds: main, targets: [target], neighbors: [neighbor])
+            if layout.covered.contains(.topRight) != covered { XCTFail("Coverage at top \(top)") }
+            let protected = layout.protectedCorners(previous: CGPoint(x: 2045, y: 30), flags: 0)
+            if protected.contains(.topRight) != covered { XCTFail("Protection at top \(top)") }
+            let router = ScreenRouter(screens: [node("main", main), node("right", neighbor)], configuration: .init())
+            let result = router.cross(previous: CGPoint(x: 2046, y: 30), proposed: CGPoint(x: 2050, y: 30),
+                                      delta: CGPoint(x: 4, y: 0), protectedCorners: protected)
+            if case .hold = result { if !covered { XCTFail("Exposed corner held a real crossing") } }
+            else if covered { XCTFail("Covered corner did not hold") }
+        }
+        // Outside the main display nothing is protected.
+        let layout = HotCornerLayout(bounds: main, targets: [target], neighbors: [right])
+        if !layout.protectedCorners(previous: CGPoint(x: 2100, y: 30), flags: 0).isEmpty { XCTFail("Protected off the main display") }
+    }
     return count
 }

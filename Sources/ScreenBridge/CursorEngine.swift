@@ -128,6 +128,7 @@ private final class CursorSession {
             // setup is unchanged (most settings edits), so a pointer resting in the
             // corner does not toggle Mission Control again.
             let sameCorners = corners.bounds == cornerSupport.bounds
+                && corners.layout.covered == cornerSupport.layout.covered
                 && corners.targets.map { "\($0.corner.rawValue):\($0.modifiers):\($0.action)" }
                     == cornerSupport.targets.map { "\($0.corner.rawValue):\($0.modifiers):\($0.action)" }
                 && router.configuration.corner == self.router.configuration.corner
@@ -325,7 +326,9 @@ private final class CursorSession {
         func enterCorner(at point: CGPoint) {
             guard let corner = hotCorners.activation(previous: previous, point: point, flags: event.flags.rawValue),
                   let target = cornerSupport.targets.first(where: { $0.corner == corner }) else { return }
-            cornerBarrier.arm(corner)
+            // Only a covered corner needs the barrier; an exposed one has no neighbor
+            // to slide onto, and the edge beside it is an ordinary crossing.
+            if cornerSupport.layout.covered.contains(corner) { cornerBarrier.arm(corner) }
             activateCorner(target, cornerSupport.bounds)
         }
         // Event coordinates and WindowServer's visible pointer are separate.
