@@ -1,0 +1,89 @@
+import Foundation
+import BridgeCore
+
+func runDisplayChecks() -> Int {
+    var count = 0
+    func check(_ name: String, _ body: () -> Void) {
+        count += 1
+        let before = failures
+        body()
+        print("\(failures == before ? "PASS" : "FAIL"): \(name)")
+    }
+    // Build only the fields the parser reads. Hardware captures can include
+    // both a binary serial number and a separate serial text descriptor.
+    func displayBlock(identity: [UInt8], timing: Int, image: [UInt8]) -> [UInt8] {
+        var block = [UInt8](repeating: 0, count: 128)
+        block[0..<8] = [0, 255, 255, 255, 255, 255, 255, 0]
+        block.replaceSubrange(8..<16, with: identity)
+        block[timing] = 1  // A nonzero pixel clock marks a detailed timing.
+        block.replaceSubrange((timing + 12)..<(timing + 15), with: image)
+        block[127] = 0 &- block.dropLast().reduce(0, &+)
+        return block
+    }
+
+    // The vendor is big-endian. The product and serial are little-endian.
+    let first = displayBlock(identity: [0x12, 0x34, 0x21, 0x43, 0x78, 0x56, 0x34, 0x12],
+                             timing: 54, image: [0x53, 0x4F, 0x21])
+    let second = displayBlock(identity: [0x56, 0x78, 0x57, 0x13, 0xEF, 0xCD, 0xAB, 0x89],
+                              timing: 72, image: [0x55, 0x50, 0x21])
+    check("EDID gives vendor, model, serial and the millimeter image size") {
+        guard let a = EDIDInfo.parse(first), let b = EDIDInfo.parse(second) else { return XCTFail("Not parsed") }
+        if a.vendor != 0x1234 || a.product != 0x4321 || a.serial != 0x12345678 { XCTFail("First identity") }
+        if b.vendor != 0x5678 || b.product != 0x1357 || b.serial != 0x89ABCDEF { XCTFail("Second identity") }
+        if a.size != PhysicalSize(width: 595, height: 335) { XCTFail("First timing size") }
+        if b.size != PhysicalSize(width: 597, height: 336) { XCTFail("Size after a non-timing descriptor") }
+    }
+    check("EDID size follows a portrait display and is refused when its shape disagrees with the pixels") {
+        guard let d = EDIDInfo.parse(second) else { return XCTFail("Not parsed") }
+        XCTAssertEqual(d.size(forPixelWidth: 1080, height: 1920)?.width ?? 0, 336)
+        XCTAssertEqual(d.size(forPixelWidth: 1080, height: 1920)?.height ?? 0, 597)
+        XCTAssertEqual(d.size(forPixelWidth: 1920, height: 1080)?.width ?? 0, 597)
+        if d.size(forPixelWidth: 1920, height: 1200) != nil { XCTFail("16:10 pixels must not take a 16:9 size") }
+        if EDIDInfo.parse(Array(second.prefix(100))) != nil || EDIDInfo.parse([UInt8](repeating: 0, count: 128)) != nil {
+            XCTFail("Short or headerless data must not parse")
+        }
+    }
+    check("Guides map both ways: a row on the second display lands back on the same first-display row") {
+        let main = ScreenNode(id: "main", bounds: CGRect(x: 0, y: 0, width: 2048, height: 1152),
+                              size: PhysicalSize(width: 597, height: 336))
+        let left = ScreenNode(id: "left", bounds: CGRect(x: -1512, y: 200, width: 1512, height: 982),
+                              size: PhysicalSize(width: 301, height: 196))
+        var config = BridgeConfiguration(); config.correctCursor = true
+        for correct in [true, false] {
+            config.correctCursor = correct
+            let router = ScreenRouter(screens: [left, main], configuration: config)
+            guard let link = router.links.first, link.first.id == "left" else { return XCTFail("No left link") }
+            for y in [300.0, 576, 900] {
+                guard let there = router.counterpart(of: y, on: link, from: "main") else { continue }
+                XCTAssertEqual(router.counterpart(of: there, on: link, from: "left") ?? .nan, y, accuracy: 0.5)
+                // A return crossing from that row lands on the guide's main-display row.
+                if correct, case .move(let landed) = router.cross(previous: CGPoint(x: 1, y: y), proposed: CGPoint(x: -2, y: y),
+                                                                 delta: CGPoint(x: -3, y: 0)) {
+                    XCTAssertEqual(landed.y, there, accuracy: 1)
+                }
+            }
+        }
+    }
+    check("Guides run from the main display across both neighbors; marks beyond a short neighbor are left out") {
+        let main = ScreenNode(id: "main", bounds: CGRect(x: 0, y: 0, width: 2048, height: 1152),
+                              size: PhysicalSize(width: 597, height: 336))
+        let left = ScreenNode(id: "left", bounds: CGRect(x: -1512, y: 100, width: 1512, height: 982),
+                              size: PhysicalSize(width: 301, height: 196))
+        let right = ScreenNode(id: "right", bounds: CGRect(x: 2048, y: -384, width: 1080, height: 1920),
+                               size: PhysicalSize(width: 336, height: 597))
+        var config = BridgeConfiguration(); config.correctCursor = true
+        let router = ScreenRouter(screens: [left, main, right], configuration: config)
+        let marks = router.guides(from: "main", count: 5)
+        if marks["main"]?.count != 5 || marks["right"]?.count != 5 { XCTFail("Main and the taller neighbor carry all five") }
+        guard let short = marks["left"], (2...4).contains(short.count) else { return XCTFail("Short neighbor: \(marks["left"] ?? [])") }
+        // Every mark on a neighbor is where a crossing from that main-display row lands.
+        for mark in marks["right"] ?? [] {
+            let row = marks["main"]![mark.index].position
+            guard case .move(let landed) = router.cross(previous: CGPoint(x: 2046, y: row), proposed: CGPoint(x: 2050, y: row),
+                                                        delta: CGPoint(x: 4, y: 0)) else { return XCTFail("No crossing at \(row)") }
+            XCTAssertEqual(landed.y, mark.position, accuracy: 1)
+        }
+        if marks.values.joined().contains(where: { $0.vertical }) { XCTFail("Side neighbors only need rows") }
+    }
+    return count
+}

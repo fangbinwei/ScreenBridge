@@ -97,6 +97,17 @@ public struct BridgeConfiguration: Codable, Equatable {
     }
 }
 
+/// One alignment guide on one display: a row (vertical false) or a column, at a
+/// global coordinate. The same index on two displays is one continuing line.
+public struct GuideMark: Equatable {
+    public let index: Int
+    public let vertical: Bool
+    public let position: Double
+    public init(index: Int, vertical: Bool, position: Double) {
+        self.index = index; self.vertical = vertical; self.position = position
+    }
+}
+
 public struct ScreenLink: Identifiable {
     public let first: ScreenNode
     public let second: ScreenNode
@@ -205,6 +216,54 @@ public struct ScreenRouter {
         let local = (physical - origin) / link.secondLength * link.secondSpan
         guard local.isFinite, local >= 0, local < link.secondSpan else { return nil }
         return link.secondStart + local
+    }
+    /// Where a row (or column) on `source` continues on the link's other display: the
+    /// same mapping as `counterpart(of:on:)`, from either side. Nil where it has none.
+    public func counterpart(of tangent: Double, on link: ScreenLink, from source: String) -> Double? {
+        if source == link.first.id { return counterpart(of: tangent, on: link) }
+        guard configuration.correctCursor else {
+            return tangent >= link.firstStart && tangent < link.firstStart + link.firstSpan ? tangent : nil
+        }
+        let calibration = configuration.pairs[link.id] ?? .init()
+        let origin = link.secondOrigin(calibration: calibration, branching: branching(link))
+        let physical = (tangent - link.secondStart) / link.secondSpan * link.secondLength + origin
+        let local = physical / link.firstLength * link.firstSpan
+        guard local.isFinite, local >= 0, local < link.firstSpan else { return nil }
+        return link.firstStart + local
+    }
+    /// Alignment guides for the whole arrangement: rows (for left/right neighbors) and
+    /// columns (for top/bottom neighbors) at even fractions of `origin` — the main
+    /// display — carried across every link, display by display, with the mapping a
+    /// crossing uses. Each display gets the marks that reach it; a mark beyond a
+    /// neighbor's extent does not. Keyed by display id; positions are global.
+    public func guides(from origin: String, count: Int = 5) -> [String: [GuideMark]] {
+        guard let start = screens.first(where: { $0.id == origin }) else { return [:] }
+        var marks: [String: [GuideMark]] = [:]
+        for vertical in [false, true] where links.contains(where: { $0.vertical == vertical && $0.contains(origin) }) {
+            let begin = vertical ? start.bounds.minX : start.bounds.minY
+            let span = vertical ? start.bounds.width : start.bounds.height
+            marks[origin, default: []] += (0..<count).map {
+                GuideMark(index: $0, vertical: vertical, position: begin + span * Double($0 + 1) / Double(count + 1))
+            }
+        }
+        var queue = [origin]
+        var reached: Set<String> = [origin]
+        while !queue.isEmpty {
+            let current = queue.removeFirst()
+            for link in links where link.contains(current) {
+                let other = link.other(current)
+                guard !reached.contains(other) else { continue }
+                let carried = (marks[current] ?? []).filter { $0.vertical == link.vertical }.compactMap { mark in
+                    counterpart(of: mark.position, on: link, from: current)
+                        .map { GuideMark(index: mark.index, vertical: mark.vertical, position: $0) }
+                }
+                guard !carried.isEmpty else { continue }
+                marks[other, default: []] += carried
+                reached.insert(other)
+                queue.append(other)
+            }
+        }
+        return marks
     }
     public func cross(previous: CGPoint, proposed: CGPoint, delta: CGPoint,
                       protectedCorners: Set<ScreenCorner> = []) -> Crossing {

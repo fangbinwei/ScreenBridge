@@ -9,12 +9,20 @@ struct Display: Identifiable {
     let name: String
     let bounds: CGRect
     let size: PhysicalSize
+    /// The size came from the display's own EDID, not macOS's rougher estimate.
+    var sizeFromEDID = false
+    /// The size's shape matches the pixels (pixels are square), so it is plausible.
+    var sizePlausible: Bool {
+        guard bounds.width > 0, bounds.height > 0, size.height > 0 else { return false }
+        return abs((size.width / size.height) / (bounds.width / bounds.height) - 1) <= 0.02
+    }
     var heightMM: Double { size.height }
     /// nil for a square display, which has no orientation to follow.
     var landscape: Bool? { bounds.width == bounds.height ? nil : bounds.width > bounds.height }
     var label: String { "\(name) · \(Int(bounds.width))×\(Int(bounds.height))" }
     static func all() -> [Display] {
-        NSScreen.screens.compactMap { screen -> Display? in
+        let edids = DisplayEDID.all()
+        return NSScreen.screens.compactMap { screen -> Display? in
             guard let n = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
             let number = n.uint32Value
             // Skip only displays that mirror another one; the source of a mirror
@@ -31,6 +39,9 @@ struct Display: Identifiable {
                 || (size.width > size.height) == (bounds.width > bounds.height)
             let height = sameOrientation ? size.height : size.width
             let width = sameOrientation ? size.width : size.height
+            if let edid = DisplayEDID.info(for: number, in: edids)?.size(forPixelWidth: bounds.width, height: bounds.height) {
+                return Display(id: id, number: number, name: screen.localizedName, bounds: bounds, size: edid, sizeFromEDID: true)
+            }
             return Display(id: id, number: number, name: screen.localizedName,
                            bounds: bounds, size: PhysicalSize(width: width > 0 ? width : 300 * bounds.width / bounds.height,
                                                             height: height > 0 ? height : 300))
@@ -118,7 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.center()
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window,
                                                    queue: .main) { [weak self] _ in
-                self?.model.guideLink = nil
+                self?.model.showGuides = false
                 self?.model.showCornerZones = false
                 self?.leaveForeground()
             }

@@ -13,8 +13,8 @@ final class Model: ObservableObject {
     var stateChanged: (() -> Void)?
     private let engine = CursorEngine()
     private let guides = AlignmentGuides()
-    /// The link whose alignment lines are shown, or nil.
-    @Published var guideLink: String? { didSet { refreshGuides() } }
+    /// Alignment lines across all displays, from the main display.
+    @Published var showGuides = false { didSet { refreshGuides() } }
     private let cornerZones = CornerZones()
     /// Keep the corner areas on screen, or show them only while a slider moves.
     @Published var showCornerZones = false { didSet { refreshCornerZones() } }
@@ -225,12 +225,13 @@ final class Model: ObservableObject {
     /// Correction is in effect only while protection runs with correction on.
     var correctionActive: Bool { enabled && config.correctCursor }
     private func refreshGuides() {
-        guard let id = guideLink, let link = links.first(where: { $0.id == id }) else { return guides.hide() }
+        let mainBounds = CGDisplayBounds(CGMainDisplayID())
+        guard showGuides, !links.isEmpty, let main = nodes.first(where: { $0.bounds == mainBounds }) else { return guides.hide() }
         // Draw where the pointer actually lands now: paused or without correction,
         // that is macOS's own row-to-row crossing, whatever the calibration says.
         var actual = config
         actual.correctCursor = correctionActive
-        guides.show(link: link, router: ScreenRouter(screens: nodes, configuration: actual), displays: displays)
+        guides.show(router: ScreenRouter(screens: nodes, configuration: actual), displays: displays, main: main.id)
     }
     func pause(message: String = "已暂停 · 系统排列保持不变") {
         waitingForDisplays = false

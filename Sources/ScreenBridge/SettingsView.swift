@@ -69,12 +69,12 @@ struct CrossingPane: View {
                 }.toggleStyle(.switch)
                 if model.config.correctCursor, let link { calibration(link) }
             }
-            if let link {
+            if !model.links.isEmpty {
                 Section {
-                    Toggle(isOn: Binding(get: { model.guideLink != nil }, set: { model.guideLink = $0 ? link.id : nil })) {
+                    Toggle(isOn: $model.showGuides) {
                         Text("显示对齐线")
                         Text(model.correctionActive
-                             ? "三条编号线跨过两块屏后应连成直线；不直时在系统排列里上下拖动屏幕，或调整上下偏移。"
+                             ? "主屏上的编号线延续到每块邻屏，指针从主屏横着过去就落在同号线上。跨过屏幕缝隙应连成直线；不直时在系统排列里拖动屏幕，或调整那一对屏的偏移。"
                              : "\(model.enabled ? "位置校正已关闭" : "尚未启用")：线条显示的是系统原生落点。")
                     }.toggleStyle(.switch)
                 }
@@ -89,7 +89,7 @@ struct CrossingPane: View {
                 Section {
                     DisclosureGroup("屏幕尺寸", isExpanded: $sizesShown) {
                         ForEach(model.displays) { display in sizeRows(display) }
-                        Text("只在中间对齐、上下仍偏时修改；填可视区域，不含边框。")
+                        Text("一般不用改：优先读取显示器自带的尺寸信息。只有对齐线在中间对齐、越往两头越偏时才需要手动填写，填可视区域，不含边框。")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -101,10 +101,7 @@ struct CrossingPane: View {
 
     @ViewBuilder private func calibration(_ link: ScreenLink) -> some View {
         if model.links.count > 1 {
-            Picker("连接：", selection: Binding(get: { link.id }, set: { id in
-                selectedLink = id
-                if model.guideLink != nil { model.guideLink = id }
-            })) {
+            Picker("调整哪两块屏：", selection: Binding(get: { link.id }, set: { selectedLink = $0 })) {
                 ForEach(model.links) { Text(model.title(for: $0)).tag($0.id) }
             }
         }
@@ -134,21 +131,27 @@ struct CrossingPane: View {
     }
 
     @ViewBuilder private func sizeRows(_ display: Display) -> some View {
-        LabeledContent(model.displayLabel(display.id)) {
+        LabeledContent {
             HStack(spacing: 6) {
                 TextField("宽", value: Binding(get: { model.size(for: display).width },
                                                set: { model.setDimension($0, display: display, width: true) }),
                           format: .number.precision(.fractionLength(0...1)))
+                    .textFieldStyle(.roundedBorder).labelsHidden()
                     .frame(width: 64).multilineTextAlignment(.trailing)
                 Text("×")
                 TextField("高", value: Binding(get: { model.size(for: display).height },
                                                set: { model.setDimension($0, display: display, width: false) }),
                           format: .number.precision(.fractionLength(0...1)))
+                    .textFieldStyle(.roundedBorder).labelsHidden()
                     .frame(width: 64).multilineTextAlignment(.trailing)
                 Text("mm").foregroundStyle(.secondary)
                 Button("自动") { model.config.sizes.removeValue(forKey: display.id) }
                     .disabled(model.config.sizes[display.id] == nil)
             }
+        } label: {
+            Text(model.displayLabel(display.id))
+            Text(model.config.sizes[display.id] != nil ? "手动填写"
+                 : display.sizeFromEDID ? "显示器自带信息" : display.sizePlausible ? "系统读数" : "系统估算，比例不对，可能不准")
         }
     }
 }

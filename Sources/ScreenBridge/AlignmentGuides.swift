@@ -2,24 +2,22 @@ import AppKit
 import SwiftUI
 import BridgeCore
 
-/// One guide drawn across a display, at a display-local coordinate along the shared
-/// edge (y for left/right neighbors, x for top/bottom neighbors).
+/// One guide drawn across a display: a row (or, for top/bottom neighbors, a column)
+/// at a display-local coordinate.
 struct GuideLine: Identifiable {
     let id: Int
+    let vertical: Bool
     let position: Double
-    let color: Color
+    var color: Color { AlignmentGuides.colors[id % AlignmentGuides.colors.count] }
 }
 
 struct GuideCanvas: View {
-    let vertical: Bool
-    /// True on the first (left/top) display: its edge-facing end is the far end.
-    let labelAtEnd: Bool
     let lines: [GuideLine]
     var body: some View {
         Canvas { context, size in
             for line in lines {
                 var path = Path()
-                if vertical {
+                if line.vertical {
                     path.move(to: CGPoint(x: line.position, y: 0))
                     path.addLine(to: CGPoint(x: line.position, y: size.height))
                 } else {
@@ -29,39 +27,38 @@ struct GuideCanvas: View {
                 // A dark halo keeps the line visible on light and dark content alike.
                 context.stroke(path, with: .color(.black.opacity(0.35)), lineWidth: 4)
                 context.stroke(path, with: .color(line.color), lineWidth: 2)
-                // Number each pair next to the shared edge: color alone is not enough.
-                let along = labelAtEnd ? (vertical ? size.height : size.width) - 16 : 16
-                let label = vertical ? CGPoint(x: line.position + 12, y: along) : CGPoint(x: along, y: line.position - 12)
-                Overlay.badge("\(line.id + 1)", color: line.color, at: label, in: &context)
+                // Number both ends, next to whichever edge a neighbor is on: color
+                // alone is not enough.
+                let length = line.vertical ? size.height : size.width
+                for along in [16, length - 16] {
+                    let label = line.vertical ? CGPoint(x: line.position + 12, y: along) : CGPoint(x: along, y: line.position - 12)
+                    Overlay.badge("\(line.id + 1)", color: line.color, at: label, in: &context)
+                }
             }
         }
         .ignoresSafeArea()
     }
 }
 
-/// Click-through overlay windows that show where rows of one display continue on its
-/// neighbor under the current calibration. When the lines look straight across the
-/// gap, the landing is right; adjust with 微调 or by moving a display in System
-/// Settings > Displays > Arrange (the automatic alignment follows the arrangement).
+/// Click-through overlay windows showing, across the whole arrangement, where rows of
+/// the main display continue on every other display under the current settings. Where
+/// a line looks straight across a gap, the landing there is right; adjust with the
+/// offset or by moving a display in System Settings > Displays > Arrange.
 final class AlignmentGuides {
     private var windows: [CGDirectDisplayID: NSWindow] = [:]
-    private static let colors: [Color] = [.red, .green, .blue]
+    static let colors: [Color] = [.red, .orange, .green, .blue, .purple]
 
-    func show(link: ScreenLink, router: ScreenRouter, displays: [Display]) {
-        var lines: [String: [GuideLine]] = [link.first.id: [], link.second.id: []]
-        for (index, fraction) in [0.25, 0.5, 0.75].enumerated() {
-            let tangent = link.firstStart + link.firstSpan * fraction
-            guard let counterpart = router.counterpart(of: tangent, on: link) else { continue }
-            let color = Self.colors[index]
-            lines[link.first.id]?.append(GuideLine(id: index, position: tangent - link.firstStart, color: color))
-            lines[link.second.id]?.append(GuideLine(id: index, position: counterpart - link.secondStart, color: color))
-        }
+    func show(router: ScreenRouter, displays: [Display], main: String) {
+        let marks = router.guides(from: main, count: Self.colors.count)
         var shown = Set<CGDirectDisplayID>()
         for display in displays {
-            guard let guides = lines[display.id],
-                  let screen = Overlay.screen(display.number) else { continue }
+            guard let own = marks[display.id], !own.isEmpty, let screen = Overlay.screen(display.number) else { continue }
+            let lines = own.map { mark in
+                GuideLine(id: mark.index, vertical: mark.vertical,
+                          position: mark.position - (mark.vertical ? display.bounds.minX : display.bounds.minY))
+            }
             shown.insert(display.number)
-            let canvas = GuideCanvas(vertical: link.vertical, labelAtEnd: display.id == link.first.id, lines: guides)
+            let canvas = GuideCanvas(lines: lines)
             if let window = windows[display.number], let host = window.contentView as? NSHostingView<GuideCanvas> {
                 host.rootView = canvas
                 window.setFrame(screen.frame, display: true)
@@ -79,7 +76,6 @@ final class AlignmentGuides {
         windows.values.forEach { $0.orderOut(nil) }
         windows.removeAll()
     }
-
 }
 
 /// Shared pieces of the click-through overlays (alignment guides, corner areas).
