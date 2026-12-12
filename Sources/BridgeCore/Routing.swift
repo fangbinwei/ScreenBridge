@@ -60,6 +60,13 @@ public struct BridgeConfiguration: Codable, Equatable {
     public var crossBeyond = true
     public init() {}
 
+    /// A number typed into a settings field, made safe to store: whole, inside the
+    /// range, and `fallback` when it is not a finite number at all.
+    public static func clamped(_ value: Double, to range: ClosedRange<Double>, fallback: Double) -> Double {
+        guard value.isFinite else { return fallback }
+        return min(max(value.rounded(), range.lowerBound), range.upperBound)
+    }
+
     private enum CodingKeys: String, CodingKey { case sizes, pairs, corner, trigger, correctCursor, corners, crossBeyond }
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)

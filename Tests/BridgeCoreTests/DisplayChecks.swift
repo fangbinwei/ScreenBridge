@@ -85,5 +85,12 @@ func runDisplayChecks() -> Int {
         }
         if marks.values.joined().contains(where: { $0.vertical }) { XCTFail("Side neighbors only need rows") }
     }
+    check("Area values typed into a field are clamped to their range") {
+        XCTAssertEqual(BridgeConfiguration.clamped(1e20, to: 1...48, fallback: 4), 48)
+        XCTAssertEqual(BridgeConfiguration.clamped(-5, to: 0...200, fallback: 48), 0)
+        XCTAssertEqual(BridgeConfiguration.clamped(.nan, to: 1...48, fallback: 4), 4)
+        XCTAssertEqual(BridgeConfiguration.clamped(.infinity, to: 1...48, fallback: 4), 4)
+        XCTAssertEqual(BridgeConfiguration.clamped(12.4, to: 1...48, fallback: 4), 12)
+    }
     return count
 }

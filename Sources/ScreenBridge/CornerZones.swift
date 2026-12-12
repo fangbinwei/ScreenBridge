@@ -11,6 +11,10 @@ struct CornerZonesCanvas: View {
     let band: Double
     let trigger: Double
     let conflicts: [ScreenCorner: String]
+    /// Whole points for a label; never traps on a value too large for Int.
+    private func points(_ value: Double) -> String {
+        value.isFinite ? value.formatted(.number.precision(.fractionLength(0))) : "–"
+    }
     var body: some View {
         Canvas { context, size in
             for (corner, state) in corners {
@@ -37,7 +41,7 @@ struct CornerZonesCanvas: View {
                     badge("未设置", .gray, beside: 0)
                 case .exposed(let action):
                     triggerArea(square(trigger))
-                    badge("\(action) · 触发区域 \(Int(trigger.rounded())) pt", .red, beside: trigger)
+                    badge("\(action) · 触发区域 \(points(trigger)) pt", .red, beside: trigger)
                     // Nothing lies beyond these edges, so the pointer stops there by itself.
                     badge("边缘外没有屏幕，不需要保护区域", .gray, beside: trigger)
                 case .covered(let action):
@@ -49,9 +53,9 @@ struct CornerZonesCanvas: View {
                     }
                     triggerArea(square(trigger))
                     let beside = max(wall, trigger)
-                    badge(wall > 0 ? "\(action) · 保护区域 \(Int(wall.rounded())) pt" : "\(action) · 保护已关闭，可能滑到邻屏",
+                    badge(wall > 0 ? "\(action) · 保护区域 \(points(wall)) pt" : "\(action) · 保护已关闭，可能滑到邻屏",
                           wall > 0 ? .orange : .gray, beside: beside)
-                    badge("触发区域 \(Int(trigger.rounded())) pt", .red, beside: beside)
+                    badge("触发区域 \(points(trigger)) pt", .red, beside: beside)
                 }
                 if let system = conflicts[corner] {
                     badge("⚠ 系统也设了「\(system)」，会触发两次", .purple, beside: 0)

@@ -195,9 +195,9 @@ struct CornersPane: View {
                 }.font(.caption).foregroundStyle(.secondary)
             }
             Section {
-                area("保护区域：", value: $model.config.corner, range: 0...200,
+                area("保护区域：", value: $model.config.corner, range: 0...200, fallback: 48,
                      help: "被邻屏挡住的角，在这段边缘往外推会被挡住，顺着边缘推到角尖。0 = 不加护栏。按住 Shift 可越过。")
-                area("触发区域：", value: $model.config.trigger, range: 1...48,
+                area("触发区域：", value: $model.config.trigger, range: 1...48, fallback: 4,
                      help: "指针进入角尖这个范围就执行动作。默认 4，与系统触发角一样大；调大更容易误触。")
                 Toggle("在屏幕上显示区域", isOn: $model.showCornerZones).toggleStyle(.switch)
                 HStack {
@@ -224,8 +224,12 @@ struct CornersPane: View {
             .accessibilityHidden(true)
     }
 
-    private func area(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, help: String) -> some View {
-        LabeledContent(title) {
+    private func area(_ title: String, value raw: Binding<Double>, range: ClosedRange<Double>, fallback: Double,
+                      help: String) -> some View {
+        // A field accepts any number; only a value inside the range is ever stored.
+        let value = Binding(get: { raw.wrappedValue },
+                            set: { raw.wrappedValue = BridgeConfiguration.clamped($0, to: range, fallback: fallback) })
+        return LabeledContent(title) {
             HStack {
                 Slider(value: value, in: range, step: 1) { editing in model.editingCornerZones = editing }
                 TextField(title, value: value, format: .number).labelsHidden()
