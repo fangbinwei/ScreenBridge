@@ -129,5 +129,62 @@ func runDisplayChecks() -> Int {
         if PhysicalSize(diagonalInches: 27, pixelWidth: 0, pixelHeight: 2880) != nil { XCTFail("Accepted zero pixels") }
         XCTAssertEqual(PhysicalSize(width: 595, height: 335).diagonalInches, 26.88, accuracy: 0.01)
     }
+    func screen(_ id: String, _ x: Double, _ y: Double, _ w: Double, _ h: Double, mm: Double) -> ScreenNode {
+        ScreenNode(id: id, bounds: CGRect(x: x, y: y, width: w, height: h), size: PhysicalSize(width: mm * w / h, height: mm))
+    }
+    check("Two neighbors on one edge: a guide continues only where the pointer would go") {
+        let tall = screen("tall", 0, 0, 1000, 1000, mm: 300)
+        let upper = screen("upper", 1000, 0, 800, 500, mm: 300)
+        let lower = screen("lower", 1000, 500, 800, 500, mm: 150)
+        var config = BridgeConfiguration(); config.correctCursor = true
+        config.pairs[ScreenLink.key("tall", "upper", vertical: false)] = PairCalibration(alignment: "start")
+        let router = ScreenRouter(screens: [tall, upper, lower], configuration: config)
+        // The row at y = 667 has a physical counterpart on the upper display (y = 333),
+        // but a pointer crossing there enters the lower one.
+        guard let link = router.links.first(where: { $0.second.id == "upper" }) else { return XCTFail("No link") }
+        XCTAssertEqual(router.counterpart(of: 1000 * 4 / 6, on: link) ?? .nan, 333.3, accuracy: 0.1)
+        let marks = router.guides(from: "tall")
+        // The upper and lower displays are stacked, so that seam has columns of its own;
+        // these are the rows that start on the tall display.
+        func rows(_ id: String) -> [GuideMark] { (marks[id] ?? []).filter { !$0.secondary } }
+        if rows("upper").contains(where: { $0.index == 3 }) { XCTFail("Row 4 drawn on the upper display") }
+        if !rows("lower").contains(where: { $0.index == 3 }) { XCTFail("Row 4 missing on the lower display") }
+        if rows("upper").map(\.index).sorted() != [0, 1] { XCTFail("Upper rows: \(rows("upper"))") }
+        if rows("lower").first?.seam != ScreenLink.key("tall", "lower", vertical: false)
+            || rows("lower").first?.source != "tall" { XCTFail("Mark does not name its seam and source") }
+        if marks["tall"]?.contains(where: { $0.seam != nil || $0.source != "tall" || $0.secondary }) != false { XCTFail("Origin marks") }
+        let stacked = ScreenLink.key("upper", "lower", vertical: true)
+        // The lower display is physically half as wide, so three of the five columns reach it.
+        if (marks["lower"] ?? []).filter({ $0.group == stacked && $0.vertical }).count != 3 { XCTFail("Stacked seam columns") }
+    }
+    check("A seam the main display's lines cannot reach gets lines of its own") {
+        let main = screen("main", 0, 0, 2048, 1152, mm: 335)
+        let b = screen("b", 2048, 0, 1080, 1152, mm: 335)
+        let c = screen("c", 2048, 1152, 1080, 800, mm: 230)
+        let seam = ScreenLink.key("b", "c", vertical: true)
+        for correct in [false, true] {
+            var config = BridgeConfiguration(); config.correctCursor = correct
+            let marks = ScreenRouter(screens: [main, b, c], configuration: config).guides(from: "main")
+            guard let below = marks["c"], below.count >= 3 else { return XCTFail("No lines below: \(marks["c"] ?? [])") }
+            if below.contains(where: { !$0.secondary || !$0.vertical || $0.seam != seam || $0.source != "b" || $0.group != seam }) {
+                XCTFail("Lines below are not this seam's own columns: \(below)")
+            }
+            let own = (marks["b"] ?? []).filter { $0.group == seam }
+            if own.count != 5 || own.contains(where: { !$0.secondary || $0.seam != nil }) { XCTFail("Seam lines on b: \(own)") }
+            if (marks["b"] ?? []).filter({ !$0.secondary }).count != 5 { XCTFail("Main rows on b") }
+        }
+    }
+    check("A short shared edge still gets lines, sampled where it can be crossed") {
+        let main = screen("main", 0, 0, 2048, 1152, mm: 335)
+        let low = screen("low", 2048, 1112, 1080, 1920, mm: 597)
+        for correct in [false, true] {
+            var config = BridgeConfiguration(); config.correctCursor = correct
+            let marks = ScreenRouter(screens: [main, low], configuration: config).guides(from: "main")
+            let there = marks["low"] ?? []
+            if there.count < 3 { XCTFail("Short edge has \(there.count) lines (correction \(correct))") }
+            let here = (marks["main"] ?? []).filter(\.secondary)
+            if here.contains(where: { $0.position < 1112 || $0.position >= 1152 }) { XCTFail("Sampled outside the shared edge: \(here)") }
+        }
+    }
     return count
 }

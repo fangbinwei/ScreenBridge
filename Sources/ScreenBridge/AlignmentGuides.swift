@@ -4,10 +4,12 @@ import BridgeCore
 
 /// One guide drawn across a display: a row (or, for top/bottom neighbors, a column)
 /// at a display-local coordinate.
-struct GuideLine: Identifiable {
+struct GuideLine {
     let id: Int
     let vertical: Bool
     let position: Double
+    /// A line of a seam the main display's lines cannot reach: drawn lighter.
+    var secondary = false
     var color: Color { AlignmentGuides.colors[id % AlignmentGuides.colors.count] }
 }
 
@@ -25,6 +27,7 @@ struct GuideCanvas: View {
                     path.addLine(to: CGPoint(x: size.width, y: line.position))
                 }
                 // A dark halo keeps the line visible on light and dark content alike.
+                context.opacity = line.secondary ? 0.55 : 1
                 context.stroke(path, with: .color(.black.opacity(0.35)), lineWidth: 4)
                 context.stroke(path, with: .color(line.color), lineWidth: 2)
                 // Number both ends, next to whichever edge a neighbor is on: color
@@ -55,7 +58,8 @@ final class AlignmentGuides {
             guard let own = marks[display.id], !own.isEmpty, let screen = Overlay.screen(display.number) else { continue }
             let lines = own.map { mark in
                 GuideLine(id: mark.index, vertical: mark.vertical,
-                          position: mark.position - (mark.vertical ? display.bounds.minX : display.bounds.minY))
+                          position: mark.position - (mark.vertical ? display.bounds.minX : display.bounds.minY),
+                          secondary: mark.secondary)
             }
             shown.insert(display.number)
             let canvas = GuideCanvas(lines: lines)

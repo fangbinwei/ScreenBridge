@@ -139,13 +139,22 @@ public struct BridgeConfiguration: Codable, Equatable {
 }
 
 /// One alignment guide on one display: a row (vertical false) or a column, at a
-/// global coordinate. The same index on two displays is one continuing line.
+/// global coordinate. Marks with the same `group` and `index` are one continuing line.
 public struct GuideMark: Equatable {
     public let index: Int
     public let vertical: Bool
     public let position: Double
-    public init(index: Int, vertical: Bool, position: Double) {
+    /// The link the line crossed to reach this display; nil on the display it starts on.
+    public let seam: String?
+    /// The display the line came from across `seam` (this display where it starts).
+    public let source: String
+    /// "" for the main display's lines; otherwise the link whose own lines these are.
+    public let group: String
+    /// Lines of a seam the main display's lines cannot reach.
+    public var secondary: Bool { !group.isEmpty }
+    public init(index: Int, vertical: Bool, position: Double, seam: String? = nil, source: String, group: String = "") {
         self.index = index; self.vertical = vertical; self.position = position
+        self.seam = seam; self.source = source; self.group = group
     }
 }
 
@@ -306,36 +315,70 @@ public struct ScreenRouter {
         guard local.isFinite, local >= 0, local < link.firstSpan else { return nil }
         return link.firstStart + local
     }
-    /// Alignment guides for the whole arrangement: rows (for left/right neighbors) and
-    /// columns (for top/bottom neighbors) at even fractions of `origin` — the main
-    /// display — carried across every link, display by display, with the mapping a
-    /// crossing uses. Each display gets the marks that reach it; a mark beyond a
-    /// neighbor's extent does not. Keyed by display id; positions are global.
+    /// Whether a row (or column) at `tangent` on `source` crosses `link` rather than
+    /// another link on the same edge: where two neighbors share one edge, each takes
+    /// the part it touches, as macOS routes the pointer.
+    func routes(_ tangent: Double, over link: ScreenLink, from source: String) -> Bool {
+        let competing = links.contains { $0.id != link.id && sameEdge(link, $0, screen: source) }
+        return !competing || (tangent >= link.sharedStart && tangent < link.sharedEnd)
+    }
+    /// Alignment guides for the whole arrangement, keyed by display id, positions global.
+    /// Rows (for left/right neighbors) and columns (for top/bottom neighbors) at even
+    /// fractions of `origin` — the main display — are carried across every link the
+    /// pointer would take, display by display, with the mapping a crossing uses; a line
+    /// beyond a neighbor's extent stops. A seam those lines never cross (a display below
+    /// a side neighbor, or a short shared edge) gets lines of its own, starting on its
+    /// first display, so every seam can be checked.
     public func guides(from origin: String, count: Int = 5) -> [String: [GuideMark]] {
         guard let start = screens.first(where: { $0.id == origin }) else { return [:] }
         var marks: [String: [GuideMark]] = [:]
+        func fractions(from begin: Double, span: Double) -> [Double] {
+            (0..<count).map { begin + span * Double($0 + 1) / Double(count + 1) }
+        }
         for vertical in [false, true] where links.contains(where: { $0.vertical == vertical && $0.contains(origin) }) {
             let begin = vertical ? start.bounds.minX : start.bounds.minY
             let span = vertical ? start.bounds.width : start.bounds.height
-            marks[origin, default: []] += (0..<count).map {
-                GuideMark(index: $0, vertical: vertical, position: begin + span * Double($0 + 1) / Double(count + 1))
+            marks[origin, default: []] += fractions(from: begin, span: span).enumerated().map {
+                GuideMark(index: $0.offset, vertical: vertical, position: $0.element, source: origin)
+            }
+        }
+        func carry(_ lines: [GuideMark], over link: ScreenLink, from current: String) -> [GuideMark] {
+            lines.filter { $0.vertical == link.vertical && routes($0.position, over: link, from: current) }.compactMap { mark in
+                counterpart(of: mark.position, on: link, from: current).map {
+                    GuideMark(index: mark.index, vertical: mark.vertical, position: $0, seam: link.id, source: current, group: mark.group)
+                }
             }
         }
         var queue = [origin]
         var reached: Set<String> = [origin]
+        var crossed: Set<String> = []
         while !queue.isEmpty {
             let current = queue.removeFirst()
             for link in links where link.contains(current) {
                 let other = link.other(current)
                 guard !reached.contains(other) else { continue }
-                let carried = (marks[current] ?? []).filter { $0.vertical == link.vertical }.compactMap { mark in
-                    counterpart(of: mark.position, on: link, from: current)
-                        .map { GuideMark(index: mark.index, vertical: mark.vertical, position: $0) }
-                }
+                let carried = carry(marks[current] ?? [], over: link, from: current)
                 guard !carried.isEmpty else { continue }
                 marks[other, default: []] += carried
                 reached.insert(other)
+                crossed.insert(link.id)
                 queue.append(other)
+            }
+        }
+        for link in links where !crossed.contains(link.id) {
+            // The fifths of the first display; if none of them crosses, the part of the
+            // edge the two displays share.
+            let candidates = [fractions(from: link.firstStart, span: link.firstSpan),
+                              fractions(from: link.sharedStart, span: link.sharedEnd - link.sharedStart)]
+            for positions in candidates {
+                let own = positions.enumerated().map {
+                    GuideMark(index: $0.offset, vertical: link.vertical, position: $0.element, source: link.first.id, group: link.id)
+                }
+                let carried = carry(own, over: link, from: link.first.id)
+                guard !carried.isEmpty else { continue }
+                marks[link.first.id, default: []] += own
+                marks[link.second.id, default: []] += carried
+                break
             }
         }
         return marks
@@ -356,7 +399,6 @@ public struct ScreenRouter {
             let p = transformed(previous), q = transformed(proposed)
             let d = link.vertical ? delta.y : delta.x
             let bounds = transformed(source.bounds)
-            let competing = links.contains { $0.id != link.id && sameEdge(link, $0, screen: source.id) }
             // On a split edge, honor macOS's routing segments. A single neighbor can
             // use the exposed part of that edge too, preserving offset hot-corner layouts.
             // A diagonal through the corner can end beyond the source's tangent range
@@ -364,8 +406,7 @@ public struct ScreenRouter {
             // (macOS clamps locations to the displays, so a crossing that ends on no
             // screen does not occur; a clamped event keeps its tangent on the source.)
             let tangent = q.y
-            if competing && !destination.bounds.contains(proposed)
-                && !(tangent >= link.sharedStart && tangent < link.sharedEnd) { continue }
+            if !destination.bounds.contains(proposed) && !routes(tangent, over: link, from: source.id) { continue }
             let calibration = configuration.pairs[link.id] ?? .init()
             let origin = link.secondOrigin(calibration: calibration, branching: branching(link))
             let a = Surface(bounds: transformed(link.first.bounds), heightMM: link.firstLength, topMM: 0)
