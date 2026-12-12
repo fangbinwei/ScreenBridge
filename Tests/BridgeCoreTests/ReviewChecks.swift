@@ -366,5 +366,30 @@ func runReviewChecks() -> Int {
         var off = legacy; off.crossBeyond = false
         if BridgeConfiguration.load(try? JSONEncoder().encode(off)).crossBeyond { XCTFail("Setting not saved") }
     }
+    check("One unreadable saved entry keeps every other setting") {
+        let json = #"""
+        {"sizes":{"A":{"width":597,"height":336,"landscape":true},"B":{"width":336,"height":597,"landscape":false}},
+         "pairs":{"h:A:B":{"alignment":"auto","offset":3},"h:B:C":{"alignment":"auto","offset":"x"}},
+         "corner":48,"trigger":"wide","correctCursor":true,
+         "corners":{"tr":{"action":2,"modifiers":0},"tl":{"action":"none"}}}
+        """#
+        let config = BridgeConfiguration.load(json.data(using: .utf8))
+        if config.sizes.count != 2 { XCTFail("Sizes lost: \(config.sizes)") }
+        if config.pairs["h:A:B"]?.offset != 3 || config.pairs["h:B:C"] != nil { XCTFail("Pairs: \(config.pairs)") }
+        if !config.correctCursor || config.corner != 48 { XCTFail("Scalars lost") }
+        XCTAssertEqual(config.trigger, HotCornerGate.touchReach)
+        if config.corners?["tr"] != CornerSetting(action: 2) || config.corners?["tl"] != nil { XCTFail("Corners: \(String(describing: config.corners))") }
+        // Missing keys keep their meaning: no corners yet, correction off, crossing beyond on.
+        let sparse = BridgeConfiguration.load(#"{"sizes":{},"pairs":{},"corner":30}"#.data(using: .utf8))
+        if sparse.corners != nil || sparse.correctCursor || !sparse.crossBeyond || sparse.corner != 30 { XCTFail("Sparse defaults") }
+        if BridgeConfiguration.readable(Data("garbage".utf8)) { XCTFail("Garbage reads as settings") }
+        if !BridgeConfiguration.readable(json.data(using: .utf8)!) { XCTFail("Damaged settings must still be readable") }
+        // The oldest format still migrates.
+        let legacy = #"{"leftID":"L","rightID":"R","leftHeight":336,"rightHeight":597,"alignment":"top","offset":2,"corner":40}"#
+        let migrated = BridgeConfiguration.load(legacy.data(using: .utf8))
+        if migrated.pairs["h:L:R"] != PairCalibration(alignment: "start", offset: 2) || migrated.corner != 40 {
+            XCTFail("Legacy migration: \(migrated.pairs)")
+        }
+    }
     return count
 }

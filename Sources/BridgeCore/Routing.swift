@@ -68,29 +68,52 @@ public struct BridgeConfiguration: Codable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey { case sizes, pairs, corner, trigger, correctCursor, corners, crossBeyond }
+    /// One entry of a saved dictionary; an entry that cannot be read is dropped instead
+    /// of failing the whole configuration.
+    private struct Lossy<Value: Decodable>: Decodable {
+        let value: Value?
+        init(from decoder: Decoder) throws { value = try? Value(from: decoder) }
+    }
+    /// Reads what it can: a damaged entry or value falls back to its default, so one bad
+    /// field never discards the other calibration, sizes and corners.
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        sizes = try values.decode([String: PhysicalSize].self, forKey: .sizes)
-        pairs = try values.decode([String: PairCalibration].self, forKey: .pairs)
-        corner = try values.decode(Double.self, forKey: .corner)
-        trigger = try values.decodeIfPresent(Double.self, forKey: .trigger) ?? HotCornerGate.touchReach
-        corners = try values.decodeIfPresent([String: CornerSetting].self, forKey: .corners)
-        crossBeyond = try values.decodeIfPresent(Bool.self, forKey: .crossBeyond) ?? true
+        func entries<Value: Decodable>(_ key: CodingKeys) -> [String: Value]? {
+            (try? values.decodeIfPresent([String: Lossy<Value>].self, forKey: key))?.compactMapValues(\.value)
+        }
+        func number(_ key: CodingKeys) -> Double? {
+            (try? values.decodeIfPresent(Double.self, forKey: key)).flatMap { $0.isFinite ? $0 : nil }
+        }
+        sizes = entries(.sizes) ?? [:]
+        pairs = entries(.pairs) ?? [:]
+        corner = number(.corner) ?? 48
+        trigger = number(.trigger) ?? HotCornerGate.touchReach
+        // Absent (or unreadable as a whole): not imported yet.
+        corners = entries(.corners)
+        crossBeyond = (try? values.decodeIfPresent(Bool.self, forKey: .crossBeyond)) ?? true
         // Existing installations switch to corner protection without losing calibration.
-        correctCursor = try values.decodeIfPresent(Bool.self, forKey: .correctCursor) ?? false
+        correctCursor = (try? values.decodeIfPresent(Bool.self, forKey: .correctCursor)) ?? false
     }
 
+    /// Whether saved data is settings at all (current or oldest format), as opposed to
+    /// something this app cannot interpret and should keep aside instead of overwriting.
+    public static func readable(_ data: Data) -> Bool {
+        let decoder = JSONDecoder()
+        return (try? decoder.decode(Legacy.self, from: data)) != nil || (try? decoder.decode(Self.self, from: data)) != nil
+    }
+    private struct Legacy: Decodable {
+        let leftID: String, rightID: String
+        let leftHeight: Double, rightHeight: Double
+        let alignment: String
+        let offset: Double, corner: Double
+    }
     public static func load(_ data: Data?) -> BridgeConfiguration {
         guard let data else { return .init() }
         let decoder = JSONDecoder()
-        if let current = try? decoder.decode(Self.self, from: data) { return current }
-        struct Legacy: Decodable {
-            let leftID: String, rightID: String
-            let leftHeight: Double, rightHeight: Double
-            let alignment: String
-            let offset: Double, corner: Double
+        // The oldest format first: the current one decodes leniently and would accept it.
+        guard let old = try? decoder.decode(Legacy.self, from: data) else {
+            return (try? decoder.decode(Self.self, from: data)) ?? .init()
         }
-        guard let old = try? decoder.decode(Legacy.self, from: data) else { return .init() }
         var migrated = Self()
         migrated.corner = old.corner
         migrated.pairs[ScreenLink.key(old.leftID, old.rightID, vertical: false)] = PairCalibration(

@@ -52,7 +52,12 @@ final class Model: ObservableObject {
     }
 
     init() {
-        config = BridgeConfiguration.load(UserDefaults.standard.data(forKey: "configuration"))
+        let stored = UserDefaults.standard.data(forKey: "configuration")
+        // Settings this version cannot interpret are kept aside, not overwritten.
+        if let stored, !BridgeConfiguration.readable(stored) {
+            UserDefaults.standard.set(stored, forKey: "configuration.unreadable")
+        }
+        config = BridgeConfiguration.load(stored)
         // First run with own hot corners: start from what System Settings has.
         if config.corners == nil { config.corners = HotCornerSupport.imported() }
         reloadDisplays(initial: true)
