@@ -9,10 +9,13 @@ if pgrep -x ScreenBridge >/dev/null; then
     printf '%s\n' '请先退出 ScreenBridge 再构建，避免运行中的应用与磁盘签名不一致。' >&2
     exit 1
 fi
-swift build -c release --product ScreenBridge
+# One binary for Apple silicon and Intel Macs.
+ARCHS=(--arch arm64 --arch x86_64)
+swift build -c release --product ScreenBridge "${ARCHS[@]}"
+BIN="$(swift build -c release --product ScreenBridge "${ARCHS[@]}" --show-bin-path)/ScreenBridge"
 APP="$PWD/dist/ScreenBridge.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/release/ScreenBridge "$APP/Contents/MacOS/ScreenBridge"
+cp "$BIN" "$APP/Contents/MacOS/ScreenBridge"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"   # scripts/make-icon.swift
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
