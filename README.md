@@ -161,3 +161,7 @@ dist/ScreenBridge.app/Contents/MacOS/ScreenBridge --diagnose
 - `Sources/ScreenBridge/Model.swift`：配置、校准、权限状态和热插拔处理。
 - `Sources/ScreenBridge/SettingsView.swift`：简化设置界面。
 - `Tests/BridgeCoreTests`：67 项坐标、多屏路由、事件顺序和触发角检查，无需 XCTest。
+
+## 许可证
+
+ScreenBridge 以 [Apache License 2.0](LICENSE) 授权：可以免费使用、修改和再分发（包括商用），需保留版权声明和 [NOTICE](NOTICE)，修改过的文件需注明改动。
