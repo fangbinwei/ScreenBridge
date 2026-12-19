@@ -33,6 +33,11 @@ struct CrossingDiagramView: View {
     /// True while the button is down on the picture. SwiftUI resets it when the gesture
     /// ends and also when it is cancelled, which `onEnded` never reports.
     @GestureState private var pressed = false
+    /// Where the press began whose drag was cut short (window closed, another app came
+    /// forward, the displays changed under it). The button can still be down and the
+    /// gesture still reporting: the rest of that press moves nothing.
+    @State private var interrupted: CGPoint?
+    @State private var dragStart = CGPoint.zero
 
     private static let height: CGFloat = 290
     private static let labelSpace: CGFloat = 30
@@ -122,10 +127,16 @@ struct CrossingDiagramView: View {
                 .gesture(DragGesture(minimumDistance: 0)
                     .updating($pressed) { _, state, _ in state = true }
                     .onChanged { value in
+                        if let cut = interrupted {
+                            if cut == value.startLocation { return }
+                            interrupted = nil      // a new press
+                        }
                         if !dragging {
+                            guard !diagram.seams.isEmpty else { return }
                             dragging = true
                             NSCursor.hide()
                             // A press on a display puts the pointer there; from there it is walked.
+                            dragStart = value.startLocation
                             place(at: value.startLocation, in: proxy.size)
                             lastDrag = value.startLocation
                         }
@@ -133,7 +144,7 @@ struct CrossingDiagramView: View {
                         walk(by: CGSize(width: value.location.x - from.x, height: value.location.y - from.y), in: proxy.size)
                         lastDrag = value.location
                     }
-                    .onEnded { _ in endDrag() })
+                    .onEnded { _ in endPress() })
             }
             .frame(height: Self.height)
             // A display alone has no seam: nothing is corrected and there is no reference point.
@@ -153,14 +164,19 @@ struct CrossingDiagramView: View {
             // A drag can stop without ending: the window closed under it (the pane
             // outlives its window), another app came forward, the last neighbor was
             // unplugged. Each must give the real pointer back.
-            .onChange(of: pressed) { down in if !down { endDrag() } }
-            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in endDrag() }
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in endDrag() }
+            .onChange(of: pressed) { down in if !down { endPress() } }
+            // A titled window: the settings window, not a popover closing on the very click that starts a drag.
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
+                if (note.object as? NSWindow)?.styleMask.contains(.titled) == true { interrupt() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in interrupt() }
             // Displays plugged, unplugged or rearranged: a pointer left on a display
-            // that is gone or cut off goes back to the start, for good.
+            // that is gone or cut off goes back to the start, for good. A drag goes on
+            // only if its pointer is still drawn where it was.
             .onChange(of: diagram.screens) { _ in
-                endDrag()
-                if let pointer = walked, !usable(pointer) { walked = nil }
+                let lost = walked.map { !usable($0) } ?? false
+                if lost { walked = nil }
+                if lost || diagram.seams.isEmpty { interrupt() } else { walked?.rest() }
             }
             .modifier(PointerKeys(focused: $focused, enabled: !diagram.seams.isEmpty) { dx, dy in nudge(dx, dy) })
             .accessibilityElement()
@@ -194,6 +210,17 @@ struct CrossingDiagramView: View {
         lastDrag = nil
         walked?.rest()
         if dragging { dragging = false; NSCursor.unhide() }
+    }
+    /// The button came up, or the gesture was cancelled.
+    private func endPress() {
+        endDrag()
+        interrupted = nil
+    }
+    /// Something took the drag away while the button may still be down.
+    private func interrupt() {
+        guard dragging else { return }
+        interrupted = dragStart
+        endDrag()
     }
     /// Moves the pointer by fractions of the display it is on.
     private func nudge(_ dx: CGFloat, _ dy: CGFloat) {
