@@ -143,17 +143,12 @@ extension ScreenRouter {
         }
         var frames: [String: CGRect] = [origin: CGRect(origin: .zero, size: size(start))]
         var tree: Set<String> = []
-        var queue = [origin]
-        while !queue.isEmpty {
-            let current = queue.removeFirst()
-            guard let placed = frames[current] else { continue }
-            for link in links where link.contains(current) {
-                let other = link.other(current)
-                guard frames[other] == nil else { continue }
-                frames[other] = placing(link, from: placed, firstPlaced: link.first.id == current)
-                tree.insert(link.id)
-                queue.append(other)
-            }
+        // Each display from its parent, in the order `tree` reaches them: the same
+        // parents a display is dragged along when the arrangement is changed.
+        for step in self.tree(from: origin) {
+            guard let placed = frames[step.parent] else { continue }
+            frames[step.screen] = placing(step.link, from: placed, firstPlaced: step.link.first.id == step.parent)
+            tree.insert(step.link.id)
         }
         // Displays that touch nothing: beside the rest, so they are still shown.
         var right = frames.values.map(\.maxX).max() ?? 0

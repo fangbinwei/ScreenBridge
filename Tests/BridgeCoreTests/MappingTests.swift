@@ -104,7 +104,7 @@ enum MappingChecks {
         tests.testNegativeGlobalCoordinates()
         tests.testInvalidHeightFailsOpen()
         tests.testZeroProtectionAllowsCorner()
-        let total = 10 + runRoutingChecks() + runContinuityChecks() + runHotCornerChecks() + runReviewChecks() + runDisplayChecks() + runDiagramChecks()
+        let total = 10 + runRoutingChecks() + runContinuityChecks() + runHotCornerChecks() + runReviewChecks() + runDisplayChecks() + runDiagramChecks() + runArrangementChecks()
         print("\(total) mapping checks: \(failures == 0 ? "PASS" : "FAIL (\(failures) assertions)")")
         exit(failures == 0 ? 0 : 1)
     }
