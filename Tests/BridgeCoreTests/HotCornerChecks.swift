@@ -266,5 +266,24 @@ func runHotCornerChecks() -> Int {
             XCTFail("Exposed corner did not activate")
         }
     }
+    check("An exposed corner also set in System Settings is left to the system; a covered one is not") {
+        let target = HotCornerTarget(corner: .topRight, modifiers: 0)
+        // No neighbor (a single display): macOS fires the corner itself, so firing here too would toggle twice.
+        let alone = HotCornerLayout(bounds: main, targets: [target], neighbors: [], system: [.topRight])
+        if alone.yielded != [.topRight] { XCTFail("Exposed system corner not yielded") }
+        if alone.triggering(at: CGPoint(x: 2047, y: 0), flags: 0, reach: 4) != nil { XCTFail("Yielded corner still triggers") }
+        var gate = HotCornerGate(bounds: main, targets: alone.targets)
+        if gate.activation(previous: CGPoint(x: 2040, y: 8), point: CGPoint(x: 2047, y: 0), flags: 0) != nil {
+            XCTFail("Yielded corner still activates")
+        }
+        // Covered by a neighbor: the system ignores the corner, so this app keeps it.
+        let neighbor = CGRect(x: 2048, y: -384, width: 1080, height: 1920)
+        let covered = HotCornerLayout(bounds: main, targets: [target], neighbors: [neighbor], system: [.topRight])
+        if !covered.yielded.isEmpty { XCTFail("Covered corner yielded") }
+        if covered.triggering(at: CGPoint(x: 2047, y: 0), flags: 0, reach: 4) != .topRight { XCTFail("Covered corner lost") }
+        // A corner the system does not use, and one this app does not use, are untouched.
+        let other = HotCornerLayout(bounds: main, targets: [target], neighbors: [], system: [.topLeft])
+        if !other.yielded.isEmpty || other.targets.count != 1 { XCTFail("Unrelated system corner changed the layout") }
+    }
     return count
 }

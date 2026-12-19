@@ -304,7 +304,7 @@ struct CornersPane: View {
                     Text("被邻屏挡住的角同样能用，并自动加护栏。")
                     if !model.cornerConflicts.isEmpty {
                         HStack {
-                            Label("系统设置里也设了\(model.cornerConflicts.keys.map(\.label).sorted().joined(separator: "、"))角，会触发两次。",
+                            Label("系统设置里也设了\(model.cornerConflicts.keys.map(\.label).sorted().joined(separator: "、"))角：由系统触发，这里的设置暂不生效。",
                                   systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(.orange)
                             Button("打开系统设置…") {
@@ -387,7 +387,7 @@ private struct CornerPicker: View {
             HStack(spacing: 4) {
                 if model.cornerConflicts[corner] != nil {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                        .help("系统设置里这个角也设了「\(model.cornerConflicts[corner] ?? "")」，会触发两次。")
+                        .help("系统设置里这个角也设了「\(model.cornerConflicts[corner] ?? "")」，由系统触发；这里的设置在这个角被邻屏挡住时才生效。")
                 }
                 // A barrier exists only for a configured corner a neighbor covers, with a
                 // protection area to hold in.

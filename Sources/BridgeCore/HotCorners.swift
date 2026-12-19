@@ -43,13 +43,22 @@ public struct HotCornerTarget {
 /// The main display's configured corners and which of them a neighbor covers. Every
 /// configured corner triggers; only a covered one guards its edge, because an exposed
 /// corner stops the pointer by itself and the edge beside it is an ordinary crossing.
+///
+/// macOS fires an exposed corner that System Settings also uses, so firing it here as
+/// well would act twice (Mission Control opens and closes at once). Such a corner is
+/// `yielded`: left to the system and absent from `targets`. A covered corner is dead
+/// for the system, so this app keeps it whatever System Settings says.
 public struct HotCornerLayout {
     public let bounds: CGRect
     public let targets: [HotCornerTarget]
     public let covered: Set<ScreenCorner>
-    public init(bounds: CGRect, targets: [HotCornerTarget], neighbors: [CGRect]) {
-        self.bounds = bounds; self.targets = targets
-        covered = Set(ScreenCorner.allCases.filter { $0.isCovered(in: bounds, by: neighbors) })
+    public let yielded: Set<ScreenCorner>
+    public init(bounds: CGRect, targets: [HotCornerTarget], neighbors: [CGRect], system: Set<ScreenCorner> = []) {
+        self.bounds = bounds
+        let covered = Set(ScreenCorner.allCases.filter { $0.isCovered(in: bounds, by: neighbors) })
+        let yielded = Set(targets.map(\.corner)).intersection(system).subtracting(covered)
+        self.covered = covered; self.yielded = yielded
+        self.targets = targets.filter { !yielded.contains($0.corner) }
     }
     /// The configured corner whose trigger area (`reach` points from the corner itself)
     /// holds `point`, with its modifiers held. A pointer macOS has stopped there must

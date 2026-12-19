@@ -77,7 +77,11 @@ final class Model: ObservableObject {
             guard let self else { return }
             // Publish only real changes; every assignment redraws the settings window.
             let system = HotCornerSupport.systemCorners()
-            if system != self.systemCorners { self.systemCorners = system; self.refreshCornerZones() }
+            if system != self.systemCorners {
+                self.systemCorners = system
+                // Hands the running session the corners it now leaves to, or takes back from, the system.
+                self.saveAndApply()
+            }
             let trusted = AXIsProcessTrusted()
             let granted = trusted && !self.trusted
             if trusted != self.trusted { self.trusted = trusted }
