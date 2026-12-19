@@ -183,10 +183,10 @@ final class Model: ObservableObject {
     /// The size given as the screen's diagonal in inches. A field that only lost focus
     /// (same value to one decimal) or holds an unusable number changes nothing.
     func setDiagonal(_ inches: Double, display: Display) {
-        // A size that cannot be trusted is shown but not accepted: typing the very
-        // number on screen is the user confirming it.
-        let confirming = config.sizes[display.id] == nil && !display.sizeTrusted
-        guard confirming || !BridgeConfiguration.sameAsShown(inches, size(for: display).diagonalInches),
+        // The field also reports when it merely loses focus: the number shown is not an
+        // edit, also for a size that cannot be trusted (clicking through its field must
+        // not turn the stand-in into a hand-entered size).
+        guard !BridgeConfiguration.sameAsShown(inches, size(for: display).diagonalInches),
               let updated = PhysicalSize(diagonalInches: inches, pixelWidth: display.bounds.width,
                                          pixelHeight: display.bounds.height) else { return }
         store(updated, for: display)
@@ -212,7 +212,9 @@ final class Model: ObservableObject {
         sizeRereads -= 1
         guard displays.contains(where: { !$0.sizeFromEDID }) else { sizeRereads = 0; return }
         let fresh = Display.all()
-        if fresh.map(\.id) != displays.map(\.id) || fresh.map(\.size) != displays.map(\.size) { reloadDisplays() }
+        // Where a size comes from counts too: EDID can confirm the very number guessed.
+        if fresh.map(\.id) != displays.map(\.id) || fresh.map(\.size) != displays.map(\.size)
+            || fresh.map(\.sizeTrusted) != displays.map(\.sizeTrusted) { reloadDisplays() }
     }
     func reloadDisplays(initial: Bool = false) {
         displays = Display.all()

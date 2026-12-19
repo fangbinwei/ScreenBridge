@@ -361,6 +361,32 @@ func runHotCornerChecks() -> Int {
         let own = HotCornerLayout(bounds: main, targets: [HotCornerTarget(corner: .topRight, modifiers: 0)], neighbors: [neighbor])
         if own.triggering(at: tip, flags: 0, reach: 4) != .topRight { XCTFail("Own corner tip") }
     }
+    check("A corner is pushed into only from its own display: a pointer coming back from the neighbor is a crossing") {
+        // The neighbor covers the corner; it is smaller, so the row it is left at lands lower on the main display.
+        let neighbor = CGRect(x: 2048, y: 0, width: 1512, height: 982)
+        var config = BridgeConfiguration()
+        config.correctCursor = true
+        let router = ScreenRouter(screens: [ScreenNode(id: "main", bounds: main, size: PhysicalSize(width: 595, height: 335)),
+                                            ScreenNode(id: "small", bounds: neighbor, size: PhysicalSize(width: 301, height: 196))],
+                                  configuration: config)
+        // macOS has already put the pointer on the main display, in the corner's trigger area.
+        let from = CGPoint(x: 2050, y: 2), landed = CGPoint(x: 2047, y: 2)
+        guard case .move(let corrected) = router.cross(previous: from, proposed: landed, delta: CGPoint(x: -3, y: 0),
+                                                       protectedCorners: []) else { return XCTFail("Return is not a crossing") }
+        if corrected.y < 50 { XCTFail("Corrected landing should be well below the corner: \(corrected)") }
+        let own = HotCornerLayout(bounds: main, targets: [HotCornerTarget(corner: .topRight, modifiers: 0)], neighbors: [neighbor])
+        if own.push(previous: from, point: landed, flags: 0, reach: 4) != nil { XCTFail("A return was taken for the corner") }
+        // The same spot reached from the main display is the corner being used.
+        if own.push(previous: CGPoint(x: 2040, y: 2), point: landed, flags: 0, reach: 4) != .fires(.topRight) { XCTFail("Own corner") }
+        // A corner the system fires: its tip is left alone from the main display, not on the way back.
+        let lower = CGRect(x: 2048, y: 2, width: 1512, height: 982)
+        let system = HotCornerLayout(bounds: main, targets: [], neighbors: [lower], system: [.topRight])
+        let tip = CGPoint(x: 2047, y: 3)
+        if system.push(previous: CGPoint(x: 2050, y: 3), point: tip, flags: 0, reach: 4) != nil { XCTFail("A return was left to the system") }
+        if system.push(previous: CGPoint(x: 2040, y: 3), point: tip, flags: 0, reach: 4) != .leftToSystem { XCTFail("System corner tip") }
+        // Away from any corner there is nothing to decide.
+        if own.push(previous: CGPoint(x: 2040, y: 600), point: CGPoint(x: 2047, y: 600), flags: 0, reach: 4) != nil { XCTFail("Mid-edge") }
+    }
     check("A barrier names the corner it holds or is letting go of, until the pointer is clear of it") {
         var barrier = CornerBarrier(bounds: main, band: 48)
         if barrier.engaged != nil { XCTFail("Engaged before anything happened") }

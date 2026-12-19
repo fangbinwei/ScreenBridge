@@ -384,17 +384,15 @@ private final class CursorSession {
         /// macOS has stopped the pointer at the main display's edge, in a corner's own
         /// area. That is the corner being used, not a crossing, whatever the routing
         /// makes of the push: "beyond the neighbor", or with correction an ordinary
-        /// crossing when the neighbor physically reaches past the corner. A configured
-        /// corner fires and the pointer stays, as at an exposed native hot corner; in the
-        /// tip of a corner the system fires (configured here or not) it stays so the
-        /// system sees it arrive. Only the edge beside the corner is a crossing.
+        /// crossing when the neighbor physically reaches past the corner. Only the edge
+        /// beside the corner is a crossing, and so is a pointer arriving from a neighbor.
         func usesCorner() -> Bool {
-            if cornerSupport.layout.triggering(at: point, flags: event.flags.rawValue,
-                                               reach: router.configuration.trigger) != nil {
-                enterCorner(at: point)
-                return true
+            switch cornerSupport.layout.push(previous: previous, point: point, flags: event.flags.rawValue,
+                                             reach: router.configuration.trigger) {
+            case .fires: enterCorner(at: point); return true
+            case .leftToSystem: return true
+            case nil: return false
             }
-            return cornerSupport.layout.leftToSystem(at: point, reach: HotCornerGate.touchReach)
         }
         switch result {
         case .none:

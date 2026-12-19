@@ -48,6 +48,14 @@ public struct HotCornerTarget {
 /// well would act twice (Mission Control opens and closes at once). Such a corner is
 /// `yielded`: left to the system and absent from `targets`. A covered corner is dead
 /// for the system, so this app keeps it whatever System Settings says.
+/// A push that is a corner being used, not a crossing.
+public enum CornerPush: Equatable {
+    /// A corner configured here: it fires and the pointer stays, as at a native hot corner.
+    case fires(ScreenCorner)
+    /// The tip of a corner the system fires: the pointer stays so the system sees it arrive.
+    case leftToSystem
+}
+
 public struct HotCornerLayout {
     public let bounds: CGRect
     public let targets: [HotCornerTarget]
@@ -83,6 +91,15 @@ public struct HotCornerLayout {
             let corner = target.corner.point(in: bounds)
             return abs(point.x - corner.x) < reach && abs(point.y - corner.y) < reach && target.matches(flags: flags)
         }?.corner
+    }
+    /// What a push at the edge means for the corner the pointer is in, when the routing
+    /// calls it a crossing. Only a pointer that was already on this display is pushing
+    /// into its corner; one that macOS has just put there from a neighbor is arriving,
+    /// and its crossing goes on (corrected, or kept clear of the corner).
+    public func push(previous: CGPoint, point: CGPoint, flags: UInt64, reach: Double) -> CornerPush? {
+        guard bounds.contains(previous) else { return nil }
+        if let corner = triggering(at: point, flags: flags, reach: reach) { return .fires(corner) }
+        return leftToSystem(at: point, reach: HotCornerGate.touchReach) ? .leftToSystem : nil
     }
     /// Corners that hold a crossing now: configured, their modifiers held, and covered.
     public func protectedCorners(previous: CGPoint, flags: UInt64) -> Set<ScreenCorner> {
