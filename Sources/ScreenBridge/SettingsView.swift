@@ -88,6 +88,9 @@ struct CrossingPane: View {
     /// The window follows the pane: as tall as its rows need, never taller than the screen.
     private var height: CGFloat {
         var rows: CGFloat = links.isEmpty ? 390 : 552 + CGFloat(links.count) * 46
+        // The lines under the picture.
+        if model.arrangementNotice != nil { rows += 22 }
+        if model.rehearsal { rows += 22 }
         let sized = sizeDisplays
         if !sized.isEmpty { rows += 84 + CGFloat(sized.count) * 48 + (sized.contains(where: unreliable) ? 30 : 0) }
         return min(rows, (NSScreen.main?.visibleFrame.height ?? 900) - 110)
@@ -107,9 +110,23 @@ struct CrossingPane: View {
                     }.toggleStyle(.switch)
                 }
                 if let main = model.mainID {
-                    CrossingDiagramView(diagram: model.router.diagram(from: main), router: model.router, main: main,
-                                        displays: model.displays, corrected: model.config.correctCursor,
-                                        preview: !model.enabled, highlighted: hovered ?? editing)
+                    // One row: the picture with what belongs to it, no dividers between.
+                    VStack(alignment: .leading, spacing: 6) {
+                        CrossingDiagramView(diagram: model.router.diagram(from: main), router: model.router, main: main,
+                                            displays: model.displays, corrected: model.config.correctCursor,
+                                            preview: !model.enabled, highlighted: hovered ?? editing,
+                                            drags: model.drags, candidate: model.candidate,
+                                            previewDiagram: model.previewRouter?.diagram(from: main),
+                                            busy: model.arranging, hinting: model.needsArrangementHint,
+                                            onPreview: model.preview, onApply: model.apply, onCancel: model.cancelArrangement)
+                        // What the last move came to when not as asked, and what kind of build this is.
+                        if let notice = model.arrangementNotice {
+                            Text(notice).font(.caption).foregroundStyle(.orange)
+                        }
+                        if model.rehearsal {
+                            Text("模拟：松手不会改动系统排列，也不保存。").font(.caption).foregroundStyle(.orange)
+                        }
+                    }
                 }
                 if links.isEmpty {
                     // One display, or several that share no edge in the system arrangement.

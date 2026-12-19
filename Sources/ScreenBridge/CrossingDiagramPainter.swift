@@ -41,6 +41,18 @@ struct DiagramPainter {
     let highlighted: String?
     /// The demonstration pointer; nil: not drawn. `hint`: it has not been moved yet.
     var pointer: (at: DiagramPointer, previews: [(edge: ScreenEdge, preview: PointerPreview)], focused: Bool, hint: Bool)?
+    /// Arranging the displays: `branch` moves together (outlined), `label` says where the
+    /// one being moved has come to, `selected` has the keyboard, `hints` invite a drag.
+    var arrangement: (branch: [String], label: (screen: String, text: String)?, selected: String?, hints: [String: String])?
+
+    /// Where the demonstration pointer's tip is drawn.
+    static func tip(of pointer: DiagramPointer, in diagram: CrossingDiagram, layout: DiagramLayout) -> CGPoint? {
+        guard let screen = diagram.screens.first(where: { $0.id == pointer.screen }),
+              screen.bounds.width > 0, screen.bounds.height > 0 else { return nil }
+        let frame = layout.rect(screen.frame)
+        return CGPoint(x: frame.minX + (pointer.point.x - screen.bounds.minX) / screen.bounds.width * frame.width,
+                       y: frame.minY + (pointer.point.y - screen.bounds.minY) / screen.bounds.height * frame.height)
+    }
 
     static func deviationText(_ value: Double, vertical: Bool) -> String {
         guard abs(value) >= 0.05 else { return "0 mm" }
@@ -59,8 +71,10 @@ struct DiagramPainter {
             guard let frame = frames[screen.id] else { continue }
             let shape = Path(roundedRect: frame, cornerRadius: 5)
             context.fill(shape, with: .color(.primary.opacity(0.06)))
-            context.stroke(shape, with: .color(lit.contains(screen.id) ? .accentColor : .secondary.opacity(0.7)),
-                           lineWidth: lit.contains(screen.id) ? 2.5 : 1)
+            // Outlined: its seam's row is pointed at, or it is moving with a dragged display.
+            let moving = arrangement?.branch.contains(screen.id) ?? false
+            context.stroke(shape, with: .color(lit.contains(screen.id) || moving ? .accentColor : .secondary.opacity(0.7)),
+                           lineWidth: lit.contains(screen.id) ? 2.5 : moving ? 2 : 1)
             // Name and size on two lines, the name shortened to its display's width so
             // it never runs into the neighbor.
             var label = names[screen.id] ?? "显示器"
@@ -134,12 +148,23 @@ struct DiagramPainter {
                              at: CGPoint(x: (a.x + b.x) / 2, y: min(a.y, b.y) - 10), anchor: .center)
             }
         }
+        // Words on the displays, on plates so the lines under them do not get in the way.
+        func plate(_ string: String, on screen: String) {
+            guard let frame = frames[screen] else { return }
+            let label = context.resolve(text(string, color: .white, weight: .semibold))
+            let extent = label.measure(in: CGSize(width: 200, height: 40))
+            let box = CGRect(x: frame.midX - extent.width / 2 - 5, y: frame.midY - extent.height / 2 - 2,
+                             width: extent.width + 10, height: extent.height + 4)
+            context.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(.accentColor))
+            context.draw(label, at: CGPoint(x: box.midX, y: box.midY), anchor: .center)
+        }
+        if let arrangement {
+            for (screen, hint) in arrangement.hints where arrangement.label?.screen != screen { plate(hint, on: screen) }
+            if let label = arrangement.label { plate(label.text, on: label.screen) }
+        }
         // The demonstration pointer and where it lands. A display alone has nowhere to land.
         guard let pointer, !diagram.seams.isEmpty, let frame = frames[pointer.at.screen],
-              let bounds = diagram.screens.first(where: { $0.id == pointer.at.screen })?.bounds,
-              bounds.width > 0, bounds.height > 0 else { return }
-        let here = CGPoint(x: frame.minX + (pointer.at.point.x - bounds.minX) / bounds.width * frame.width,
-                           y: frame.minY + (pointer.at.point.y - bounds.minY) / bounds.height * frame.height)
+              let here = Self.tip(of: pointer.at, in: diagram, layout: layout) else { return }
         for (edge, preview) in pointer.previews {
             let exit: CGPoint
             switch edge {

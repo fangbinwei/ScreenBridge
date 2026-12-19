@@ -7,8 +7,13 @@ import BridgeCore
 /// dragged about the displays: it shows where it would land leaving the display it is
 /// on, and dragged over a seam it lands there, as the real one would.
 ///
-/// Everything drawn comes from BridgeCore (`CrossingDiagram`, `pointerPreview`), the
-/// same code the engine and the on-screen guides use.
+/// A neighbor display can be dragged along its seam to where it sits on the desk: the
+/// picture shows the move while it lasts (`candidate`, `previewDiagram`), and letting
+/// go makes it. A press on the pointer drags the pointer; elsewhere on a display that
+/// can be dragged, the display.
+///
+/// Everything drawn comes from BridgeCore (`CrossingDiagram`, `pointerPreview`,
+/// `ArrangementPlan`), the same code the engine and the on-screen guides use.
 struct CrossingDiagramView: View {
     let diagram: CrossingDiagram
     let router: ScreenRouter
@@ -20,6 +25,20 @@ struct CrossingDiagramView: View {
     let preview: Bool
     /// The seam whose offset row the pointer is over.
     let highlighted: String?
+    /// By display id: how it can be dragged, or why not.
+    let drags: [String: Result<ArrangementDrag, ArrangementRefusal>]
+    /// The move being shown: dragged or stepped, or settling in the system.
+    let candidate: ArrangementPlan?
+    /// The arrangement as the candidate would leave it. Drawn in the real diagram's
+    /// layout, so nothing rescales under the hand.
+    let previewDiagram: CrossingDiagram?
+    /// A write is settling: the picture takes no input.
+    let busy: Bool
+    /// These displays have not been arranged yet: the ones that can be dragged say so.
+    let hinting: Bool
+    let onPreview: (ArrangementPlan?) -> Void
+    let onApply: (ArrangementPlan) -> Void
+    let onCancel: () -> Void
     /// The demonstration pointer once it has been moved; nil until then (the "drag me"
     /// hint shows), and ignored when its display is gone or was rearranged.
     @State private var walked: DiagramPointer?
@@ -38,6 +57,20 @@ struct CrossingDiagramView: View {
     /// gesture still reporting: the rest of that press moves nothing.
     @State private var interrupted: CGPoint?
     @State private var dragStart = CGPoint.zero
+    /// A display being dragged, as it was at the press: the seam it slides along, the
+    /// picture's points per millimeter, where the press was and where the display was.
+    private struct DisplayMove {
+        let id = UUID()
+        let drag: ArrangementDrag
+        let scale: CGFloat
+        let start: CGPoint
+        let from: Double
+        /// The move last shown; nil until the pointer has gone 2 points.
+        var plan: ArrangementPlan?
+    }
+    @State private var moving: DisplayMove?
+    /// Listens for ESC while a display is dragged.
+    @State private var escapeMonitor: Any?
 
     private var mainScreen: CrossingDiagram.Screen? { diagram.screens.first { $0.id == main } }
     /// Starts on the main display, between two guide lines so it does not sit on one.
@@ -85,12 +118,19 @@ struct CrossingDiagramView: View {
         VStack(alignment: .leading, spacing: 6) {
             GeometryReader { proxy in
                 Canvas { context, size in
+                    // The real diagram's layout also while a move is shown.
                     guard let layout = DiagramLayout(diagram, in: size) else { return }
-                    var painter = DiagramPainter(diagram: diagram, layout: layout,
+                    var painter = DiagramPainter(diagram: candidate == nil ? diagram : previewDiagram ?? diagram, layout: layout,
                                                  names: Dictionary(displays.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first }),
                                                  highlighted: highlighted)
-                    // A display alone has nowhere to land: no pointer.
-                    if !diagram.seams.isEmpty { painter.pointer = (pointer, previews, focused, walked == nil) }
+                    if let candidate {
+                        // The move is the subject: no pointer, no landings.
+                        painter.arrangement = (candidate.drag.branch, arrangementLabel(candidate).map { (candidate.drag.screen, $0) }, nil, [:])
+                    } else {
+                        // A display alone has nowhere to land: no pointer.
+                        if !diagram.seams.isEmpty { painter.pointer = (pointer, previews, focused, walked == nil) }
+                        if hinting { painter.arrangement = ([], nil, nil, dragHints) }
+                    }
                     painter.draw(in: &context)
                 }
                 .contentShape(Rectangle())
@@ -103,20 +143,36 @@ struct CrossingDiagramView: View {
                             if cut == value.startLocation { return }
                             interrupted = nil      // a new press
                         }
-                        if !dragging {
+                        if !dragging && moving == nil {
                             guard !diagram.seams.isEmpty else { return }
-                            dragging = true
-                            NSCursor.hide()
-                            // A press on a display puts the pointer there; from there it is walked.
                             dragStart = value.startLocation
-                            place(at: value.startLocation, in: proxy.size)
-                            lastDrag = value.startLocation
+                            // A write is settling: this press does nothing, to its end.
+                            guard !busy else { interrupted = dragStart; return }
+                            if let grabbed = display(at: value.startLocation, in: proxy.size) {
+                                beginMove(grabbed.drag, scale: grabbed.scale, at: value.startLocation)
+                            } else {
+                                dragging = true
+                                NSCursor.hide()
+                                // A press on a display puts the pointer there; from there it is walked.
+                                place(at: value.startLocation, in: proxy.size)
+                                lastDrag = value.startLocation
+                            }
+                        }
+                        if let move = moving {
+                            let across = value.location.x - move.start.x, down = value.location.y - move.start.y
+                            // A click is not a move.
+                            guard move.plan != nil || hypot(across, down) >= 2 else { return }
+                            let plan = router.plan(move.drag, to: move.from + (move.drag.vertical ? across : down) / move.scale,
+                                                   snapping: !NSEvent.modifierFlags.contains(.option))
+                            moving?.plan = plan
+                            onPreview(plan)
+                            return
                         }
                         let from = lastDrag ?? value.location
                         walk(by: CGSize(width: value.location.x - from.x, height: value.location.y - from.y), in: proxy.size)
                         lastDrag = value.location
                     }
-                    .onEnded { _ in endPress() })
+                    .onEnded { _ in release() })
             }
             .frame(height: DiagramLayout.height)
             // A display alone has no seam: nothing is corrected and there is no reference point.
@@ -125,14 +181,18 @@ struct CrossingDiagramView: View {
             }
             .overlay(alignment: .topLeading) {
                 if !diagram.seams.isEmpty {
-                    Text(preview ? "仅预览" : corrected ? "已校正" : "未校正")
+                    // While a display is moved the picture and the lines on the screens show
+                    // where rows would continue with correction on, whatever the switches say.
+                    Text(candidate != nil ? "校准预览" : preview ? "仅预览" : corrected ? "已校正" : "未校正")
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Capsule().fill(preview ? Color.secondary.opacity(0.2)
+                        .background(Capsule().fill(candidate != nil ? Color.accentColor.opacity(0.3)
+                                                   : preview ? Color.secondary.opacity(0.2)
                                                    : corrected ? Color.green.opacity(0.2) : Color.orange.opacity(0.2)))
                 }
             }
-            .onDisappear { endDrag() }
+            // Switching panes leaves nothing half made: no move, no step waiting to be applied.
+            .onDisappear { endDrag(); endMove(); onCancel() }
             // A drag can stop without ending: the window closed under it (the pane
             // outlives its window), another app came forward, the last neighbor was
             // unplugged. Each must give the real pointer back.
@@ -145,10 +205,15 @@ struct CrossingDiagramView: View {
             // Displays plugged, unplugged or rearranged: a pointer left on a display
             // that is gone or cut off goes back to the start, for good. A drag goes on
             // only if its pointer is still drawn where it was.
+            // A display being dragged was planned for the arrangement as it was: any
+            // change ends that drag, whatever the pointer does.
             .onChange(of: diagram.screens) { _ in
                 let lost = walked.map { !usable($0) } ?? false
                 if lost { walked = nil }
-                if lost || diagram.seams.isEmpty { interrupt() } else { walked?.rest() }
+                if lost || diagram.seams.isEmpty || moving != nil { interrupt() } else { walked?.rest() }
+            }
+            .onChange(of: drags) { now in
+                if let move = moving, now[move.drag.screen] != .success(move.drag) { interrupt() }
             }
             .modifier(PointerKeys(focused: $focused, enabled: !diagram.seams.isEmpty) { dx, dy in nudge(dx, dy) })
             .accessibilityElement()
@@ -183,16 +248,80 @@ struct CrossingDiagramView: View {
         walked?.rest()
         if dragging { dragging = false; NSCursor.unhide() }
     }
-    /// The button came up, or the gesture was cancelled.
+    /// The gesture is over: it ended (`release` deals with that) or was cancelled.
     private func endPress() {
         endDrag()
         interrupted = nil
+        // A display still being dragged once the gesture's own end has had its turn:
+        // the gesture was cancelled, and so is the move.
+        guard let id = moving?.id else { return }
+        DispatchQueue.main.async {
+            guard moving?.id == id else { return }
+            endMove()
+            onCancel()
+        }
     }
-    /// Something took the drag away while the button may still be down.
-    private func interrupt() {
-        guard dragging else { return }
-        interrupted = dragStart
+    /// The button came up.
+    private func release() {
         endDrag()
+        interrupted = nil
+        guard let move = moving else { return }
+        endMove()
+        if let plan = move.plan, !plan.changesNothing { onApply(plan) } else { onCancel() }
+    }
+    /// Something took the drag away while the button may still be down (the window
+    /// closed, another app came forward, the displays changed, ESC): the rest of that
+    /// press moves nothing, and no move is left half made or waiting to be applied.
+    private func interrupt() {
+        if dragging || moving != nil { interrupted = dragStart }
+        endDrag()
+        endMove()
+        onCancel()
+    }
+
+    // MARK: Dragging a display
+
+    /// The display under a press that is to be dragged, and the picture's scale: one
+    /// that can be dragged, unless the press is on the demonstration pointer.
+    private func display(at location: CGPoint, in size: CGSize) -> (drag: ArrangementDrag, scale: CGFloat)? {
+        guard let layout = DiagramLayout(diagram, in: size), layout.scale > 0 else { return nil }
+        if let tip = DiagramPainter.tip(of: pointer, in: diagram, layout: layout),
+           CGRect(x: tip.x - 8, y: tip.y - 8, width: 28, height: 34).contains(location) { return nil }
+        for screen in diagram.screens where layout.rect(screen.frame).contains(location) {
+            if case .success(let drag)? = drags[screen.id] { return (drag, layout.scale) }
+        }
+        return nil
+    }
+    private func beginMove(_ drag: ArrangementDrag, scale: CGFloat, at start: CGPoint) {
+        moving = DisplayMove(drag: drag, scale: scale, start: start, from: router.position(of: drag))
+        // ESC puts the display back. The picture need not have the keyboard for that.
+        escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.keyCode == 53 else { return event }
+            interrupt()
+            return nil
+        }
+    }
+    private func endMove() {
+        moving = nil
+        if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
+        escapeMonitor = nil
+    }
+    /// Where the moved display has come to, when that is worth saying.
+    private func arrangementLabel(_ plan: ArrangementPlan) -> String? {
+        if plan.clamped { return "到边界了" }
+        switch plan.snap {
+        case .start: return plan.drag.vertical ? "左边对齐" : "顶边对齐"
+        case .center: return "中心对齐"
+        case .end: return plan.drag.vertical ? "右边对齐" : "底边对齐"
+        case nil: return nil
+        }
+    }
+    /// What to do with each display that can be dragged.
+    private var dragHints: [String: String] {
+        drags.compactMapValues { result in
+            guard case .success(let drag) = result else { return nil }
+            return drag.vertical ? "↔ 左右拖动" : "↕ 上下拖动"
+        }
     }
     /// Moves the pointer by fractions of the display it is on.
     private func nudge(_ dx: CGFloat, _ dy: CGFloat) {
