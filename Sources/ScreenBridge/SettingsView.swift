@@ -384,14 +384,15 @@ private struct CornerPicker: View {
                     Text(HotCornerTarget.modifierLabel(setting.modifiers)).tag(setting.modifiers)
                 }
             }.labelsHidden().controlSize(.small).frame(width: 150).disabled(setting.action == 0)
-            HStack(spacing: 4) {
-                if model.cornerConflicts[corner] != nil {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
-                        .help("系统设置里这个角也设了「\(model.cornerConflicts[corner] ?? "")」，由系统触发；这里的设置在这个角被邻屏挡住时才生效。")
+            // One caption slot under the pickers: who fires this corner when it is not
+            // simply this app. Left to the system, or covered and guarded by a barrier.
+            Group {
+                if let system = model.cornerConflicts[corner] {
+                    Text("现由系统触发").foregroundStyle(.orange)
+                        .help("系统设置里这个角也设了「\(system)」，由系统触发；这里的设置在这个角被邻屏挡住时才生效。")
+                } else {
+                    Text(setting.action != 0 && model.isCovered(corner) && model.config.corner > 0 ? "被邻屏挡住 · 有护栏" : " ")
                 }
-                // A barrier exists only for a configured corner a neighbor covers, with a
-                // protection area to hold in.
-                Text(setting.action != 0 && model.isCovered(corner) && model.config.corner > 0 ? "被邻屏挡住 · 有护栏" : " ")
             }.font(.caption2).foregroundStyle(.secondary)
         }
     }
