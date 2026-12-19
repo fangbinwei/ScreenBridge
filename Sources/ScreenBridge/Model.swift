@@ -185,12 +185,12 @@ final class Model: ObservableObject {
         guard !arranging else { return }
         pendingStep?.invalidate(); pendingStep = nil
         guard let plan else {
-            if candidate != nil { candidate = nil }
+            if candidate != nil { candidate = nil; refreshGuides() }
             return
         }
         guard arrangementAvailable else { return cancelArrangement() }
         if arrangementNotice != nil { arrangementNotice = nil }
-        if candidate != plan { candidate = plan }
+        if candidate != plan { candidate = plan; refreshGuides() }
     }
     func cancelArrangement() { preview(nil) }
     /// One arrow key or stepper click: shown at once, committed once the steps stop.
@@ -222,7 +222,7 @@ final class Model: ObservableObject {
             return
         }
         // The picture and the rows show the target while it settles.
-        candidate = plan
+        if candidate != plan { candidate = plan; refreshGuides() }
         commit(ArrangementJournal(baseline: now, planned: plan.origins,
                                   seam: .init(link: plan.drag.link, origin: plan.seamOrigin)), as: .move)
     }
@@ -626,6 +626,11 @@ final class Model: ObservableObject {
     var correctionActive: Bool { enabled && config.correctCursor }
     private func refreshGuides() {
         let mainBounds = CGDisplayBounds(CGMainDisplayID())
+        // 校准预览: while a display is being moved the lines show where rows would continue
+        // once it is there, with correction, whatever the switches and the pause say.
+        if let previewRouter, let main = nodes.first(where: { $0.bounds == mainBounds }) {
+            return guides.show(router: previewRouter, displays: displays, main: main.id)
+        }
         guard showGuides, !links.isEmpty, let main = nodes.first(where: { $0.bounds == mainBounds }) else { return guides.hide() }
         // Draw where the pointer actually lands now: paused or without correction,
         // that is macOS's own row-to-row crossing, whatever the calibration says.

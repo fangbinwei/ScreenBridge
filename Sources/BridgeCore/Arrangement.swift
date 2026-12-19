@@ -274,3 +274,22 @@ extension ScreenRouter {
                             configuration: configuration)
     }
 }
+
+extension ScreenRouter {
+    /// `guides(from:count:)` with every position measured from its own display's top (left)
+    /// edge in this router's arrangement: what an overlay window on that display draws.
+    /// For a candidate arrangement the display is not there yet, so its real bounds would
+    /// shift the lines a second time.
+    public func localGuides(from origin: String, count: Int = 5) -> [String: [GuideMark]] {
+        var result: [String: [GuideMark]] = [:]
+        for (id, marks) in guides(from: origin, count: count) {
+            guard let bounds = screens.first(where: { $0.id == id })?.bounds else { continue }
+            result[id] = marks.map { mark in
+                GuideMark(index: mark.index, vertical: mark.vertical,
+                          position: mark.position - (mark.vertical ? bounds.minX : bounds.minY),
+                          seam: mark.seam, source: mark.source, group: mark.group)
+            }
+        }
+        return result
+    }
+}

@@ -52,14 +52,14 @@ final class AlignmentGuides {
     static let colors: [Color] = [.red, .orange, .green, .blue, .purple]
 
     func show(router: ScreenRouter, displays: [Display], main: String) {
-        let marks = router.guides(from: main, count: Self.colors.count)
+        // Measured from each display's own edge in the router's arrangement, which may
+        // be a candidate the displays have not moved to yet.
+        let marks = router.localGuides(from: main, count: Self.colors.count)
         var shown = Set<CGDirectDisplayID>()
         for display in displays {
             guard let own = marks[display.id], !own.isEmpty, let screen = Overlay.screen(display.number) else { continue }
             let lines = own.map { mark in
-                GuideLine(id: mark.index, vertical: mark.vertical,
-                          position: mark.position - (mark.vertical ? display.bounds.minX : display.bounds.minY),
-                          secondary: mark.secondary)
+                GuideLine(id: mark.index, vertical: mark.vertical, position: mark.position, secondary: mark.secondary)
             }
             shown.insert(display.number)
             let canvas = GuideCanvas(lines: lines)

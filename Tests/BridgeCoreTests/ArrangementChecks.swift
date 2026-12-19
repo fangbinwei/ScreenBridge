@@ -271,6 +271,30 @@ func runArrangementChecks() -> Int {
         expect(with.plan(dell, to: with.position(of: dell) + 30) == without.plan(same, to: without.position(of: same) + 30),
                "nor does where it goes")
     }
+    check("Preview lines are drawn from the candidate's own edge, not shifted twice") {
+        let router = on(desk)
+        guard let dell = drag(router, "dell", main: "main") else { return }
+        let plan = router.plan(dell, to: router.position(of: dell) + 12.4)
+        expect(plan.shift != 0, "the fixture's move takes whole points too, got \(plan.shift)")
+        let moved = router.applying(plan)
+        let global = moved.guides(from: "main")["dell"] ?? [], local = moved.localGuides(from: "main")["dell"] ?? []
+        expect(local.count == 5 && global.count == 5, "five lines reach the DELL, got \(local.count) of \(global.count)")
+        for (mark, there) in zip(local, global) {
+            expect(mark.index == there.index && mark.vertical == there.vertical, "the same line")
+            expect((0..<1920).contains(mark.position), "line \(mark.index) is on the display: \(mark.position)")
+            XCTAssertEqual(mark.position, there.position - (-384 + Double(plan.shift)), accuracy: 1e-9)
+        }
+        // Nothing moved: every display's lines from its own top edge.
+        let before = router.guides(from: "main"), own = router.localGuides(from: "main")
+        expect(Set(before.keys) == Set(own.keys) && !own.isEmpty, "the same displays have lines")
+        for screen in desk {
+            let there = before[screen.id] ?? [], here = own[screen.id] ?? []
+            expect(there.count == here.count, "\(screen.id) keeps its lines")
+            for (mark, global) in zip(here, there) {
+                XCTAssertEqual(mark.position, global.position - (mark.vertical ? screen.bounds.minX : screen.bounds.minY), accuracy: 1e-9)
+            }
+        }
+    }
 
     // MARK: Judging a write: journal, transaction, undo state, display-set signature
 
