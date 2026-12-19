@@ -123,7 +123,7 @@ struct CrossingDiagramView: View {
                 }
             }
             .onDisappear { endDrag() }
-            .modifier(PointerKeys(focused: $focused) { dx, dy in nudge(dx, dy) })
+            .modifier(PointerKeys(focused: $focused, enabled: !diagram.seams.isEmpty) { dx, dy in nudge(dx, dy) })
             .accessibilityElement()
             .accessibilityHidden(diagram.seams.isEmpty)
             .accessibilityLabel("演示指针")
@@ -338,10 +338,12 @@ struct CrossingDiagramView: View {
 /// the key loop there and VoiceOver's actions move the pointer.
 private struct PointerKeys: ViewModifier {
     var focused: FocusState<Bool>.Binding
+    /// A display alone draws no pointer: nothing to focus or move.
+    let enabled: Bool
     let nudge: (CGFloat, CGFloat) -> Void
     func body(content: Content) -> some View {
         if #available(macOS 14.0, *) {
-            content.focusable().focused(focused).focusEffectDisabled()
+            content.focusable(enabled).focused(focused).focusEffectDisabled()
                 .onMoveCommand { direction in
                     switch direction {
                     case .up: nudge(0, -0.01)

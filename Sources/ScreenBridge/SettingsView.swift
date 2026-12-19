@@ -73,9 +73,10 @@ struct CrossingPane: View {
                                                          : $0.first.bounds.minX < $1.first.bounds.minX
         }
     }
-    /// Neither the display's own data nor a plausible system reading, and not filled in.
+    /// No size worth converting with (no data of its own, a stand-in, out of range, or
+    /// the wrong shape), and none filled in.
     private func unreliable(_ display: Display) -> Bool {
-        !display.sizeFromEDID && !display.sizePlausible && model.config.sizes[display.id] == nil
+        !display.sizeTrusted && model.config.sizes[display.id] == nil
     }
     /// The displays that get a size row. One display alone has nothing to convert.
     private var sizeDisplays: [Display] {
@@ -84,7 +85,7 @@ struct CrossingPane: View {
     }
     /// The window follows the pane: as tall as its rows need, never taller than the screen.
     private var height: CGFloat {
-        var rows: CGFloat = links.isEmpty ? 390 : 596 + CGFloat(links.count) * 46
+        var rows: CGFloat = links.isEmpty ? 390 : 536 + CGFloat(links.count) * 46
         let sized = sizeDisplays
         if !sized.isEmpty { rows += 84 + CGFloat(sized.count) * 48 + (sized.contains(where: unreliable) ? 30 : 0) }
         return min(rows, (NSScreen.main?.visibleFrame.height ?? 900) - 200)
@@ -105,7 +106,10 @@ struct CrossingPane: View {
                                         preview: !model.enabled, highlighted: hovered ?? editing)
                 }
                 if links.isEmpty {
-                    Label("接上另一台显示器后可设置跨屏。触发角照常工作。", systemImage: "display").foregroundStyle(.secondary)
+                    // One display, or several that share no edge in the system arrangement.
+                    Label(model.displays.count < 2 ? "接上另一台显示器后可设置跨屏。触发角照常工作。"
+                            : "这几块显示器在系统排列里没有挨着的边，无法跨屏。请在系统设置的「排列」里把它们靠在一起。触发角照常工作。",
+                          systemImage: "display").foregroundStyle(.secondary)
                 } else {
                     HStack(alignment: .firstTextBaseline) {
                         Text(model.enabled ? "拖动主屏上的箭头看落点；线在屏缝两侧对齐，表示能直着过去。"
@@ -133,16 +137,26 @@ struct CrossingPane: View {
                 }
             }
             if !sizeDisplays.isEmpty {
-                Section("屏幕尺寸") {
+                Section {
                     if sizeDisplays.contains(where: unreliable) {
                         Label("有显示器的尺寸读不准，请填它是几寸。", systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.orange)
                     }
                     ForEach(sizeDisplays) { display in sizeRows(display) }
-                    Text("填屏幕对角线的英寸数，就是买屏幕时说的几寸。").font(.caption).foregroundStyle(.secondary)
+                    Text("填屏幕对角线的英寸数，就是买屏幕时说的几寸。画面没铺满屏幕时，填画面本身的对角线。")
+                        .font(.caption).foregroundStyle(.secondary)
+                } header: {
+                    HStack {
+                        Text("屏幕尺寸")
+                        Spacer()
+                        // Asked for from 如何校准; displays that need a number stay listed.
+                        if sizesRequested { Button("收起") { sizesRequested = false }.buttonStyle(.link) }
+                    }
                 }
             }
         }
+        // The pane outlives its window: a request for the size rows must not.
+        .onDisappear { sizesRequested = false }
         .formStyle(.grouped)
         .frame(width: 720, height: height)
     }
@@ -206,7 +220,10 @@ struct CrossingPane: View {
 
     private func sourceText(_ display: Display) -> String {
         model.config.sizes[display.id] != nil ? "手动填写"
-            : display.sizeFromEDID ? "显示器自带信息" : display.sizePlausible ? "系统读数" : "系统估算，比例不对，可能不准"
+            : display.sizeFromEDID ? "显示器自带信息"
+            : display.sizeGuessed ? "读不到尺寸，暂按默认值"
+            : !display.size.valid ? "系统读数超出合理范围"
+            : display.sizePlausible ? "系统读数" : "系统估算，比例不对，可能不准"
     }
 
     /// The size people know a screen by: its diagonal in inches.
@@ -257,8 +274,9 @@ struct CornersPane: View {
                     if !model.cornerConflicts.isEmpty {
                         // The orange mark sits under the corner's own pickers; here is the
                         // explanation and the way out, said once and without alarm.
-                        HStack {
-                            Text("\(model.cornerConflicts.keys.map(\.label).sorted().joined(separator: "、"))角在系统设置里也设了，现在由系统触发，这里的设置暂不生效。")
+                        Text("\(ScreenCorner.allCases.filter { model.cornerConflicts[$0] != nil }.map(\.label).joined(separator: "、"))角在系统设置里也设了，现在由系统触发，这里的设置暂不生效。")
+                        HStack(alignment: .firstTextBaseline) {
+                            Text("想用这里的设置，在系统设置的「触发角…」里把它改成「-」。")
                             Button("打开系统设置…") {
                                 if let url = URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension") {
                                     NSWorkspace.shared.open(url)
@@ -288,7 +306,7 @@ struct CornersPane: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: paneWidth, height: 490)
+        .frame(width: paneWidth, height: model.cornerConflicts.isEmpty ? 490 : 510)
     }
 
     private var screen: some View {
@@ -344,8 +362,12 @@ private struct CornerPicker: View {
                 if let system = model.cornerConflicts[corner] {
                     Text("现由系统触发").foregroundStyle(.orange)
                         .help("系统设置里这个角也设了「\(system)」，由系统触发；这里的设置在这个角被邻屏挡住时才生效。")
+                        .accessibilityLabel("\(corner.label)角现由系统触发，系统设置里设的是\(system)")
+                } else if setting.action != 0 && model.isCovered(corner) && model.config.corner > 0 {
+                    Text("被邻屏挡住 · 有护栏")
                 } else {
-                    Text(setting.action != 0 && model.isCovered(corner) && model.config.corner > 0 ? "被邻屏挡住 · 有护栏" : " ")
+                    // Keeps the row's height; nothing for VoiceOver to stop on.
+                    Text(" ").accessibilityHidden(true)
                 }
             }.font(.caption2).foregroundStyle(.secondary)
         }

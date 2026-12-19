@@ -8,12 +8,15 @@ final class CursorEngine {
     private var session: CursorSession?
     private var generation = UUID()
     var onFailure: ((String) -> Void)?
+    /// System Settings' hot corners as the model last read them, so the engine and the
+    /// settings window always describe the same state. Set before `router`.
+    var systemCorners: [ScreenCorner: CornerSetting] = [:]
     var router: ScreenRouter? {
         didSet {
             // Hand a running session its new configuration on its own thread instead
             // of tearing down the tap for every settings change. Paused: nothing to do.
             guard let session, let router else { return }
-            let corners = HotCornerSupport.read(screens: router.screens, configuration: router.configuration)
+            let corners = HotCornerSupport.read(screens: router.screens, configuration: router.configuration, system: systemCorners)
             if !session.update(router: router, corners: corners) && !start() { onFailure?("无法重新启用鼠标监听。") }
         }
     }
@@ -22,7 +25,7 @@ final class CursorEngine {
         stop()
         guard let router else { return false }
         let token = generation
-        let corners = HotCornerSupport.read(screens: router.screens, configuration: router.configuration)
+        let corners = HotCornerSupport.read(screens: router.screens, configuration: router.configuration, system: systemCorners)
         let next = CursorSession(router: router, corners: corners, activateCorner: { [weak self] target, bounds in
             DispatchQueue.main.async {
                 guard let self, self.generation == token else { return }
@@ -133,13 +136,24 @@ private final class CursorSession {
                     == cornerSupport.targets.map { "\($0.corner.rawValue):\($0.modifiers):\($0.action)" }
                 && router.configuration.corner == self.router.configuration.corner
                 && router.configuration.trigger == self.router.configuration.trigger
+            // A barrier in use survives a change elsewhere (another corner handed to the
+            // system, a display plugged in on the other side): same display, same band,
+            // and its own corner still configured and covered.
+            let keepBarrier = corners.bounds == cornerSupport.bounds
+                && router.configuration.corner == self.router.configuration.corner
+                && (cornerBarrier.active.map { active in
+                    corners.layout.covered.contains(active) && corners.targets.contains { $0.corner == active }
+                } ?? true)
             self.router = router
             cornerSupport = corners
             if !sameCorners {
-                hotCorners = HotCornerGate(bounds: corners.bounds, targets: corners.targets,
-                                    radius: max(router.configuration.corner, router.configuration.trigger),
-                                    reach: router.configuration.trigger)
-                cornerBarrier = CornerBarrier(bounds: corners.bounds, band: router.configuration.corner)
+                var gate = HotCornerGate(bounds: corners.bounds, targets: corners.targets,
+                                         radius: max(router.configuration.corner, router.configuration.trigger),
+                                         reach: router.configuration.trigger)
+                // A corner the pointer rests in must not fire again because another one changed.
+                gate.keepLatches(of: hotCorners)
+                hotCorners = gate
+                if !keepBarrier { cornerBarrier = CornerBarrier(bounds: corners.bounds, band: router.configuration.corner) }
             }
             resetMotionState()
             configurationUpdates += 1
@@ -374,6 +388,11 @@ private final class CursorSession {
             if cornerSupport.layout.triggering(at: point, flags: event.flags.rawValue,
                                                reach: router.configuration.trigger) != nil {
                 enterCorner(at: point)
+                return Unmanaged.passUnretained(event)
+            }
+            // The tip of a corner the system fires (configured here or not): the pointer
+            // stays where macOS stopped it, or the system would never see it arrive.
+            if cornerSupport.layout.leftToSystem(at: point, reach: HotCornerGate.touchReach) {
                 return Unmanaged.passUnretained(event)
             }
             // Turned off: stop at the edge, as macOS does.

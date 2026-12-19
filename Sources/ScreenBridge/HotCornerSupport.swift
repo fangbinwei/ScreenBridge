@@ -24,7 +24,7 @@ struct HotCornerSupport {
         return "触发角：\(list)。" + left
     }
     static func read(screens: [ScreenNode], configuration: BridgeConfiguration,
-                     system: [ScreenCorner: CornerSetting] = systemCorners()) -> Self {
+                     system: [ScreenCorner: CornerSetting]) -> Self {
         let bounds = CGDisplayBounds(CGMainDisplayID())
         // Never act on a main display the router does not know about.
         guard screens.contains(where: { $0.bounds == bounds }) else { return Self(bounds: bounds, targets: []) }
@@ -37,14 +37,16 @@ struct HotCornerSupport {
                     system: Set(system.keys))
     }
 
-    /// System Settings › Desktop & Dock › Hot Corners, as the Dock stores it.
+    /// System Settings › Desktop & Dock › Hot Corners, as the Dock stores it. Only the
+    /// eight keys are read: the Dock's whole domain carries every pinned item's bookmark.
     static func systemCorners() -> [ScreenCorner: CornerSetting] {
-        let settings = UserDefaults.standard.persistentDomain(forName: "com.apple.dock") ?? [:]
+        let dock = "com.apple.dock" as CFString
+        CFPreferencesAppSynchronize(dock)
         var result: [ScreenCorner: CornerSetting] = [:]
         for corner in ScreenCorner.allCases {
-            let action = (settings["wvous-\(corner.rawValue)-corner"] as? NSNumber)?.intValue ?? 0
+            let action = (CFPreferencesCopyAppValue("wvous-\(corner.rawValue)-corner" as CFString, dock) as? NSNumber)?.intValue ?? 0
             guard action > 1 else { continue }
-            let modifiers = (settings["wvous-\(corner.rawValue)-modifier"] as? NSNumber)?.uint64Value ?? 0
+            let modifiers = (CFPreferencesCopyAppValue("wvous-\(corner.rawValue)-modifier" as CFString, dock) as? NSNumber)?.uint64Value ?? 0
             result[corner] = CornerSetting(action: action, modifiers: modifiers)
         }
         return result
@@ -61,16 +63,18 @@ struct HotCornerSupport {
         let bounds = CGDisplayBounds(CGMainDisplayID())
         return corner.isCovered(in: bounds, by: screens.map(\.bounds).filter { $0 != bounds })
     }
-    /// Exposed corners set both here and in System Settings, with the system's action:
-    /// the system fires them and this app's setting waits (HotCornerLayout.yielded). A
-    /// covered corner is never one: the system ignores it.
+    /// Exposed corners set both here and in System Settings, with how the system fires
+    /// them (its modifier keys and action): the system does, and this app's setting
+    /// waits (HotCornerLayout.yielded). A covered corner is never one: the system ignores it.
     static func conflicts(screens: [ScreenNode], configuration: BridgeConfiguration,
                           system: [ScreenCorner: CornerSetting]) -> [ScreenCorner: String] {
         var result: [ScreenCorner: String] = [:]
         for corner in ScreenCorner.allCases {
-            guard let own = configuration.corners?[corner.rawValue], own.action != 0,
+            // The same test read() applies: an action this app cannot name is not configured.
+            guard let own = configuration.corners?[corner.rawValue], CornerActions.name(own.action) != nil,
                   let theirs = system[corner], !isCovered(corner, screens: screens) else { continue }
-            result[corner] = CornerActions.name(theirs.action) ?? "动作 \(theirs.action)"
+            let keys = theirs.modifiers == 0 ? "" : "按住 \(HotCornerTarget.modifierLabel(theirs.modifiers)) "
+            result[corner] = keys + (CornerActions.name(theirs.action) ?? "其他动作")
         }
         return result
     }

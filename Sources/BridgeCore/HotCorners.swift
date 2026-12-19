@@ -53,12 +53,26 @@ public struct HotCornerLayout {
     public let targets: [HotCornerTarget]
     public let covered: Set<ScreenCorner>
     public let yielded: Set<ScreenCorner>
+    /// Every exposed corner System Settings uses, configured here or not: macOS stops
+    /// the pointer there and fires it.
+    public let systemFired: Set<ScreenCorner>
     public init(bounds: CGRect, targets: [HotCornerTarget], neighbors: [CGRect], system: Set<ScreenCorner> = []) {
         self.bounds = bounds
         let covered = Set(ScreenCorner.allCases.filter { $0.isCovered(in: bounds, by: neighbors) })
-        let yielded = Set(targets.map(\.corner)).intersection(system).subtracting(covered)
-        self.covered = covered; self.yielded = yielded
+        let systemFired = system.subtracting(covered)
+        let yielded = Set(targets.map(\.corner)).intersection(systemFired)
+        self.covered = covered; self.yielded = yielded; self.systemFired = systemFired
         self.targets = targets.filter { !yielded.contains($0.corner) }
+    }
+    /// The pointer is in the tip (`reach` points) of a corner the system fires. It must
+    /// stay there: whatever the routing says lies beyond that edge, moving it to a
+    /// neighbor would take the corner away from the system.
+    public func leftToSystem(at point: CGPoint, reach: Double) -> Bool {
+        guard bounds.contains(point) else { return false }
+        return systemFired.contains { corner in
+            let tip = corner.point(in: bounds)
+            return abs(point.x - tip.x) < reach && abs(point.y - tip.y) < reach
+        }
     }
     /// The configured corner whose trigger area (`reach` points from the corner itself)
     /// holds `point`, with its modifiers held. A pointer macOS has stopped there must
@@ -92,6 +106,17 @@ public struct HotCornerGate {
         self.bounds = bounds; self.targets = targets
         self.radius = max(0, min(radius, min(bounds.width, bounds.height) / 2))
         self.reach = reach.isFinite ? min(max(1, reach), self.radius) : min(Self.touchReach, self.radius)
+    }
+    /// A gate rebuilt because another corner changed (a display plugged in, a corner
+    /// handed to the system) must not let a corner the pointer still rests in fire
+    /// again. Latches carry over for the same display and an unchanged corner.
+    public mutating func keepLatches(of old: HotCornerGate) {
+        guard old.bounds == bounds else { return }
+        latched = old.latched.filter { corner in
+            guard let now = targets.first(where: { $0.corner == corner }),
+                  let before = old.targets.first(where: { $0.corner == corner }) else { return false }
+            return now.modifiers == before.modifiers && now.action == before.action
+        }
     }
     public mutating func rearmIfAway(point: CGPoint) {
         // Moving farther outside the main screen must not toggle Mission Control again.

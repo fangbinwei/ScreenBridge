@@ -126,5 +126,28 @@ func runDiagramChecks() -> Int {
         XCTAssertEqual(center.point.y, 167.5, accuracy: 0.01)
         if diagram.point(CGPoint(x: 9000, y: 9000)) != nil { XCTFail("Point off every display") }
     }
+    check("A display alone, or two that only touch at a corner, has no seam, line or landing") {
+        let alone = ScreenRouter(screens: [main], configuration: .init())
+        let picture = alone.diagram(from: "main")
+        if picture.screens.count != 1 || !picture.seams.isEmpty || !picture.lines.isEmpty { XCTFail("Lone display picture") }
+        for edge in [ScreenEdge.left, .right, .top, .bottom] {
+            if alone.pointerPreview(from: "main", at: 400, toward: edge, in: picture) != .noNeighbor { XCTFail("Landing on \(edge)") }
+        }
+        // Corner to corner: both are drawn, nothing joins them.
+        let diagonal = node("diagonal", 2048, 1152, 1080, 1920, 336, 597)
+        let apart = ScreenRouter(screens: [main, diagonal], configuration: .init()).diagram(from: "main")
+        if !apart.seams.isEmpty { XCTFail("Seam between displays that only touch at a corner") }
+    }
+    check("A hand-entered size that does not follow the pixels survives saving and still converts") {
+        var config = BridgeConfiguration()
+        config.sizes["dell"] = PhysicalSize(width: 400, height: 597)         // not 1080:1920
+        let saved = BridgeConfiguration.load(try? JSONEncoder().encode(config))
+        guard let size = saved.sizes["dell"] else { return XCTFail("Size lost") }
+        if abs(size.width - 400) > 0.001 || abs(size.height - 597) > 0.001 { XCTFail("Size changed: \(size)") }
+        var corrected = saved
+        corrected.correctCursor = true
+        let stretched = ScreenNode(id: "dell", bounds: dell.bounds, size: size)
+        if ScreenRouter(screens: [main, stretched], configuration: corrected).validation != nil { XCTFail("Stretched size refused") }
+    }
     return count
 }

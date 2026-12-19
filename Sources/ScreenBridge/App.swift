@@ -11,6 +11,11 @@ struct Display: Identifiable {
     let size: PhysicalSize
     /// The size came from the display's own EDID, not macOS's rougher estimate.
     var sizeFromEDID = false
+    /// macOS reported no size at all, so this one is a stand-in (300 mm tall).
+    var sizeGuessed = false
+    /// Good enough to convert with: the display's own data, or a system reading that is
+    /// real, in range and shaped like the pixels. Anything else needs the user's number.
+    var sizeTrusted: Bool { sizeFromEDID || (!sizeGuessed && size.valid && sizePlausible) }
     /// The size's shape matches the pixels (pixels are square), so it is plausible.
     var sizePlausible: Bool {
         guard bounds.width > 0, bounds.height > 0, size.height > 0 else { return false }
@@ -44,7 +49,8 @@ struct Display: Identifiable {
             }
             return Display(id: id, number: number, name: screen.localizedName,
                            bounds: bounds, size: PhysicalSize(width: width > 0 ? width : 300 * bounds.width / bounds.height,
-                                                            height: height > 0 ? height : 300))
+                                                            height: height > 0 ? height : 300),
+                           sizeGuessed: width <= 0 || height <= 0)
         }.sorted { $0.bounds.minX == $1.bounds.minX ? $0.bounds.minY < $1.bounds.minY : $0.bounds.minX < $1.bounds.minX }
     }
 }
@@ -184,7 +190,7 @@ enum ScreenBridgeApp {
             }
             let saved = BridgeConfiguration.load(UserDefaults.standard.data(forKey: "configuration"))
             print("Corner protection: \(saved.corner) pt")
-            let corners = HotCornerSupport.read(screens: nodes, configuration: saved)
+            let corners = HotCornerSupport.read(screens: nodes, configuration: saved, system: HotCornerSupport.systemCorners())
             print(corners.summary)
             for target in corners.targets {
                 print("Corner takeover: \(target.corner.rawValue) = \(CornerActions.name(target.action) ?? "?"), modifiers=\(target.modifiers)")

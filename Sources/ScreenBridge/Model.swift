@@ -63,7 +63,7 @@ final class Model: ObservableObject {
         // worse than not, so it stays off until the size is filled in.
         if stored == nil {
             let found = Display.all()
-            config.correctCursor = !found.isEmpty && found.allSatisfy { $0.sizeFromEDID || $0.sizePlausible }
+            config.correctCursor = !found.isEmpty && found.allSatisfy(\.sizeTrusted)
         }
         // First run with own hot corners: start from what System Settings has.
         if config.corners == nil { config.corners = HotCornerSupport.imported() }
@@ -79,8 +79,7 @@ final class Model: ObservableObject {
             let system = HotCornerSupport.systemCorners()
             if system != self.systemCorners {
                 self.systemCorners = system
-                // Hands the running session the corners it now leaves to, or takes back from, the system.
-                self.saveAndApply()
+                self.applyCorners()
             }
             let trusted = AXIsProcessTrusted()
             let granted = trusted && !self.trusted
@@ -122,7 +121,6 @@ final class Model: ObservableObject {
     }
     var router: ScreenRouter { ScreenRouter(screens: nodes, configuration: config) }
     var links: [ScreenLink] { router.links }
-    var cornerSummary: String { HotCornerSupport.read(screens: nodes, configuration: config).summary }
     /// No display at all (asleep, mid-replug) waits like an unusable setting; one
     /// display is fine: the corners work, crossing waits for a neighbor.
     var validation: String? { displays.isEmpty ? "未检测到显示器，显示器恢复后会自动继续。" : router.validation }
@@ -221,13 +219,12 @@ final class Model: ObservableObject {
         if let data = try? JSONEncoder().encode(config) { UserDefaults.standard.set(data, forKey: "configuration") }
         refreshGuides()
         refreshCornerZones()
-        // "Disable Screen Saver" must not outlive the corner that asked for it.
-        ScreenSaverHold.shared.release(unlessHeldBy: Set((config.corners ?? [:]).filter { $0.value.action == 6 }
-            .keys.compactMap(ScreenCorner.init(rawValue:))))
+        releaseStaleScreenSaverHold()
         if enabled {
             if let error = validation { pause(message: error) }
             else if !AXIsProcessTrusted() { pause(message: "辅助功能权限已撤销，已暂停。") }
             else {
+                engine.systemCorners = systemCorners
                 engine.router = router
                 if enabled { status = runningStatus }
             }
@@ -236,6 +233,21 @@ final class Model: ObservableObject {
             return start()
         }
         stateChanged?()
+    }
+    /// "Disable Screen Saver" must not outlive the corner that asked for it: one no
+    /// longer set to it, or one this app has handed to the system.
+    private func releaseStaleScreenSaverHold() {
+        let acting = HotCornerSupport.read(screens: nodes, configuration: config, system: systemCorners).targets
+        ScreenSaverHold.shared.release(unlessHeldBy: Set(acting.filter { $0.action == 6 }.map(\.corner)))
+    }
+    /// System Settings' hot corners changed: nothing of this app's own is saved or
+    /// redrawn, only who fires which corner.
+    private func applyCorners() {
+        refreshCornerZones()
+        releaseStaleScreenSaverHold()
+        guard enabled, validation == nil else { return }
+        engine.systemCorners = systemCorners
+        engine.router = router
     }
     func toggle() {
         // While waiting for the displays, the button is "暂停": cancel the automatic resume.
@@ -247,6 +259,7 @@ final class Model: ObservableObject {
     }
     private func start() {
         waitingForDisplays = false
+        engine.systemCorners = systemCorners
         engine.router = router
         enabled = engine.start()
         status = enabled ? runningStatus : "无法监听鼠标，请检查辅助功能权限后重新打开。"

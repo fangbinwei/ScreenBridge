@@ -285,5 +285,61 @@ func runHotCornerChecks() -> Int {
         let other = HotCornerLayout(bounds: main, targets: [target], neighbors: [], system: [.topLeft])
         if !other.yielded.isEmpty || other.targets.count != 1 { XCTFail("Unrelated system corner changed the layout") }
     }
+    check("A corner the system fires is recognized so a push into its tip is not sent to a neighbor") {
+        // The neighbor starts 100 pt lower: the top-right corner is exposed, and the row
+        // of its tip is beyond the neighbor's extent.
+        let neighbor = CGRect(x: 2048, y: 100, width: 1080, height: 1052)
+        let tip = CGPoint(x: 2047, y: 0)
+        // Whether or not this app also uses the corner, the system fires it there.
+        for targets in [[HotCornerTarget(corner: .topRight, modifiers: 0)], []] {
+            let layout = HotCornerLayout(bounds: main, targets: targets, neighbors: [neighbor], system: [.topRight])
+            if !layout.leftToSystem(at: tip, reach: 4) { XCTFail("System corner tip not recognized") }
+            if layout.leftToSystem(at: CGPoint(x: 2047, y: 30), reach: 4) { XCTFail("Edge beside the corner taken for it") }
+            if layout.leftToSystem(at: CGPoint(x: 2100, y: 0), reach: 4) { XCTFail("Off the main display") }
+        }
+        // Covered: the system ignores the corner, so nothing is left to it.
+        let covering = CGRect(x: 2048, y: -384, width: 1080, height: 1920)
+        let covered = HotCornerLayout(bounds: main, targets: [], neighbors: [covering], system: [.topRight])
+        if covered.leftToSystem(at: tip, reach: 4) { XCTFail("Covered corner left to the system") }
+        // Not a system corner at all.
+        let plain = HotCornerLayout(bounds: main, targets: [], neighbors: [neighbor], system: [])
+        if plain.leftToSystem(at: tip, reach: 4) { XCTFail("Corner the system does not use") }
+    }
+    check("One neighbor covering one corner: that corner stays here, the exposed one goes to the system") {
+        // Covers the top-right corner only; the bottom-right one is exposed.
+        let neighbor = CGRect(x: 2048, y: -384, width: 1080, height: 1000)
+        let targets = [HotCornerTarget(corner: .topRight, modifiers: 0), HotCornerTarget(corner: .bottomRight, modifiers: 0)]
+        let layout = HotCornerLayout(bounds: main, targets: targets, neighbors: [neighbor], system: [.topRight, .bottomRight])
+        if layout.yielded != [.bottomRight] { XCTFail("Yielded \(layout.yielded)") }
+        if layout.targets.map(\.corner) != [.topRight] { XCTFail("Targets \(layout.targets.map(\.corner))") }
+        if layout.protectedCorners(previous: CGPoint(x: 2040, y: 30), flags: 0) != [.topRight] { XCTFail("Protection") }
+        if !layout.leftToSystem(at: CGPoint(x: 2047, y: 1151), reach: 4) { XCTFail("Exposed system corner") }
+        if layout.leftToSystem(at: CGPoint(x: 2047, y: 0), reach: 4) { XCTFail("Covered corner left to the system") }
+    }
+    check("Rebuilding the gate for another corner keeps a corner that already fired from firing again") {
+        let left = HotCornerTarget(corner: .bottomLeft, modifiers: 0)
+        let right = HotCornerTarget(corner: .topRight, modifiers: 0)
+        var gate = HotCornerGate(bounds: main, targets: [left, right])
+        let rest = CGPoint(x: 0, y: 1151)
+        if gate.activation(previous: CGPoint(x: 8, y: 1140), point: rest, flags: 0) != .bottomLeft { XCTFail("Did not fire") }
+        // The top-right corner goes to the system while the pointer rests bottom-left.
+        var next = HotCornerGate(bounds: main, targets: [left])
+        next.keepLatches(of: gate)
+        if next.activation(previous: rest, point: CGPoint(x: 1, y: 1151), flags: 0) != nil { XCTFail("Fired again") }
+        // Leaving and coming back fires as usual.
+        _ = next.activation(previous: rest, point: CGPoint(x: 400, y: 700), flags: 0)
+        if next.activation(previous: CGPoint(x: 8, y: 1140), point: rest, flags: 0) != .bottomLeft { XCTFail("Did not rearm") }
+        // A different main display starts clean; so does a corner whose action changed.
+        var moved = HotCornerGate(bounds: CGRect(x: 0, y: 0, width: 1512, height: 982), targets: [left])
+        moved.keepLatches(of: gate)
+        if moved.activation(previous: CGPoint(x: 8, y: 970), point: CGPoint(x: 0, y: 981), flags: 0) != .bottomLeft {
+            XCTFail("Latch carried to another display")
+        }
+        var changed = HotCornerGate(bounds: main, targets: [HotCornerTarget(corner: .bottomLeft, modifiers: 0, action: 4)])
+        changed.keepLatches(of: gate)
+        if changed.activation(previous: rest, point: CGPoint(x: 1, y: 1151), flags: 0) != .bottomLeft {
+            XCTFail("Latch carried to a changed corner")
+        }
+    }
     return count
 }
