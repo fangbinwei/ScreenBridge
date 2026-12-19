@@ -39,6 +39,8 @@ struct CrossingDiagramView: View {
     let onPreview: (ArrangementPlan?) -> Void
     let onApply: (ArrangementPlan) -> Void
     let onCancel: () -> Void
+    /// One arrow key or VoiceOver adjustment, in millimeters along the display's seam.
+    let onStep: (ArrangementDrag, Double) -> Void
     /// The demonstration pointer once it has been moved; nil until then (the "drag me"
     /// hint shows), and ignored when its display is gone or was rearranged.
     @State private var walked: DiagramPointer?
@@ -71,6 +73,14 @@ struct CrossingDiagramView: View {
     @State private var moving: DisplayMove?
     /// Listens for ESC while a display is dragged.
     @State private var escapeMonitor: Any?
+    /// The display the arrow keys move (macOS 14 and later): clicked, not dragged.
+    @State private var selected: String?
+    /// The hand this view has put on the cursor stack.
+    private enum Hand { case none, open, closed }
+    @State private var hand = Hand.none
+    /// Where the real pointer is over the picture, and how large the picture is.
+    @State private var hover: CGPoint?
+    @State private var pictureSize = CGSize.zero
 
     private var mainScreen: CrossingDiagram.Screen? { diagram.screens.first { $0.id == main } }
     /// Starts on the main display, between two guide lines so it does not sit on one.
@@ -125,13 +135,40 @@ struct CrossingDiagramView: View {
                                                  highlighted: highlighted)
                     if let candidate {
                         // The move is the subject: no pointer, no landings.
-                        painter.arrangement = (candidate.drag.branch, arrangementLabel(candidate).map { (candidate.drag.screen, $0) }, nil, [:])
+                        painter.arrangement = (candidate.drag.branch, arrangementLabel(candidate).map { (candidate.drag.screen, $0) }, selected, [:])
                     } else {
-                        // A display alone has nowhere to land: no pointer.
-                        if !diagram.seams.isEmpty { painter.pointer = (pointer, previews, focused, walked == nil) }
-                        if hinting { painter.arrangement = ([], nil, nil, dragHints) }
+                        // A display alone has nowhere to land: no pointer. Its ring shows
+                        // while the keys are its own.
+                        if !diagram.seams.isEmpty { painter.pointer = (pointer, previews, focused && selected == nil, walked == nil) }
+                        if hinting || selected != nil { painter.arrangement = ([], nil, selected, hinting ? dragHints : [:]) }
                     }
                     painter.draw(in: &context)
+                }
+                // What VoiceOver finds in the picture: the pointer, and each display that
+                // can be moved.
+                .accessibilityLabel("显示器示意图")
+                .accessibilityChildren {
+                    if !diagram.seams.isEmpty {
+                        Rectangle()
+                            .accessibilityLabel("演示指针")
+                            .accessibilityValue(accessibilityValue)
+                            .accessibilityAction(named: "往上移") { nudge(0, -0.05) }
+                            .accessibilityAction(named: "往下移") { nudge(0, 0.05) }
+                            .accessibilityAction(named: "往左移") { nudge(-0.05, 0) }
+                            .accessibilityAction(named: "往右移") { nudge(0.05, 0) }
+                    }
+                    ForEach(draggable, id: \.screen) { drag in
+                        Rectangle()
+                            .accessibilityLabel("\(name(drag.screen)) 相对 \(name(drag.parent))")
+                            .accessibilityValue(positionText(drag))
+                            .accessibilityAdjustableAction { direction in
+                                switch direction {
+                                case .increment: onStep(drag, 1)
+                                case .decrement: onStep(drag, -1)
+                                @unknown default: break
+                                }
+                            }
+                    }
                 }
                 .contentShape(Rectangle())
                 .allowsHitTesting(!diagram.seams.isEmpty)
@@ -146,9 +183,13 @@ struct CrossingDiagramView: View {
                         if !dragging && moving == nil {
                             guard !diagram.seams.isEmpty else { return }
                             dragStart = value.startLocation
+                            pictureSize = proxy.size
                             // A write is settling: this press does nothing, to its end.
                             guard !busy else { interrupted = dragStart; return }
-                            if let grabbed = display(at: value.startLocation, in: proxy.size) {
+                            let grabbed = display(at: value.startLocation, in: proxy.size)
+                            // A press elsewhere lets go of the selected display.
+                            if selected != grabbed?.drag.screen { selected = nil }
+                            if let grabbed {
                                 beginMove(grabbed.drag, scale: grabbed.scale, at: value.startLocation)
                             } else {
                                 dragging = true
@@ -173,6 +214,14 @@ struct CrossingDiagramView: View {
                         lastDrag = value.location
                     }
                     .onEnded { _ in release() })
+                .onContinuousHover(coordinateSpace: .local) { phase in
+                    pictureSize = proxy.size
+                    switch phase {
+                    case .active(let location): hover = location
+                    case .ended: hover = nil
+                    }
+                    updateHand()
+                }
             }
             .frame(height: DiagramLayout.height)
             // A display alone has no seam: nothing is corrected and there is no reference point.
@@ -192,7 +241,7 @@ struct CrossingDiagramView: View {
                 }
             }
             // Switching panes leaves nothing half made: no move, no step waiting to be applied.
-            .onDisappear { endDrag(); endMove(); onCancel() }
+            .onDisappear { endDrag(); endMove(); hover = nil; selected = nil; show(.none); onCancel() }
             // A drag can stop without ending: the window closed under it (the pane
             // outlives its window), another app came forward, the last neighbor was
             // unplugged. Each must give the real pointer back.
@@ -214,16 +263,14 @@ struct CrossingDiagramView: View {
             }
             .onChange(of: drags) { now in
                 if let move = moving, now[move.drag.screen] != .success(move.drag) { interrupt() }
+                // The selected display cannot be moved any more.
+                if let selected, (try? now[selected]?.get()) == nil { self.selected = nil }
+                updateHand()
             }
-            .modifier(PointerKeys(focused: $focused, enabled: !diagram.seams.isEmpty) { dx, dy in nudge(dx, dy) })
-            .accessibilityElement()
-            .accessibilityHidden(diagram.seams.isEmpty)
-            .accessibilityLabel("演示指针")
-            .accessibilityValue(accessibilityValue)
-            .accessibilityAction(named: "往上移") { nudge(0, -0.05) }
-            .accessibilityAction(named: "往下移") { nudge(0, 0.05) }
-            .accessibilityAction(named: "往左移") { nudge(-0.05, 0) }
-            .accessibilityAction(named: "往右移") { nudge(0.05, 0) }
+            .onChange(of: busy) { _ in updateHand() }
+            // The keys go elsewhere: nothing stays selected for them.
+            .onChange(of: focused) { has in if !has { selected = nil } }
+            .modifier(PictureKeys(focused: $focused, enabled: !diagram.seams.isEmpty) { key, shift in press(key, shift: shift) })
             ForEach(notes, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
         }
     }
@@ -247,6 +294,7 @@ struct CrossingDiagramView: View {
         lastDrag = nil
         walked?.rest()
         if dragging { dragging = false; NSCursor.unhide() }
+        updateHand()
     }
     /// The gesture is over: it ended (`release` deals with that) or was cancelled.
     private func endPress() {
@@ -267,7 +315,14 @@ struct CrossingDiagramView: View {
         interrupted = nil
         guard let move = moving else { return }
         endMove()
-        if let plan = move.plan, !plan.changesNothing { onApply(plan) } else { onCancel() }
+        if let plan = move.plan, !plan.changesNothing { return onApply(plan) }
+        onCancel()
+        // Pressed and let go without moving: the arrow keys are this display's now.
+        // Before macOS 14 no key would reach the picture, so nothing is selected there.
+        if move.plan == nil, #available(macOS 14.0, *) {
+            selected = move.drag.screen
+            focused = true
+        }
     }
     /// Something took the drag away while the button may still be down (the window
     /// closed, another app came forward, the displays changed, ESC): the rest of that
@@ -276,6 +331,10 @@ struct CrossingDiagramView: View {
         if dragging || moving != nil { interrupted = dragStart }
         endDrag()
         endMove()
+        // The window may be gone from under the pointer without a word: no hand is
+        // left on the cursor, and none comes back until the pointer moves over the picture.
+        hover = nil
+        show(.none)
         onCancel()
     }
 
@@ -300,11 +359,73 @@ struct CrossingDiagramView: View {
             interrupt()
             return nil
         }
+        updateHand()
     }
     private func endMove() {
         moving = nil
         if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
         escapeMonitor = nil
+        updateHand()
+    }
+
+    // MARK: Cursor, keys and VoiceOver for the displays
+
+    /// The one place the cursor stack is touched: what was pushed is popped before the
+    /// next is pushed, so the stack is left as it was found.
+    private func show(_ next: Hand) {
+        guard next != hand else { return }
+        if hand != .none { NSCursor.pop() }
+        switch next {
+        case .open: NSCursor.openHand.push()
+        case .closed: NSCursor.closedHand.push()
+        case .none: break
+        }
+        hand = next
+    }
+    /// Closed while a display is dragged, wherever the pointer is; open over a display
+    /// that can be dragged; nothing over the demonstration pointer or while a write settles.
+    private func updateHand() {
+        if moving != nil { return show(.closed) }
+        guard !busy, !dragging, let hover, display(at: hover, in: pictureSize) != nil else { return show(.none) }
+        show(.open)
+    }
+    /// The displays that can be dragged, in the order they are drawn.
+    private var draggable: [ArrangementDrag] {
+        diagram.screens.compactMap { try? drags[$0.id]?.get() }
+    }
+    /// Where a display is against its parent, in words.
+    private func positionText(_ drag: ArrangementDrag) -> String {
+        let position = candidate?.drag.screen == drag.screen ? candidate?.position ?? .nan : router.position(of: drag)
+        let center = drag.centerOffset(at: position)
+        guard center.isFinite, abs(center) >= 0.05 else { return "中心对齐" }
+        let amount = abs(center).formatted(.number.precision(.fractionLength(0...1)))
+        return "中心\(drag.vertical ? (center > 0 ? "靠右" : "靠左") : (center > 0 ? "低" : "高")) \(amount) 毫米"
+    }
+    /// An arrow key or ESC with the picture focused. True: the key was used.
+    private func press(_ key: PictureKey, shift: Bool) -> Bool {
+        guard let selected, case .success(let drag)? = drags[selected] else {
+            // Nothing selected: the arrows walk the demonstration pointer, 1% of its display.
+            switch key {
+            case .up: nudge(0, -0.01)
+            case .down: nudge(0, 0.01)
+            case .left: nudge(-0.01, 0)
+            case .right: nudge(0.01, 0)
+            case .escape: return false
+            }
+            return true
+        }
+        let amount: Double = shift ? 10 : 1
+        switch key {
+        case .escape:
+            self.selected = nil
+            onCancel()
+        // Only along its seam; the other two arrows do nothing.
+        case .up: if !drag.vertical { onStep(drag, -amount) }
+        case .down: if !drag.vertical { onStep(drag, amount) }
+        case .left: if drag.vertical { onStep(drag, -amount) }
+        case .right: if drag.vertical { onStep(drag, amount) }
+        }
+        return true
     }
     /// Where the moved display has come to, when that is worth saying.
     private func arrangementLabel(_ plan: ArrangementPlan) -> String? {
@@ -352,29 +473,37 @@ struct CrossingDiagramView: View {
     }
 }
 
-/// Arrow keys move the demonstration pointer 1% of its display at a time while it has keyboard focus.
-/// The ring is drawn around the pointer itself; the system's would surround the whole
+/// Arrow keys and ESC for the picture while it has keyboard focus: they move the selected
+/// display, or else the demonstration pointer. `onMoveCommand` would not do: it never
+/// reports ⇧ with an arrow, nor ESC.
+/// The ring is drawn in the picture itself; the system's would surround the whole
 /// picture. Before macOS 14 that ring cannot be turned off, so the picture stays out of
-/// the key loop there and VoiceOver's actions move the pointer.
-private struct PointerKeys: ViewModifier {
+/// the key loop there: VoiceOver's actions and the rows' fields and steppers do the same.
+private struct PictureKeys: ViewModifier {
     var focused: FocusState<Bool>.Binding
     /// A display alone draws no pointer: nothing to focus or move.
     let enabled: Bool
-    let nudge: (CGFloat, CGFloat) -> Void
+    /// The key, and whether ⇧ is down. True: the key was used.
+    let press: (PictureKey, Bool) -> Bool
     func body(content: Content) -> some View {
         if #available(macOS 14.0, *) {
             content.focusable(enabled).focused(focused).focusEffectDisabled()
-                .onMoveCommand { direction in
-                    switch direction {
-                    case .up: nudge(0, -0.01)
-                    case .down: nudge(0, 0.01)
-                    case .left: nudge(-0.01, 0)
-                    case .right: nudge(0.01, 0)
-                    default: break
+                .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .escape]) { event in
+                    let key: PictureKey
+                    switch event.key {
+                    case .upArrow: key = .up
+                    case .downArrow: key = .down
+                    case .leftArrow: key = .left
+                    case .rightArrow: key = .right
+                    case .escape: key = .escape
+                    default: return .ignored
                     }
+                    return press(key, event.modifiers.contains(.shift)) ? .handled : .ignored
                 }
         } else {
             content
         }
     }
 }
+/// The keys the picture answers to.
+private enum PictureKey { case up, down, left, right, escape }

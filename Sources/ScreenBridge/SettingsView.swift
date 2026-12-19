@@ -118,7 +118,8 @@ struct CrossingPane: View {
                                             drags: model.drags, candidate: model.candidate,
                                             previewDiagram: model.previewRouter?.diagram(from: main),
                                             busy: model.arranging, hinting: model.needsArrangementHint,
-                                            onPreview: model.preview, onApply: model.apply, onCancel: model.cancelArrangement)
+                                            onPreview: model.preview, onApply: model.apply, onCancel: model.cancelArrangement,
+                                            onStep: model.step)
                         // What the last move came to when not as asked, and what kind of build this is.
                         if let notice = model.arrangementNotice {
                             Text(notice).font(.caption).foregroundStyle(.orange)

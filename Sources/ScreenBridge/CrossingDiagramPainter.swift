@@ -159,6 +159,11 @@ struct DiagramPainter {
             context.draw(label, at: CGPoint(x: box.midX, y: box.midY), anchor: .center)
         }
         if let arrangement {
+            // The display the arrow keys move: the ring the demonstration pointer has
+            // when the keys are its own.
+            if let selected = arrangement.selected, let frame = frames[selected] {
+                context.stroke(Path(roundedRect: frame.insetBy(dx: -3, dy: -3), cornerRadius: 7), with: .color(.accentColor), lineWidth: 2)
+            }
             for (screen, hint) in arrangement.hints where arrangement.label?.screen != screen { plate(hint, on: screen) }
             if let label = arrangement.label { plate(label.text, on: label.screen) }
         }
