@@ -21,14 +21,24 @@ final class CursorEngine {
         }
     }
 
+    /// True while the display arrangement is being changed: pointer events pass untouched
+    /// and corner actions already queued are dropped. The setter returns once the event
+    /// thread is past any placement, so none can land in an arrangement that is moving.
+    var passthrough = false {
+        didSet {
+            guard passthrough != oldValue else { return }
+            session?.passthrough(passthrough)
+        }
+    }
+
     func start() -> Bool {
         stop()
         guard let router else { return false }
         let token = generation
         let corners = HotCornerSupport.read(screens: router.screens, configuration: router.configuration, system: systemCorners)
-        let next = CursorSession(router: router, corners: corners, activateCorner: { [weak self] target, bounds in
+        let next = CursorSession(router: router, corners: corners, passthrough: passthrough, activateCorner: { [weak self] target, bounds in
             DispatchQueue.main.async {
-                guard let self, self.generation == token else { return }
+                guard let self, self.generation == token, !self.passthrough else { return }
                 CornerActions.perform(target, in: bounds)
             }
         }) { [weak self] message in
@@ -65,6 +75,8 @@ private final class CursorSession {
     // The fields below are used only on this session's run-loop thread.
     private var pointerConnection: UInt32 = 0
     private var pendingPlacement: (point: CGPoint, time: UInt64)?
+    /// Every event passes untouched: the display arrangement is being changed.
+    private var passing: Bool
     private var continuity = PointerContinuity()
     private let eventClock: PointerEventClock = {
         var timebase = mach_timebase_info_data_t()
@@ -86,9 +98,12 @@ private final class CursorSession {
     private var timeoutTimes: [CFAbsoluteTime] = []
     private var timeoutRecoveries = 0, buttonResyncs = 0, configurationUpdates = 0
 
-    init(router: ScreenRouter, corners: HotCornerSupport, activateCorner: @escaping (HotCornerTarget, CGRect) -> Void,
-         failure: @escaping (String) -> Void) {
+    /// `passthrough` is the starting state: the tap is enabled before `start()` returns,
+    /// so a session started during a display write must never route an event.
+    init(router: ScreenRouter, corners: HotCornerSupport, passthrough: Bool,
+         activateCorner: @escaping (HotCornerTarget, CGRect) -> Void, failure: @escaping (String) -> Void) {
         self.router = router
+        self.passing = passthrough
         self.cornerSupport = corners
         self.hotCorners = HotCornerGate(bounds: corners.bounds, targets: corners.targets,
                                     radius: max(router.configuration.corner, router.configuration.trigger),
@@ -164,6 +179,25 @@ private final class CursorSession {
         }
         CFRunLoopWakeUp(loop)
         return true
+    }
+
+    /// Stop routing (true) or take it up again (false) on the event thread. Waits for
+    /// the switch, half a second at most, so the caller knows no placement is under way.
+    func passthrough(_ on: Bool) {
+        let switched = DispatchSemaphore(value: 0)
+        lifecycle.lock()
+        guard let loop, !stopping else { lifecycle.unlock(); return }
+        CFRunLoopPerformBlock(loop, CFRunLoopMode.commonModes.rawValue) { [self] in
+            passing = on
+            pendingPlacement = nil
+            // A held corner must not pull the pointer back once the write is over. The
+            // latches of corners that fired stay, so a resting pointer does not fire again.
+            if on { cornerBarrier.clear() } else { resetMotionState() }
+            switched.signal()
+        }
+        CFRunLoopWakeUp(loop)
+        lifecycle.unlock()
+        _ = switched.wait(timeout: .now() + 0.5)
     }
 
     /// Forget a placement or burst that may describe a previous layout or a lost
@@ -280,6 +314,11 @@ private final class CursorSession {
                 if type == .otherMouseDown { pressedButtons |= bit } else { pressedButtons &= ~bit }
             }
         default: break
+        }
+        // The arrangement is moving under the pointer: nothing is routed, held or fired.
+        if passing {
+            continuity = PointerContinuity(previous: event.location)
+            return Unmanaged.passUnretained(event)
         }
         // A button release can be missed (lock screen, sleep, device unplugged while
         // pressed). Moves without a drag type are rare while a button is down, so

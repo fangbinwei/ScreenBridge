@@ -183,6 +183,9 @@ enum ScreenBridgeApp {
             for display in displays {
                 print("\(display.name): id=\(display.number), bounds=\(display.bounds), size=\(display.size.width)×\(display.size.height) mm")
             }
+            for display in SystemArranger().read() {
+                print("Arrangement: \(display.id) origin=(\(Int(display.bounds.minX)), \(Int(display.bounds.minY))) main=\(display.main) mirrored=\(display.mirrored) mode=\(display.mode)")
+            }
             let nodes = displays.map { ScreenNode(id: $0.id, bounds: $0.bounds, size: $0.size) }
             for link in Topology.links(nodes) {
                 let a = displays.first { $0.id == link.first.id }!.name
