@@ -271,5 +271,270 @@ func runArrangementChecks() -> Int {
         expect(with.plan(dell, to: with.position(of: dell) + 30) == without.plan(same, to: without.position(of: same) + 30),
                "nor does where it goes")
     }
+
+    // MARK: Judging a write: journal, transaction, undo state, display-set signature
+
+    func arranged(_ nodes: [ScreenNode], main: String) -> [ArrangedDisplay] {
+        nodes.map { ArrangedDisplay(id: $0.id, bounds: $0.bounds, main: $0.id == main, mode: "m") }.sorted { $0.id < $1.id }
+    }
+    /// The displays with some of them at other origins.
+    func placed(_ displays: [ArrangedDisplay], _ origins: [String: CGPoint]) -> [ArrangedDisplay] {
+        displays.map { display in
+            var moved = display
+            if let origin = origins[display.id] { moved.bounds.origin = origin }
+            return moved
+        }
+    }
+    /// What was read back, as the router sees it: the fixture's sizes, the bounds read.
+    func nodes(_ displays: [ArrangedDisplay], like fixture: [ScreenNode]) -> [ScreenNode] {
+        displays.compactMap { display in
+            fixture.first { $0.id == display.id }.map { ScreenNode(id: display.id, bounds: display.bounds, size: $0.size) }
+        }
+    }
+    let deskRouter = on(desk)
+    let deskNow = arranged(desk, main: "main")
+    guard let deskDell = drag(deskRouter, "dell", main: "main") else { return count }
+    let deskPlan = deskRouter.plan(deskDell, to: deskRouter.position(of: deskDell) + 30)
+    let deskJournal = ArrangementJournal(baseline: deskNow, planned: deskPlan.origins,
+                                         seam: .init(link: "h:main:dell", origin: deskPlan.seamOrigin))
+    let apart = placed(deskNow, ["dell": CGPoint(x: 2048, y: 3000)])
+    /// A transaction over a fake that starts at the desk.
+    func makeTransaction(_ journal: ArrangementJournal = deskJournal) -> (ArrangementTransaction, FakeArranger) {
+        let fake = FakeArranger(deskNow)
+        return (ArrangementTransaction(journal: journal, arranger: fake), fake)
+    }
+    /// The answers of this many polls.
+    func polls(_ transaction: ArrangementTransaction, _ times: Int) -> [ArrangementResult?] {
+        (0..<times).map { _ in transaction.poll() }
+    }
+    func nils(_ times: Int) -> [ArrangementResult?] { Array(repeating: nil, count: times) }
+
+    check("A write that lands as asked stores the remainder") {
+        let (transaction, fake) = makeTransaction()
+        expect(transaction.begin(), "the arrangement is the one planned for")
+        expect(polls(transaction, 3) == [nil, nil, .applied], "three equal reads settle it")
+        expect(fake.writes.count == 1, "one write, got \(fake.writes.count)")
+        let completed = deskJournal.completing(BridgeConfiguration(), screens: nodes(fake.read(), like: desk))
+        XCTAssertEqual(completed.pairs["h:main:dell"]?.offset ?? .nan, deskPlan.offset, accuracy: 1e-9)
+    }
+    check("A nudge by the system is absorbed, the display stays where the picture has it") {
+        let (transaction, fake) = makeTransaction()
+        fake.react = { origins, displays in
+            var nudged = origins
+            nudged["dell"]?.y += 1
+            nudged["mac"] = CGPoint(x: -1512, y: 86)
+            return [placed(displays, nudged)]
+        }
+        expect(transaction.begin(), "begins")
+        expect(polls(transaction, 3).last == .applied, "a point off is still what was asked")
+        let screens = nodes(fake.read(), like: desk)
+        let router = ScreenRouter(screens: screens, configuration: deskJournal.completing(BridgeConfiguration(), screens: screens))
+        guard let dell = drag(router, "dell", main: "main") else { return }
+        XCTAssertEqual(router.position(of: dell), deskPlan.position, accuracy: 1e-9)
+    }
+    check("Displays still moving are waited for") {
+        let (transaction, fake) = makeTransaction()
+        fake.react = { origins, displays in
+            let midway = placed(displays, ["dell": CGPoint(x: 2048, y: -380)])
+            return [displays, midway, midway, placed(displays, origins)]
+        }
+        expect(transaction.begin(), "begins")
+        expect(polls(transaction, 6) == nils(5) + [.applied], "not judged while it moves")
+        expect(fake.writes.count == 1, "one write")
+    }
+    check("A refusal changes nothing") {
+        let (refusing, fake) = makeTransaction()
+        fake.refused = [1]
+        expect(!refusing.begin() && fake.read() == deskNow, "the system said no")
+        let (ignored, idle) = makeTransaction()
+        idle.react = { _, displays in [displays] }
+        expect(ignored.begin(), "accepted")
+        expect(polls(ignored, 10) == nils(9) + [.refused], "given time to start before it counts as a refusal")
+    }
+    check("Elsewhere but whole: shown as it is, nothing stored") {
+        let (transaction, fake) = makeTransaction()
+        fake.react = { origins, displays in
+            var elsewhere = origins
+            elsewhere["dell"]?.y += 50
+            return [placed(displays, elsewhere)]
+        }
+        expect(transaction.begin(), "begins")
+        expect(polls(transaction, 3).last == .different, "beside the main display, but not where asked")
+    }
+    check("A result that leaves displays apart is rolled back once") {
+        let (transaction, fake) = makeTransaction()
+        fake.react = { origins, displays in [fake.writes.count == 1 ? apart : placed(displays, origins)] }
+        expect(transaction.begin(), "begins")
+        expect(polls(transaction, 6) == nils(5) + [.rolledBack], "put back and checked again")
+        expect(fake.writes.count == 2, "one rollback, got \(fake.writes.count) writes")
+        expect(fake.writes.last == ["mac": CGPoint(x: -1512, y: 85), "dell": CGPoint(x: 2048, y: -384)], "back to the baseline")
+
+        let (stuck, stubborn) = makeTransaction()
+        stubborn.react = { _, _ in [apart] }
+        expect(stuck.begin(), "begins")
+        expect(polls(stuck, 13) == nils(12) + [.broken], "the rollback is given time before it counts as failed")
+        expect(stubborn.writes.count == 2, "never a third write")
+    }
+    check("A slow rollback is waited for") {
+        let (transaction, fake) = makeTransaction()
+        fake.react = { origins, displays in
+            fake.writes.count == 1 ? [apart] : Array(repeating: apart, count: 5) + [placed(displays, origins)]
+        }
+        expect(transaction.begin(), "begins")
+        expect(polls(transaction, 11) == nils(10) + [.rolledBack], "three reads apart, five more, then three at the baseline")
+    }
+    check("A refused rollback is broken at once") {
+        let (transaction, fake) = makeTransaction()
+        fake.react = { _, _ in [apart] }
+        fake.refused = [2]
+        expect(transaction.begin(), "begins")
+        expect(polls(transaction, 3) == [nil, nil, .broken], "nothing more to try")
+        expect(fake.writes.count == 2, "the rollback was asked for once")
+    }
+    check("Out of patience during a rollback, it is judged against the baseline") {
+        var changed = deskNow
+        changed[0].mode = "other"
+        for (after, result) in [(deskNow, ArrangementResult.rolledBack), (apart, .broken), (changed, .broken)] {
+            let (transaction, fake) = makeTransaction()
+            fake.react = { _, _ in [fake.writes.count == 1 ? apart : after] }
+            expect(transaction.begin(), "begins")
+            expect(polls(transaction, 3) == nils(3), "the rollback has been written")
+            expect(transaction.finish() == result, "expected \(result)")
+            expect(fake.writes.count == 2, "finishing writes nothing")
+        }
+    }
+    check("A plan made for another arrangement is not written") {
+        let fake = FakeArranger(placed(deskNow, ["dell": CGPoint(x: 2048, y: -374)]))
+        let transaction = ArrangementTransaction(journal: deskJournal, arranger: fake)
+        expect(!transaction.begin() && fake.writes.isEmpty, "the arrangement changed under the plan")
+    }
+    check("After a crash the journal decides without writing") {
+        let landed = placed(deskNow, deskPlan.origins)
+        expect(deskJournal.outcome(after: landed) == .applied, "the write had landed")
+        let completed = deskJournal.completing(BridgeConfiguration(), screens: nodes(landed, like: desk))
+        XCTAssertEqual(completed.pairs["h:main:dell"]?.offset ?? .nan, deskPlan.offset, accuracy: 1e-9)
+        expect(deskJournal.outcome(after: deskNow) == .refused, "it had not")
+        var elsewhere = deskPlan.origins
+        elsewhere["dell"]?.y += 50
+        expect(deskJournal.outcome(after: placed(deskNow, elsewhere)) == .different, "someone moved it since")
+        expect(deskJournal.outcome(after: deskNow.filter { $0.id != "mac" }) == .broken, "a display is gone")
+        expect(deskJournal.outcome(after: placed(deskNow, ["dell": CGPoint(x: 1000, y: 0)])) == .broken, "displays on top of each other")
+        // A restore to an arrangement with other seams, read back untouched.
+        let restore = ArrangementJournal(baseline: deskNow, planned: ["dell": CGPoint(x: 2048, y: 3000)])
+        expect(restore.outcome(after: deskNow) == .refused, "nothing happened: a refusal, not damage")
+    }
+    check("An offset-only change needs no write") {
+        let journal = ArrangementJournal(baseline: deskNow, planned: ["dell": CGPoint(x: 2048, y: -384)],
+                                         seam: .init(link: "h:main:dell", origin: -130.9))
+        let (transaction, fake) = makeTransaction(journal)
+        expect(!journal.moves && transaction.begin() && fake.writes.isEmpty, "nothing to tell the system")
+        expect(polls(transaction, 3).last == .applied, "and it counts as done")
+    }
+    check("Undo goes back to the snapshot, calibration included") {
+        let moved = placed(deskNow, ["dell": CGPoint(x: 2048, y: -344), "mac": CGPoint(x: -1512, y: 100)])
+        var snapshot = ArrangementSnapshot(displays: deskNow, calibrations: Calibrations(links: ["h:main:dell"], pairs: [:]))
+        let journal = snapshot.journal(from: moved)
+        expect(journal.baseline == moved, "judged against what is there now")
+        expect(journal.planned == ["mac": CGPoint(x: -1512, y: 85), "dell": CGPoint(x: 2048, y: -384)], "every display but the main one goes back")
+        var config = BridgeConfiguration()
+        config.pairs["h:main:dell"] = PairCalibration(offset: 0.1)
+        config.pairs["h:mac:main"] = PairCalibration(offset: 3)
+        let cleared = journal.completing(config, screens: desk)
+        expect(cleared.pairs["h:main:dell"] == nil, "a seam that had no calibration has none again")
+        expect(cleared.pairs["h:mac:main"] == PairCalibration(offset: 3), "other seams are left alone")
+        snapshot.calibrations.pairs["h:main:dell"] = PairCalibration(offset: 12)
+        expect(snapshot.journal(from: moved).completing(config, screens: desk).pairs["h:main:dell"] == PairCalibration(offset: 12),
+               "a calibration it had comes back")
+    }
+    func snapshot(_ displays: [ArrangedDisplay], _ pairs: [String: PairCalibration] = [:]) -> ArrangementSnapshot {
+        ArrangementSnapshot(displays: displays, calibrations: Calibrations(links: ["h:mac:main", "h:main:dell"], pairs: pairs))
+    }
+    check("Undo is void once something else changed the arrangement") {
+        var undo = ArrangementUndo()
+        let moved = placed(deskNow, deskPlan.origins)
+        expect(!undo.available(now: snapshot(moved)), "nothing to go back to yet")
+        undo.rebase(snapshot(deskNow))
+        expect(!undo.available(now: snapshot(moved)), "this app has changed nothing")
+        undo.wrote(moved)
+        expect(undo.available(now: snapshot(moved)), "this app's own change can be undone")
+        var outside = deskPlan.origins
+        outside["dell"]?.y += 1
+        expect(!undo.available(now: snapshot(placed(deskNow, outside))), "a change from outside is not this app's to undo")
+        undo.rebase(snapshot(moved))
+        expect(!undo.available(now: snapshot(moved)), "a new starting point")
+    }
+    check("Nothing to undo after moving there and back") {
+        var undo = ArrangementUndo()
+        undo.rebase(snapshot(deskNow))
+        undo.wrote(deskNow)
+        expect(!undo.available(now: snapshot(deskNow)), "it is where it started")
+        expect(undo.available(now: snapshot(deskNow, ["h:main:dell": PairCalibration(offset: 0.5)])), "an offset-only change can be undone")
+    }
+    check("No calibration and an automatic one without offset are the same") {
+        let plain = snapshot(deskNow)
+        expect(plain.same(as: snapshot(deskNow, ["h:main:dell": PairCalibration()])), "an automatic pair without offset says nothing")
+        expect(plain.same(as: snapshot(deskNow, ["h:main:dell": PairCalibration(offset: 1e-12)])), "rounding dust")
+        expect(!plain.same(as: snapshot(deskNow, ["h:main:dell": PairCalibration(offset: 0.5)])), "an offset")
+        expect(!plain.same(as: snapshot(deskNow, ["h:main:dell": PairCalibration(alignment: "start")])), "an old alignment mode")
+        expect(!plain.same(as: snapshot(placed(deskNow, ["dell": CGPoint(x: 2048, y: -383)]))), "a display a point away")
+    }
+    check("A snapshot fits only the same displays in the same modes") {
+        let kept = snapshot(deskNow)
+        expect(kept.restorable(onto: placed(deskNow, deskPlan.origins)), "moved displays can be put back")
+        var mode = deskNow; mode[0].mode = "other"
+        var mirrored = deskNow; mirrored[0].mirrored = true
+        let otherMain = deskNow.map { ArrangedDisplay(id: $0.id, bounds: $0.bounds, main: $0.id == "dell", mode: $0.mode) }
+        for (changed, why) in [(mode, "a mode changed"), (deskNow.filter { $0.id != "mac" }, "a display is gone"),
+                               (otherMain, "another main display"), (mirrored, "mirroring")] {
+            expect(!kept.restorable(onto: changed), why)
+        }
+        expect(!snapshot(mirrored).restorable(onto: deskNow), "a snapshot taken while mirroring")
+    }
+    check("A display set is told apart by its displays, modes and main display") {
+        let signature = ArrangementSet.signature(deskNow)
+        expect(!signature.isEmpty, "three displays make a set")
+        expect(ArrangementSet.signature(Array(deskNow.reversed())) == signature, "in any order")
+        expect(ArrangementSet.signature(placed(deskNow, deskPlan.origins)) == signature, "wherever they are")
+        var mode = deskNow; mode[0].mode = "other"
+        expect(ArrangementSet.signature(mode) != signature, "another mode is another set")
+        let otherMain = deskNow.map { ArrangedDisplay(id: $0.id, bounds: $0.bounds, main: $0.id == "dell", mode: $0.mode) }
+        expect(ArrangementSet.signature(otherMain) != signature, "another main display is another set")
+        var mirrored = deskNow; mirrored[0].mirrored = true
+        expect(ArrangementSet.signature([deskNow[0]]).isEmpty && ArrangementSet.signature(mirrored).isEmpty, "one display, or mirroring: no set")
+    }
     return count
+}
+
+/// Stands in for the system: accepts or refuses a write, and shows whatever a check
+/// tells it to on the reads that follow.
+final class FakeArranger: DisplayArranger {
+    var displays: [ArrangedDisplay]
+    /// Which calls of `write`, counted from 1, it refuses.
+    var refused: Set<Int> = []
+    /// Every call of `write`.
+    var writes: [[String: CGPoint]] = []
+    /// The arrangements successive reads return after an accepted write, the last one
+    /// repeating. Unless set: the origins as asked.
+    var react: ([String: CGPoint], [ArrangedDisplay]) -> [[ArrangedDisplay]] = { origins, displays in
+        [displays.map { display in
+            var moved = display
+            if let origin = origins[display.id] { moved.bounds.origin = origin }
+            return moved
+        }]
+    }
+    private var coming: [[ArrangedDisplay]] = []
+    init(_ displays: [ArrangedDisplay]) { self.displays = displays }
+    func read() -> [ArrangedDisplay] {
+        if let next = coming.first {
+            displays = next
+            if coming.count > 1 { coming.removeFirst() }
+        }
+        return displays.sorted { $0.id < $1.id }
+    }
+    func write(_ origins: [String: CGPoint]) -> Bool {
+        writes.append(origins)
+        guard !refused.contains(writes.count) else { return false }
+        coming = react(origins, displays)
+        return true
+    }
 }
