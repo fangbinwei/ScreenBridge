@@ -162,7 +162,9 @@ final class Model: ObservableObject {
     /// The 跨屏 pane appeared: these displays are not new any more.
     func markArrangementSeen() {
         let signature = ArrangementSet.signature(arranger.read())
-        if !signature.isEmpty { seen.insert(signature) }
+        // Asked whenever the pane comes on screen: nothing to do the second time.
+        guard !signature.isEmpty, !seen.contains(signature) else { return }
+        seen.insert(signature)
         refreshArrangement()
         stateChanged?()
     }

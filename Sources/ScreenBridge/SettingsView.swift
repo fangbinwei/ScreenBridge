@@ -53,18 +53,76 @@ struct GeneralPane: View {
     }
 }
 
-/// 跨屏: the correction switch with a to-scale picture of where the pointer lands, one
-/// offset per seam between displays. Screen sizes are read from the displays; a size row
+/// 跨屏: the correction switch with a to-scale picture of the displays, in which a
+/// neighbor is dragged to where it sits on the desk, and one row per seam between
+/// displays: where the neighbor is against its parent (or, for a display that cannot be
+/// dragged, the seam's offset). Screen sizes are read from the displays; a size row
 /// appears only for a display whose reading cannot be trusted, one already filled in by
 /// hand, or on request from 如何校准. Explanations live behind 如何校准; the pane stays short.
 struct CrossingPane: View {
     @ObservedObject var model: Model
     @State private var helpShown = false
-    /// The seam whose offset row the pointer is over, or whose field has the keyboard.
+    /// The seam whose row the pointer is over, or whose field has the keyboard.
     @State private var hovered: String?
     @FocusState private var editing: String?
     /// The seam whose last typed offset was refused.
     @State private var refused: String?
+    /// The seam whose last typed position lay beyond what the arrangement allows.
+    @State private var clamped: String?
+    @State private var restoreAsked = false
+    /// This pane is the selected one (it stays so while its window is closed).
+    @State private var shown = false
+    /// The displays that can be dragged, by the seam each slides along.
+    private var dragsByLink: [String: ArrangementDrag] {
+        var result: [String: ArrangementDrag] = [:]
+        for case .success(let drag) in model.drags.values { result[drag.link] = drag }
+        return result
+    }
+    /// Which way the displays that can be dragged slide: beside the parent (up and
+    /// down), stacked on it (left and right).
+    private var slides: (beside: Bool, stacked: Bool) {
+        let drags = dragsByLink.values
+        return (drags.contains { !$0.vertical }, drags.contains(where: \.vertical))
+    }
+    /// Under the picture: what dragging does, said always, also paused or with
+    /// correction off. Nil when nothing can be dragged.
+    private var arrangeSentence: String? {
+        switch slides {
+        case (true, true): "把旁边的屏幕拖到和桌上一样的位置。松手会更改系统设置里的显示器排列（只沿屏缝滑动，不换位置）。"
+        case (false, true): "把上下的屏幕拖到和桌上一样的左右位置。松手会更改系统设置里的显示器排列（只左右滑动，不换位置）。"
+        case (true, false): "把旁边的屏幕拖到和桌上一样高。松手会更改系统设置里的显示器排列（只上下滑动，不换位置）。"
+        case (false, false): nil
+        }
+    }
+    private var hintText: String {
+        switch slides {
+        case (true, true): "先把屏幕摆得和桌上一样：拖动旁边的屏幕。"
+        case (false, true): "先把屏幕摆得和桌上一样：左右拖动上下的屏幕。"
+        default: "先把屏幕摆得和桌上一样：上下拖动旁边的屏幕。"
+        }
+    }
+    /// What the picture cannot say by itself, one line each.
+    private var arrangementNotes: [String] {
+        var notes: [String] = []
+        for display in model.displays {
+            if case .failure(.loop)? = model.drags[display.id] {
+                notes.append("\(display.name) 同时挨着几块屏，摆放请在系统设置的「排列」里调整。")
+            }
+        }
+        for link in links {
+            guard let drag = dragsByLink[link.id] else { continue }
+            let moved = model.candidate.flatMap { $0.drag.link == link.id ? $0.shortEdge : nil }
+            if moved ?? (link.sharedEnd - link.sharedStart < 100) {
+                notes.append("\(model.displayName(drag.screen)) 和 \(model.displayName(drag.parent)) 挨着的部分很短，很多高度过不去。")
+            }
+        }
+        if model.displaysMirrored { notes.append("正在镜像显示，摆放功能已停用。") }
+        return notes
+    }
+    /// On screen: selected, and its window open.
+    private var onScreen: Bool {
+        shown && NSApp.windows.contains { $0.isVisible && $0.contentViewController is SettingsTabs }
+    }
     private var links: [ScreenLink] {
         model.links.sorted {
             $0.first.bounds.minX == $1.first.bounds.minX ? $0.first.bounds.minY < $1.first.bounds.minY
@@ -87,10 +145,14 @@ struct CrossingPane: View {
     }
     /// The window follows the pane: as tall as its rows need, never taller than the screen.
     private var height: CGFloat {
-        var rows: CGFloat = links.isEmpty ? 390 : 552 + CGFloat(links.count) * 46
-        // The lines under the picture.
+        var rows: CGFloat = links.isEmpty ? 390 : 574
+        // A position row always has its second line.
+        for link in links { rows += dragsByLink[link.id] == nil ? 46 : 58 }
+        // The lines above and under the picture.
+        if model.needsArrangementHint && !links.isEmpty { rows += 30 }
         if model.arrangementNotice != nil { rows += 22 }
         if model.rehearsal { rows += 22 }
+        rows += CGFloat(links.isEmpty ? (model.displaysMirrored ? 1 : 0) : arrangementNotes.count) * 22
         let sized = sizeDisplays
         if !sized.isEmpty { rows += 84 + CGFloat(sized.count) * 48 + (sized.contains(where: unreliable) ? 30 : 0) }
         return min(rows, (NSScreen.main?.visibleFrame.height ?? 900) - 110)
@@ -112,6 +174,13 @@ struct CrossingPane: View {
                 if let main = model.mainID {
                     // One row: the picture with what belongs to it, no dividers between.
                     VStack(alignment: .leading, spacing: 6) {
+                        if model.needsArrangementHint && !links.isEmpty {
+                            HStack(alignment: .firstTextBaseline) {
+                                Label(hintText, systemImage: "hand.draw")
+                                Spacer()
+                                Button("已经一样了") { model.confirmArrangement() }.controlSize(.small)
+                            }
+                        }
                         CrossingDiagramView(diagram: model.router.diagram(from: main), router: model.router, main: main,
                                             displays: model.displays, corrected: model.config.correctCursor,
                                             preview: !model.enabled, highlighted: hovered ?? editing,
@@ -127,6 +196,16 @@ struct CrossingPane: View {
                         if model.rehearsal {
                             Text("模拟：松手不会改动系统排列，也不保存。").font(.caption).foregroundStyle(.orange)
                         }
+                        if !links.isEmpty {
+                            ForEach(arrangementNotes, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                            if let arrangeSentence {
+                                Text(arrangeSentence).font(.caption).foregroundStyle(.secondary)
+                            } else {
+                                Text(model.enabled ? "拖动箭头看落点，可以拖过屏缝；线在屏缝两侧对齐，表示能直着过去。"
+                                                   : "已暂停：图是预览，实际指针和屏幕上的对齐线按系统排列。")
+                                    .font(.caption).foregroundStyle(model.enabled ? Color.secondary : Color.orange)
+                            }
+                        }
                     }
                 }
                 if links.isEmpty {
@@ -134,22 +213,46 @@ struct CrossingPane: View {
                     Label(model.displays.count < 2 ? "接上另一台显示器后可设置跨屏。触发角照常工作。"
                             : "这几块显示器在系统排列里没有挨着的边，无法跨屏。请在系统设置的「排列」里把它们靠在一起。触发角照常工作。",
                           systemImage: "display").foregroundStyle(.secondary)
+                    // Two displays mirroring leave one, and nothing above says why.
+                    if model.displaysMirrored {
+                        Text("正在镜像显示，摆放功能已停用。").font(.caption).foregroundStyle(.secondary)
+                    }
                 } else {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(model.enabled ? "拖动箭头看落点，可以拖过屏缝；线在屏缝两侧对齐，表示能直着过去。"
-                                           : "已暂停：图是预览，实际指针和屏幕上的对齐线按系统排列。")
-                            .font(.caption).foregroundStyle(model.enabled ? Color.secondary : Color.orange)
+                    HStack {
+                        Button("撤销本次摆放") { model.undoArrangement() }
+                            .disabled(!model.canUndoArrangement || model.arranging)
+                        // Offered only when it would change something.
+                        if model.hasOriginalArrangement {
+                            Menu {
+                                Button("恢复最初的排列…") { restoreAsked = true }
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                            }
+                            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                            .disabled(model.arranging)
+                            .accessibilityLabel("更多摆放选项")
+                        }
                         Spacer()
                         Button("如何校准…") { helpShown = true }
                             .popover(isPresented: $helpShown, arrowEdge: .bottom) { calibrationHelp }
+                    }
+                    .confirmationDialog("恢复 ScreenBridge 第一次调整之前的排列？会覆盖现在的排列。", isPresented: $restoreAsked) {
+                        Button("恢复") { model.restoreOriginalArrangement() }
+                        Button("取消", role: .cancel) {}
                     }
                     Toggle("在屏幕上显示对齐线", isOn: $model.showGuides).toggleStyle(.switch)
                 }
             }
             if let main = model.mainID, !links.isEmpty {
                 Section {
-                    ForEach(links) { link in offsetRow(link, main: main) }
-                    if !model.config.correctCursor && links.contains(where: { model.calibration(for: $0.id).offset != 0 }) {
+                    // A display that can be dragged: where it is. One that cannot (a loop):
+                    // its seam's offset, as before.
+                    ForEach(links) { link in
+                        if let drag = dragsByLink[link.id] { positionRow(drag, link: link) } else { offsetRow(link, main: main) }
+                    }
+                    if !model.config.correctCursor && links.contains(where: {
+                        dragsByLink[$0.id] == nil && model.calibration(for: $0.id).offset != 0
+                    }) {
                         Text("校正关闭：偏移已保存，开启后生效。").font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -178,7 +281,14 @@ struct CrossingPane: View {
         }
         // Leaving the pane ends a request for the size rows (closing the window does too,
         // in the window's own close handler: the pane outlives its window).
-        .onDisappear { model.sizesRequested = false }
+        .onDisappear { model.sizesRequested = false; shown = false }
+        // Shown for these displays: they are not new any more. The pane outlives its
+        // window and stays selected while it is closed, so appearing is not enough.
+        .onAppear { shown = true; model.markArrangementSeen() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
+            if shown, (note.object as? NSWindow)?.contentViewController is SettingsTabs { model.markArrangementSeen() }
+        }
+        .onChange(of: model.hasNewDisplays) { new in if new && onScreen { model.markArrangementSeen() } }
         .formStyle(.grouped)
         .frame(width: 720, height: height)
     }
@@ -187,18 +297,67 @@ struct CrossingPane: View {
     private var calibrationHelp: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("如何校准").font(.headline)
-            Text("1. 打开「在屏幕上显示对齐线」，看同号的线跨过屏缝是否连直。")
-            Text("2. 各条线错开得差不多：调那条屏缝的偏移，或在系统设置的「排列」里拖动屏幕。")
+            Text("1. 在图里把旁边的屏幕拖到和桌上一样的位置。拖的时候屏幕上会出现对齐线，隔着屏缝看同号的线连直了再松手。")
+            Text("2. 之后想再核对，打开「在屏幕上显示对齐线」。各条线朝同一边错开得差不多：再拖一点，或用下面的数字每次调 1 mm。")
             Text("3. 中间对齐、越往两头偏得越多：屏幕尺寸不准，填这块屏是几寸。")
             Button("手动填写屏幕尺寸…") { model.sizesRequested = true; helpShown = false }
             Divider()
-            Text("● 黑点是基准点。偏移为 0 时，在系统排列里对齐这一点，打开校正后不用再调。")
+            Text("● 黑点是基准点：两屏在系统排列里共用那段边的中点。")
             Text("图是按设置推算的，以屏幕上的对齐线为准。").foregroundStyle(.secondary)
         }
         .font(.callout)
         .fixedSize(horizontal: false, vertical: true)
         .frame(width: 340, alignment: .leading)
         .padding(16)
+    }
+
+    /// One display that can be dragged: where it is against its parent, as the distance
+    /// between their centers, positive = lower (further right for stacked displays).
+    /// Typing, stepping and 对齐中心 do what dragging it there does.
+    @ViewBuilder private func positionRow(_ drag: ArrangementDrag, link: ScreenLink) -> some View {
+        let parent = model.displayName(drag.parent)
+        // "+ 0" turns a negative zero into zero, which a field would show as "-0".
+        let center = drag.centerOffset(at: model.position(of: drag)) + 0
+        let centered = abs(center) < 0.05
+        let value = Binding(get: { center }, set: { typed in
+            // A field that only lost focus changes nothing.
+            guard typed.isFinite, !BridgeConfiguration.sameAsShown(typed, center) else { return }
+            let plan = model.router.plan(drag, to: drag.position(centerOffset: typed))
+            clamped = plan.clamped ? link.id : nil
+            model.apply(plan)
+        })
+        let toCenter = model.router.plan(drag, to: drag.snapPosition(.center))
+        let estimated = model.displays.contains { ($0.id == drag.screen || $0.id == drag.parent) && unreliable($0) }
+        LabeledContent {
+            HStack(spacing: 6) {
+                TextField("位置", value: value, format: .number.precision(.fractionLength(0...1)))
+                    .textFieldStyle(.roundedBorder).labelsHidden()
+                    .frame(width: 64).multilineTextAlignment(.trailing)
+                    .focused($editing, equals: link.id)
+                    .help(drag.vertical ? "正数：这块屏的中心更靠右" : "正数：这块屏的中心更低")
+                Stepper("位置", onIncrement: { clamped = nil; model.step(drag, by: 1) },
+                        onDecrement: { clamped = nil; model.step(drag, by: -1) }).labelsHidden()
+                Text("mm").foregroundStyle(.secondary)
+                Button("对齐中心") { clamped = nil; model.apply(toCenter) }
+                    .disabled(centered || toCenter.clamped)
+            }
+            // A write is settling.
+            .disabled(model.arranging)
+        } label: {
+            Text("\(model.displayName(drag.screen)) 相对 \(parent)")
+            if clamped == link.id {
+                Text("已到能摆的边界").foregroundStyle(.orange)
+            } else if estimated {
+                Text("屏幕尺寸是估算的，位置可能不准").foregroundStyle(.orange)
+            } else if centered {
+                Text("中心对齐")
+            } else {
+                Text("中心比 \(parent) \(drag.vertical ? (center > 0 ? "靠右" : "靠左") : (center > 0 ? "低" : "高")) \(abs(center).formatted(.number.precision(.fractionLength(0...1)))) mm")
+            }
+        }
+        .onHover { inside in
+            if inside { hovered = link.id } else if hovered == link.id { hovered = nil }
+        }
     }
 
     /// One seam: how far the neighbor really sits from where the system arrangement has
