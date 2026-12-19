@@ -90,6 +90,83 @@ final class Model: ObservableObject {
     private var settling: (journal: ArrangementJournal, kind: ArrangementKind)?
     private var settleTimer: Timer?
 
+    /// 撤销本次摆放 would change something, and what this app left is still there.
+    @Published private(set) var canUndoArrangement = false
+    /// There is a first arrangement to go back to for these displays, other than what
+    /// is there now.
+    @Published private(set) var hasOriginalArrangement = false
+    /// These displays can be arranged and nobody has said they are: show the hint.
+    @Published private(set) var needsArrangementHint = false
+    /// The hint is due and the 跨屏 pane has not been shown for these displays yet.
+    @Published private(set) var hasNewDisplays = false
+    private var undo = ArrangementUndo()
+    /// The arrangement and calibration before this app first changed them, by display
+    /// set (`ArrangementSet.signature`): another mode or main display keeps its own.
+    private var originals: [String: ArrangementSnapshot] = [:] {
+        didSet {
+            guard originals != oldValue else { return }
+            if originals.isEmpty { arrangementStore.removeObject(forKey: "arrangement.original") }
+            else if let data = try? JSONEncoder().encode(originals) { arrangementStore.set(data, forKey: "arrangement.original") }
+        }
+    }
+    /// Display sets the user has arranged, or said are already right.
+    private var confirmed: Set<String> = [] {
+        didSet { if confirmed != oldValue { arrangementStore.set(confirmed.sorted(), forKey: "arrangement.confirmed") } }
+    }
+    /// Display sets the 跨屏 pane has been shown for.
+    private var seen: Set<String> = [] {
+        didSet { if seen != oldValue { arrangementStore.set(seen.sorted(), forKey: "arrangement.seen") } }
+    }
+    /// The arrangement as read, with the calibration of the seams there are now.
+    private func snapshot(of system: [ArrangedDisplay]) -> ArrangementSnapshot {
+        let ids = links.map(\.id)
+        return ArrangementSnapshot(displays: system,
+                                   calibrations: Calibrations(links: ids, pairs: config.pairs.filter { ids.contains($0.key) }))
+    }
+    /// The settings window is opening: 撤销本次摆放 goes back to how things are now.
+    func settingsOpened() {
+        guard !arranging else { return }
+        undo.rebase(snapshot(of: arranger.read()))
+        refreshArrangement()
+    }
+    /// 撤销本次摆放: back to how things were when the window opened.
+    func undoArrangement() {
+        guard !arranging else { return }
+        // A pending step must not fire after this.
+        cancelArrangement()
+        if arrangementNotice != nil { arrangementNotice = nil }
+        let now = arranger.read()
+        guard let before = undo.snapshot, undo.available(now: snapshot(of: now)), before.restorable(onto: now) else {
+            return refreshArrangement()
+        }
+        commit(before.journal(from: now), as: .undo)
+    }
+    /// 恢复最初的排列: back to before this app first changed anything. The view asks first.
+    func restoreOriginalArrangement() {
+        guard !arranging else { return }
+        cancelArrangement()
+        if arrangementNotice != nil { arrangementNotice = nil }
+        let now = arranger.read()
+        guard let original = originals[ArrangementSet.signature(now)], original.restorable(onto: now) else {
+            return refreshArrangement()
+        }
+        commit(original.journal(from: now), as: .restore)
+    }
+    /// 「已经一样了」: these displays need no arranging.
+    func confirmArrangement() {
+        let signature = ArrangementSet.signature(arranger.read())
+        if !signature.isEmpty { confirmed.insert(signature) }
+        refreshArrangement()
+        stateChanged?()
+    }
+    /// The 跨屏 pane appeared: these displays are not new any more.
+    func markArrangementSeen() {
+        let signature = ArrangementSet.signature(arranger.read())
+        if !signature.isEmpty { seen.insert(signature) }
+        refreshArrangement()
+        stateChanged?()
+    }
+
     /// The arrangement and calibration as the candidate would leave them, as corrected
     /// crossing sees them. The picture and the lines on the screens both draw this one.
     var previewRouter: ScreenRouter? {
@@ -157,6 +234,10 @@ final class Model: ObservableObject {
     }
     private func commit(_ journal: ArrangementJournal, as kind: ArrangementKind) {
         settling = (journal, kind)
+        // The first change to these displays, of any kind (an offset alone too): keep
+        // what was there, to go back to.
+        let signature = ArrangementSet.signature(journal.baseline)
+        if !signature.isEmpty, originals[signature] == nil { originals[signature] = snapshot(of: journal.baseline) }
         // Under a point: only the offset changes, nothing goes to the system. A rehearsal
         // does not store the offset either.
         guard journal.moves else { return finish(rehearsal ? .refused : .applied) }
@@ -181,7 +262,7 @@ final class Model: ObservableObject {
     }
     /// The only way out of a commit.
     private func finish(_ result: ArrangementResult) {
-        guard let (journal, _) = settling else { return }
+        guard let (journal, kind) = settling else { return }
         settling = nil
         settleTimer?.invalidate(); settleTimer = nil
         arrangementStore.removeObject(forKey: "arrangement.journal")
@@ -194,6 +275,23 @@ final class Model: ObservableObject {
         case .different: arrangementNotice = "系统把屏幕放到了别的位置，图上显示的是实际排列。"
         case .rolledBack: arrangementNotice = "这次调整会让屏幕不再挨着，已恢复原来的排列。"
         case .broken: arrangementNotice = "排列被系统改动了，请到系统设置的「排列」里检查。"
+        }
+        let system = arranger.read()
+        switch result {
+        case .applied where kind == .undo:
+            // Undone: this is the new starting point.
+            undo.rebase(snapshot(of: system))
+        case .applied:
+            undo.wrote(system)
+            // Arranged by hand: these displays need no hint any more.
+            if kind == .move, !ArrangementSet.signature(system).isEmpty { confirmed.insert(ArrangementSet.signature(system)) }
+        case .different:
+            // The app did change the arrangement, and undo is the way back.
+            undo.wrote(system)
+        case .broken:
+            undo.rebase(snapshot(of: system))
+        case .refused, .rolledBack:
+            break
         }
         // One publish of the final geometry and offsets to the engine, then routing again.
         reloadDisplays()
@@ -225,6 +323,22 @@ final class Model: ObservableObject {
         if found != drags { drags = found }
         // A candidate never outlives the arrangement it was planned for.
         if !available { cancelArrangement() }
+
+        let now = snapshot(of: system)
+        let signature = ArrangementSet.signature(system)
+        // Nothing to go back to (the first write was refused, or everything was put
+        // back): dropped, and taken afresh before the next change.
+        if let original = originals[signature], original.same(as: now) { originals[signature] = nil }
+        let undoable = undo.available(now: now)
+        let original = originals[signature] != nil
+        let hint = !signature.isEmpty && !confirmed.contains(signature) && drags.values.contains {
+            if case .success = $0 { return true } else { return false }
+        }
+        let new = hint && !seen.contains(signature)
+        if undoable != canUndoArrangement { canUndoArrangement = undoable }
+        if original != hasOriginalArrangement { hasOriginalArrangement = original }
+        if hint != needsArrangementHint { needsArrangementHint = hint }
+        if new != hasNewDisplays { hasNewDisplays = new }
     }
 
     init(arranger: DisplayArranger, rehearsal: Bool) {
@@ -232,6 +346,10 @@ final class Model: ObservableObject {
         self.rehearsal = rehearsal
         // Never nil: the name is neither this app's own domain nor the global one.
         arrangementStore = rehearsal ? UserDefaults(suiteName: "local.screenbridge.app.rehearsal")! : .standard
+        originals = arrangementStore.data(forKey: "arrangement.original")
+            .flatMap { try? JSONDecoder().decode([String: ArrangementSnapshot].self, from: $0) } ?? [:]
+        confirmed = Set(arrangementStore.stringArray(forKey: "arrangement.confirmed") ?? [])
+        seen = Set(arrangementStore.stringArray(forKey: "arrangement.seen") ?? [])
         let stored = UserDefaults.standard.data(forKey: "configuration")
         // Settings this version cannot interpret are kept aside, not overwritten.
         if let stored, !BridgeConfiguration.readable(stored) {
@@ -423,6 +541,13 @@ final class Model: ObservableObject {
         // Older alignment modes become an automatic offset once their displays are here.
         let converted = config.convertingAlignments(for: links)
         if converted != config { config = converted }
+        // Changed from outside: undo starts over from here, unless what is there is still
+        // what this app left. And it never jumps back past a change of mode or displays.
+        let system = arranger.read()
+        let now = snapshot(of: system)
+        if (rearranged && !undo.available(now: now)) || undo.snapshot.map({ !$0.restorable(onto: system) }) == true {
+            undo.rebase(now)
+        }
         guard !initial && (enabled || waitingForDisplays) else { return saveAndApply() }
         guard AXIsProcessTrusted() else {
             pause(message: "辅助功能权限已撤销，已暂停。")
