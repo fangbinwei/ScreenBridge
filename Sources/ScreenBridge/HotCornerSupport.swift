@@ -73,7 +73,8 @@ struct HotCornerSupport {
             // The same test read() applies: an action this app cannot name is not configured.
             guard let own = configuration.corners?[corner.rawValue], CornerActions.name(own.action) != nil,
                   let theirs = system[corner], !isCovered(corner, screens: screens) else { continue }
-            let keys = theirs.modifiers == 0 ? "" : "按住 \(HotCornerTarget.modifierLabel(theirs.modifiers)) "
+            // Only the four keys this app can name; other bits are not something to hold.
+            let keys = theirs.modifiers & 0x1E0000 == 0 ? "" : "按住 \(HotCornerTarget.modifierLabel(theirs.modifiers)) "
             result[corner] = keys + (CornerActions.name(theirs.action) ?? "其他动作")
         }
         return result

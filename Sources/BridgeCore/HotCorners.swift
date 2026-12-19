@@ -166,6 +166,9 @@ public struct CornerBarrier {
         self.bounds = bounds
         self.band = max(0, min(band, min(bounds.width, bounds.height) / 2))
     }
+    /// The corner this barrier is holding, or letting go of while the pointer is still
+    /// near it. A barrier kept across a settings change must have this corner unchanged.
+    public var engaged: ScreenCorner? { active ?? releasing }
     public mutating func arm(_ corner: ScreenCorner) {
         if band > 0 && releasing == nil { active = corner; inwardTravel = 0 }
     }

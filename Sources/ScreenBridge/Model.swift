@@ -18,6 +18,9 @@ final class Model: ObservableObject {
     private let cornerZones = CornerZones()
     /// Keep the corner areas on screen, or show them only while a slider moves.
     @Published var showCornerZones = false { didSet { refreshCornerZones() } }
+    /// 跨屏 lists every display's size because the user asked for it from 如何校准. Lasts
+    /// until the settings window closes.
+    @Published var sizesRequested = false
     @Published var editingCornerZones = false { didSet { refreshCornerZones() } }
     /// System Settings' hot corners, re-read every 2 s, to warn about double triggers.
     @Published private(set) var systemCorners = HotCornerSupport.systemCorners()
@@ -130,7 +133,7 @@ final class Model: ObservableObject {
     /// display is fine: the corners work, crossing waits for a neighbor.
     var validation: String? { displays.isEmpty ? "未检测到显示器，显示器恢复后会自动继续。" : router.validation }
     var runningStatus: String {
-        if router.crossingUnavailable != nil { return "单屏：只执行触发角" }
+        if router.crossingUnavailable != nil { return displays.count < 2 ? "单屏：只执行触发角" : "显示器没有挨着的边：只执行触发角" }
         return config.correctCursor ? "触发角保护与跨屏位置校正已启用" : "触发角保护已启用 · 跨屏位置校正已关闭"
     }
     func displayLabel(_ id: String) -> String {
@@ -180,7 +183,10 @@ final class Model: ObservableObject {
     /// The size given as the screen's diagonal in inches. A field that only lost focus
     /// (same value to one decimal) or holds an unusable number changes nothing.
     func setDiagonal(_ inches: Double, display: Display) {
-        guard !BridgeConfiguration.sameAsShown(inches, size(for: display).diagonalInches),
+        // A size that cannot be trusted is shown but not accepted: typing the very
+        // number on screen is the user confirming it.
+        let confirming = config.sizes[display.id] == nil && !display.sizeTrusted
+        guard confirming || !BridgeConfiguration.sameAsShown(inches, size(for: display).diagonalInches),
               let updated = PhysicalSize(diagonalInches: inches, pixelWidth: display.bounds.width,
                                          pixelHeight: display.bounds.height) else { return }
         store(updated, for: display)
@@ -190,7 +196,7 @@ final class Model: ObservableObject {
         guard updated.valid else { return }
         // Typed back to what the display reports: that is the automatic size again.
         let reported = display.size
-        if abs(updated.width - reported.width) < 0.05 && abs(updated.height - reported.height) < 0.05 {
+        if display.sizeTrusted, abs(updated.width - reported.width) < 0.05, abs(updated.height - reported.height) < 0.05 {
             config.sizes.removeValue(forKey: display.id)
         } else {
             config.sizes[display.id] = updated
@@ -254,8 +260,9 @@ final class Model: ObservableObject {
     /// "Disable Screen Saver" must not outlive the corner that asked for it: one no
     /// longer set to it, or one this app has handed to the system.
     private func releaseStaleScreenSaverHold() {
-        let acting = HotCornerSupport.read(screens: nodes, configuration: config, system: systemCorners).targets
-        ScreenSaverHold.shared.release(unlessHeldBy: Set(acting.filter { $0.action == 6 }.map(\.corner)))
+        let acting = HotCornerSupport.read(screens: nodes, configuration: config, system: systemCorners)
+        ScreenSaverHold.shared.release(unlessHeldBy: Set(acting.targets.filter { $0.action == 6 }.map(\.corner)),
+                                       in: acting.bounds)
     }
     /// System Settings' hot corners changed: nothing of this app's own is saved or
     /// redrawn, only who fires which corner.

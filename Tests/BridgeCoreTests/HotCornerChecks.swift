@@ -341,5 +341,36 @@ func runHotCornerChecks() -> Int {
             XCTFail("Latch carried to a changed corner")
         }
     }
+    check("Correction can call a push into an exposed corner's tip an ordinary crossing; the corner still owns the tip") {
+        // The neighbor starts 100 pt lower, so the corner is exposed and macOS stops the
+        // pointer in its tip. Physically the tall neighbor reaches above the main
+        // display, so with correction that row has a counterpart on it: a `.move`.
+        let neighbor = CGRect(x: 2048, y: 100, width: 1080, height: 1052)
+        var config = BridgeConfiguration()
+        config.correctCursor = true
+        let router = ScreenRouter(screens: [ScreenNode(id: "main", bounds: main, size: PhysicalSize(width: 595, height: 335)),
+                                            ScreenNode(id: "tall", bounds: neighbor, size: PhysicalSize(width: 613, height: 597))],
+                                  configuration: config)
+        let tip = CGPoint(x: 2047, y: 0)
+        // A firm push (macOS has already stopped the pointer there, the device keeps moving).
+        guard case .move = router.cross(previous: tip, proposed: tip, delta: CGPoint(x: 60, y: 0),
+                                        protectedCorners: []) else { return XCTFail("Not an ordinary crossing") }
+        // So the engine must ask the layout before it moves the pointer, for both kinds of corner.
+        let system = HotCornerLayout(bounds: main, targets: [], neighbors: [neighbor], system: [.topRight])
+        if !system.leftToSystem(at: tip, reach: 4) { XCTFail("System corner tip") }
+        let own = HotCornerLayout(bounds: main, targets: [HotCornerTarget(corner: .topRight, modifiers: 0)], neighbors: [neighbor])
+        if own.triggering(at: tip, flags: 0, reach: 4) != .topRight { XCTFail("Own corner tip") }
+    }
+    check("A barrier names the corner it holds or is letting go of, until the pointer is clear of it") {
+        var barrier = CornerBarrier(bounds: main, band: 48)
+        if barrier.engaged != nil { XCTFail("Engaged before anything happened") }
+        barrier.arm(.topRight)
+        if barrier.engaged != .topRight { XCTFail("Not engaged while holding") }
+        // Inward travel releases the hold; the corner stays engaged while the pointer is near.
+        _ = barrier.shouldBypass(point: CGPoint(x: 2020, y: 20), delta: CGPoint(x: -30, y: 0), escape: false)
+        if barrier.active != nil || barrier.engaged != .topRight { XCTFail("Released corner not engaged") }
+        _ = barrier.shouldBypass(point: CGPoint(x: 1800, y: 300), delta: CGPoint(x: -200, y: 280), escape: false)
+        if barrier.engaged != nil { XCTFail("Still engaged far from the corner") }
+    }
     return count
 }

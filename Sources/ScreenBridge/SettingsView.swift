@@ -59,8 +59,6 @@ struct GeneralPane: View {
 /// hand, or on request from 如何校准. Explanations live behind 如何校准; the pane stays short.
 struct CrossingPane: View {
     @ObservedObject var model: Model
-    /// Asked for from 如何校准: list every display's size, for a reading that looks fine but is wrong.
-    @State private var sizesRequested = false
     @State private var helpShown = false
     /// The seam whose offset row the pointer is over, or whose field has the keyboard.
     @State private var hovered: String?
@@ -78,14 +76,18 @@ struct CrossingPane: View {
     private func unreliable(_ display: Display) -> Bool {
         !display.sizeTrusted && model.config.sizes[display.id] == nil
     }
+    /// Listed whether or not the sizes were asked for: unreliable, or filled in by hand.
+    private func needsSizeRow(_ display: Display) -> Bool {
+        unreliable(display) || model.config.sizes[display.id] != nil
+    }
     /// The displays that get a size row. One display alone has nothing to convert.
     private var sizeDisplays: [Display] {
         guard !links.isEmpty else { return [] }
-        return model.displays.filter { sizesRequested || unreliable($0) || model.config.sizes[$0.id] != nil }
+        return model.displays.filter { model.sizesRequested || needsSizeRow($0) }
     }
     /// The window follows the pane: as tall as its rows need, never taller than the screen.
     private var height: CGFloat {
-        var rows: CGFloat = links.isEmpty ? 390 : 572 + CGFloat(links.count) * 46
+        var rows: CGFloat = links.isEmpty ? 390 : 552 + CGFloat(links.count) * 46
         let sized = sizeDisplays
         if !sized.isEmpty { rows += 84 + CGFloat(sized.count) * 48 + (sized.contains(where: unreliable) ? 30 : 0) }
         return min(rows, (NSScreen.main?.visibleFrame.height ?? 900) - 110)
@@ -98,6 +100,10 @@ struct CrossingPane: View {
                     Toggle(isOn: $model.config.correctCursor) {
                         Text("跨屏位置校正")
                         Text("按屏幕实际尺寸换算，跨过去后高度不变。")
+                    }.toggleStyle(.switch)
+                    Toggle(isOn: $model.config.crossBeyond) {
+                        Text("超出邻屏范围时也能跨屏")
+                        Text("从主屏出去要多推一下。")
                     }.toggleStyle(.switch)
                 }
                 if let main = model.mainID {
@@ -129,12 +135,6 @@ struct CrossingPane: View {
                         Text("校正关闭：偏移已保存，开启后生效。").font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Section {
-                    Toggle(isOn: $model.config.crossBeyond) {
-                        Text("超出邻屏范围时也能跨屏")
-                        Text("从主屏出去要多推一下。")
-                    }.toggleStyle(.switch)
-                }
             }
             if !sizeDisplays.isEmpty {
                 Section {
@@ -150,13 +150,17 @@ struct CrossingPane: View {
                         Text("屏幕尺寸")
                         Spacer()
                         // Asked for from 如何校准; displays that need a number stay listed.
-                        if sizesRequested { Button("收起") { sizesRequested = false }.buttonStyle(.link) }
+                        // Offered only when it would take something away.
+                        if model.sizesRequested, !model.displays.allSatisfy(needsSizeRow) {
+                            Button("收起") { model.sizesRequested = false }.buttonStyle(.link)
+                        }
                     }
                 }
             }
         }
-        // The pane outlives its window: a request for the size rows must not.
-        .onDisappear { sizesRequested = false }
+        // Leaving the pane ends a request for the size rows (closing the window does too,
+        // in the window's own close handler: the pane outlives its window).
+        .onDisappear { model.sizesRequested = false }
         .formStyle(.grouped)
         .frame(width: 720, height: height)
     }
@@ -168,7 +172,7 @@ struct CrossingPane: View {
             Text("1. 打开「在屏幕上显示对齐线」，看同号的线跨过屏缝是否连直。")
             Text("2. 各条线错开得差不多：调那条屏缝的偏移，或在系统设置的「排列」里拖动屏幕。")
             Text("3. 中间对齐、越往两头偏得越多：屏幕尺寸不准，填这块屏是几寸。")
-            Button("手动填写屏幕尺寸…") { sizesRequested = true; helpShown = false }
+            Button("手动填写屏幕尺寸…") { model.sizesRequested = true; helpShown = false }
             Divider()
             Text("● 黑点是基准点。偏移为 0 时，在系统排列里对齐这一点，打开校正后不用再调。")
             Text("图是按设置推算的，以屏幕上的对齐线为准。").foregroundStyle(.secondary)

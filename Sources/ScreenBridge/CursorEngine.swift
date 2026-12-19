@@ -138,11 +138,15 @@ private final class CursorSession {
                 && router.configuration.trigger == self.router.configuration.trigger
             // A barrier in use survives a change elsewhere (another corner handed to the
             // system, a display plugged in on the other side): same display, same band,
-            // and its own corner still configured and covered.
+            // its own corner (held, or being let go of) still covered and set as it was.
+            let before = cornerSupport.targets
             let keepBarrier = corners.bounds == cornerSupport.bounds
                 && router.configuration.corner == self.router.configuration.corner
-                && (cornerBarrier.active.map { active in
-                    corners.layout.covered.contains(active) && corners.targets.contains { $0.corner == active }
+                && (cornerBarrier.engaged.map { engaged in
+                    guard corners.layout.covered.contains(engaged),
+                          let now = corners.targets.first(where: { $0.corner == engaged }),
+                          let was = before.first(where: { $0.corner == engaged }) else { return false }
+                    return now.modifiers == was.modifiers && now.action == was.action
                 } ?? true)
             self.router = router
             cornerSupport = corners
@@ -377,24 +381,27 @@ private final class CursorSession {
             guard let screen = router.screens.first(where: { $0.bounds.contains(point) }) else { return point }
             return PointerDestination.rounded(point, in: screen.bounds) ?? point
         }
+        /// macOS has stopped the pointer at the main display's edge, in a corner's own
+        /// area. That is the corner being used, not a crossing, whatever the routing
+        /// makes of the push: "beyond the neighbor", or with correction an ordinary
+        /// crossing when the neighbor physically reaches past the corner. A configured
+        /// corner fires and the pointer stays, as at an exposed native hot corner; in the
+        /// tip of a corner the system fires (configured here or not) it stays so the
+        /// system sees it arrive. Only the edge beside the corner is a crossing.
+        func usesCorner() -> Bool {
+            if cornerSupport.layout.triggering(at: point, flags: event.flags.rawValue,
+                                               reach: router.configuration.trigger) != nil {
+                enterCorner(at: point)
+                return true
+            }
+            return cornerSupport.layout.leftToSystem(at: point, reach: HotCornerGate.touchReach)
+        }
         switch result {
         case .none:
             enterCorner(at: point)
             return Unmanaged.passUnretained(event)
         case .beyond(let target):
-            // macOS has stopped the pointer at the edge. In a configured corner's trigger
-            // area that is the corner being used: fire it and stay, as an exposed native
-            // hot corner does; only the edge beside it is a crossing.
-            if cornerSupport.layout.triggering(at: point, flags: event.flags.rawValue,
-                                               reach: router.configuration.trigger) != nil {
-                enterCorner(at: point)
-                return Unmanaged.passUnretained(event)
-            }
-            // The tip of a corner the system fires (configured here or not): the pointer
-            // stays where macOS stopped it, or the system would never see it arrive.
-            if cornerSupport.layout.leftToSystem(at: point, reach: HotCornerGate.touchReach) {
-                return Unmanaged.passUnretained(event)
-            }
+            if usesCorner() { return Unmanaged.passUnretained(event) }
             // Turned off: stop at the edge, as macOS does.
             guard router.configuration.crossBeyond else { return Unmanaged.passUnretained(event) }
             // Beyond the neighbor's extent: macOS has stopped the pointer at the edge.
@@ -417,6 +424,7 @@ private final class CursorSession {
             destination = rounded
             hotCorners.rearmIfAway(point: destination)
         case .move(let target):
+            if usesCorner() { return Unmanaged.passUnretained(event) }
             guard let screen = router.screens.first(where: { $0.bounds.contains(target) }),
                   let rounded = PointerDestination.rounded(target, in: screen.bounds) else {
                 fail("跨屏落点不在目标屏内，已自动暂停。")

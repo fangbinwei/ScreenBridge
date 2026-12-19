@@ -137,6 +137,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                    queue: .main) { [weak self] _ in
                 self?.model.showGuides = false
                 self?.model.showCornerZones = false
+                self?.model.sizesRequested = false
                 self?.leaveForeground()
             }
         }
