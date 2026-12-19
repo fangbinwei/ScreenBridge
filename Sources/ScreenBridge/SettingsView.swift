@@ -85,10 +85,10 @@ struct CrossingPane: View {
     }
     /// The window follows the pane: as tall as its rows need, never taller than the screen.
     private var height: CGFloat {
-        var rows: CGFloat = links.isEmpty ? 390 : 536 + CGFloat(links.count) * 46
+        var rows: CGFloat = links.isEmpty ? 390 : 572 + CGFloat(links.count) * 46
         let sized = sizeDisplays
         if !sized.isEmpty { rows += 84 + CGFloat(sized.count) * 48 + (sized.contains(where: unreliable) ? 30 : 0) }
-        return min(rows, (NSScreen.main?.visibleFrame.height ?? 900) - 200)
+        return min(rows, (NSScreen.main?.visibleFrame.height ?? 900) - 110)
     }
 
     var body: some View {

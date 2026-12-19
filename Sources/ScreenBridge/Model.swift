@@ -68,14 +68,19 @@ final class Model: ObservableObject {
         // First run with own hot corners: start from what System Settings has.
         if config.corners == nil { config.corners = HotCornerSupport.imported() }
         reloadDisplays(initial: true)
+        sizeRereads = 5
         engine.onFailure = { [weak self] message in
             self?.pause(message: message)
         }
         observer = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
-            object: nil, queue: .main) { [weak self] _ in self?.reloadDisplays() }
+            object: nil, queue: .main) { [weak self] _ in
+                self?.sizeRereads = 5
+                self?.reloadDisplays()
+            }
         permissionTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
             guard let self else { return }
             // Publish only real changes; every assignment redraws the settings window.
+            self.rereadSizes()
             let system = HotCornerSupport.systemCorners()
             if system != self.systemCorners {
                 self.systemCorners = system
@@ -190,6 +195,18 @@ final class Model: ObservableObject {
         } else {
             config.sizes[display.id] = updated
         }
+    }
+    /// How many more times to look for a display's own size data after the displays
+    /// changed. macOS announces a newly connected display before its EDID is in the
+    /// I/O Registry; read only at that moment, the display would keep the system's
+    /// rougher estimate (and the wrong landing) until the app is restarted.
+    private var sizeRereads = 0
+    private func rereadSizes() {
+        guard sizeRereads > 0 else { return }
+        sizeRereads -= 1
+        guard displays.contains(where: { !$0.sizeFromEDID }) else { sizeRereads = 0; return }
+        let fresh = Display.all()
+        if fresh.map(\.id) != displays.map(\.id) || fresh.map(\.size) != displays.map(\.size) { reloadDisplays() }
     }
     func reloadDisplays(initial: Bool = false) {
         displays = Display.all()
