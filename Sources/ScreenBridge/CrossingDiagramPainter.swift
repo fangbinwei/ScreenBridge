@@ -1,0 +1,222 @@
+import SwiftUI
+import BridgeCore
+
+/// Where the diagram's millimeters fall in the view: to scale, centered, with room for
+/// the names under the displays.
+struct DiagramLayout {
+    static let height: CGFloat = 290
+    static let labelSpace: CGFloat = 30
+    static let inset: CGFloat = 12
+    /// Points per millimeter at most, so one small display does not fill the pane.
+    static let maximumScale: CGFloat = 1.2
+
+    let scale: CGFloat
+    let origin: CGPoint
+    let bounds: CGRect
+
+    init?(_ diagram: CrossingDiagram, in size: CGSize) {
+        let bounds = diagram.bounds
+        guard !bounds.isNull, bounds.width > 0, bounds.height > 0, bounds.width.isFinite, bounds.height.isFinite else { return nil }
+        let width = size.width - Self.inset * 2, height = size.height - Self.inset * 2 - Self.labelSpace
+        scale = min(width / bounds.width, height / bounds.height, Self.maximumScale)
+        origin = CGPoint(x: (size.width - bounds.width * scale) / 2,
+                         y: Self.inset + (height - bounds.height * scale) / 2)
+        self.bounds = bounds
+    }
+    func point(_ mm: CGPoint) -> CGPoint {
+        CGPoint(x: origin.x + (mm.x - bounds.minX) * scale, y: origin.y + (mm.y - bounds.minY) * scale)
+    }
+    func rect(_ mm: CGRect) -> CGRect {
+        CGRect(origin: point(mm.origin), size: CGSize(width: mm.width * scale, height: mm.height * scale))
+    }
+}
+
+/// Draws the picture from plain values: the view keeps state, gestures and accessibility.
+struct DiagramPainter {
+    let diagram: CrossingDiagram
+    let layout: DiagramLayout
+    /// Display names by id.
+    let names: [String: String]
+    /// The seam whose row the pointer is over.
+    let highlighted: String?
+    /// The demonstration pointer; nil: not drawn. `hint`: it has not been moved yet.
+    var pointer: (at: DiagramPointer, previews: [(edge: ScreenEdge, preview: PointerPreview)], focused: Bool, hint: Bool)?
+
+    static func deviationText(_ value: Double, vertical: Bool) -> String {
+        guard abs(value) >= 0.05 else { return "0 mm" }
+        let amount = abs(value).formatted(.number.precision(.fractionLength(1)))
+        return "\(vertical ? (value > 0 ? "右" : "左") : (value > 0 ? "低" : "高")) \(amount) mm"
+    }
+
+    func draw(in context: inout GraphicsContext) {
+        let frames = Dictionary(uniqueKeysWithValues: diagram.screens.map { ($0.id, layout.rect($0.frame)) })
+        let lit: Set<String> = Set(diagram.seams.filter { $0.id == highlighted }.flatMap { [$0.first, $0.second] })
+        func text(_ string: String, color: Color, size: CGFloat = 10, weight: Font.Weight = .regular) -> Text {
+            Text(string).font(.system(size: size, weight: weight)).foregroundColor(color)
+        }
+        // Screens.
+        for screen in diagram.screens {
+            guard let frame = frames[screen.id] else { continue }
+            let shape = Path(roundedRect: frame, cornerRadius: 5)
+            context.fill(shape, with: .color(.primary.opacity(0.06)))
+            context.stroke(shape, with: .color(lit.contains(screen.id) ? .accentColor : .secondary.opacity(0.7)),
+                           lineWidth: lit.contains(screen.id) ? 2.5 : 1)
+            // Name and size on two lines, the name shortened to its display's width so
+            // it never runs into the neighbor.
+            var label = names[screen.id] ?? "显示器"
+            let room = max(frame.width + 12, 60)
+            while label.count > 4, context.resolve(text(label, color: .secondary)).measure(in: CGSize(width: 1000, height: 40)).width > room {
+                label = String(label.dropLast(2).trimmingCharacters(in: .whitespaces)) + "…"
+            }
+            context.draw(text(label, color: .secondary), at: CGPoint(x: frame.midX, y: frame.maxY + 9), anchor: .center)
+            let size = "\(Int(screen.frame.width.rounded()))×\(Int(screen.frame.height.rounded())) mm"
+            context.draw(text(size, color: .secondary), at: CGPoint(x: frame.midX, y: frame.maxY + 21), anchor: .center)
+        }
+        let conflicting = Set(diagram.seams.filter(\.conflicting).map(\.id))
+        // Guide lines, their connectors across each seam, and how far off level they land.
+        for line in diagram.lines {
+            guard let frame = frames[line.screen], let screen = diagram.screens.first(where: { $0.id == line.screen }) else { continue }
+            let color = AlignmentGuides.colors[line.index % AlignmentGuides.colors.count]
+            var layer = context
+            layer.opacity = line.secondary ? 0.55 : 1
+            let at = line.vertical
+                ? frame.minX + (line.position - screen.frame.minX) * layout.scale
+                : frame.minY + (line.position - screen.frame.minY) * layout.scale
+            var path = Path()
+            if line.vertical {
+                path.move(to: CGPoint(x: at, y: frame.minY)); path.addLine(to: CGPoint(x: at, y: frame.maxY))
+            } else {
+                path.move(to: CGPoint(x: frame.minX, y: at)); path.addLine(to: CGPoint(x: frame.maxX, y: at))
+            }
+            layer.stroke(path, with: .color(color), lineWidth: 1.5)
+            guard let seam = line.seam else {
+                // Where the line starts: its number.
+                let label = line.vertical ? CGPoint(x: at + 6, y: frame.midY) : CGPoint(x: frame.midX, y: at - 6)
+                layer.draw(text("\(line.index + 1)", color: color, weight: .bold), at: label, anchor: .center)
+                continue
+            }
+            guard let from = diagram.lines.first(where: {
+                $0.screen == line.source && $0.index == line.index && $0.group == line.group && $0.vertical == line.vertical
+            }), let sourceFrame = frames[line.source],
+                  let sourceScreen = diagram.screens.first(where: { $0.id == line.source }) else { continue }
+            let fromAt = line.vertical
+                ? sourceFrame.minX + (from.position - sourceScreen.frame.minX) * layout.scale
+                : sourceFrame.minY + (from.position - sourceScreen.frame.minY) * layout.scale
+            // Which side of the seam this display is on comes from the seam itself (its
+            // second display is the right or lower one), not from where the boxes ended
+            // up: in a loop that does not close, two boxes can overlap.
+            let after = diagram.seams.first { $0.id == seam }?.second == line.screen
+            var connector = Path()
+            if line.vertical {
+                connector.move(to: CGPoint(x: fromAt, y: after ? sourceFrame.maxY : sourceFrame.minY))
+                connector.addLine(to: CGPoint(x: at, y: after ? frame.minY : frame.maxY))
+            } else {
+                connector.move(to: CGPoint(x: after ? sourceFrame.maxX : sourceFrame.minX, y: fromAt))
+                connector.addLine(to: CGPoint(x: after ? frame.minX : frame.maxX, y: at))
+            }
+            layer.stroke(connector, with: .color(color), style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))
+            guard !conflicting.contains(seam), abs(line.deviation) >= 0.05 else { continue }
+            let label = line.vertical
+                ? CGPoint(x: at + 4, y: after ? frame.maxY - 8 : frame.minY + 8)
+                : CGPoint(x: after ? frame.maxX - 4 : frame.minX + 4, y: at - 6)
+            layer.draw(text(Self.deviationText(line.deviation, vertical: line.vertical), color: color),
+                       at: label, anchor: line.vertical ? .leading : (after ? .trailing : .leading))
+        }
+        // Base points, and a seam that disagrees with the rest of a loop.
+        for seam in diagram.seams {
+            for anchor in [seam.anchorFirst, seam.anchorSecond] {
+                let center = layout.point(anchor)
+                context.fill(Path(ellipseIn: CGRect(x: center.x - 3, y: center.y - 3, width: 6, height: 6)), with: .color(.primary))
+            }
+            if seam.conflicting {
+                let a = layout.point(seam.anchorFirst), b = layout.point(seam.anchorSecond)
+                context.draw(text("这条缝的校准与其他缝不一致", color: .orange, weight: .semibold),
+                             at: CGPoint(x: (a.x + b.x) / 2, y: min(a.y, b.y) - 10), anchor: .center)
+            }
+        }
+        // The demonstration pointer and where it lands. A display alone has nowhere to land.
+        guard let pointer, !diagram.seams.isEmpty, let frame = frames[pointer.at.screen],
+              let bounds = diagram.screens.first(where: { $0.id == pointer.at.screen })?.bounds,
+              bounds.width > 0, bounds.height > 0 else { return }
+        let here = CGPoint(x: frame.minX + (pointer.at.point.x - bounds.minX) / bounds.width * frame.width,
+                           y: frame.minY + (pointer.at.point.y - bounds.minY) / bounds.height * frame.height)
+        for (edge, preview) in pointer.previews {
+            let exit: CGPoint
+            switch edge {
+            case .left: exit = CGPoint(x: frame.minX, y: here.y)
+            case .right: exit = CGPoint(x: frame.maxX, y: here.y)
+            case .top: exit = CGPoint(x: here.x, y: frame.minY)
+            case .bottom: exit = CGPoint(x: here.x, y: frame.maxY)
+            }
+            var path = Path()
+            path.move(to: here); path.addLine(to: exit)
+            let stroke = StrokeStyle(lineWidth: 1, dash: [2, 3])
+            /// The landing is drawn a little inside the neighbor, clear of the seam and
+            /// the base point on it; the path enters at the true height first.
+            func inside(_ entry: CGPoint) -> CGPoint {
+                let depth: CGFloat = 16
+                switch edge {
+                case .left: return CGPoint(x: entry.x - depth, y: entry.y)
+                case .right: return CGPoint(x: entry.x + depth, y: entry.y)
+                case .top: return CGPoint(x: entry.x, y: entry.y - depth)
+                case .bottom: return CGPoint(x: entry.x, y: entry.y + depth)
+                }
+            }
+            switch preview {
+            case .lands(_, let target, let deviation):
+                let entry = layout.point(target), landing = inside(entry)
+                path.addLine(to: entry); path.addLine(to: landing)
+                context.stroke(path, with: .color(.accentColor), style: stroke)
+                context.fill(Path(ellipseIn: CGRect(x: landing.x - 4, y: landing.y - 4, width: 8, height: 8)), with: .color(.accentColor))
+                // Level needs no number, as on the guide lines: with correction on it
+                // would read "0 mm" wherever the pointer is.
+                guard abs(deviation) >= 0.05 else { break }
+                let vertical = edge == .top || edge == .bottom
+                // On a plate, so it stays readable over the guide labels around it.
+                let label = context.resolve(text(Self.deviationText(deviation, vertical: vertical), color: .white, weight: .semibold))
+                let extent = label.measure(in: CGSize(width: 200, height: 40))
+                let plate = CGRect(x: landing.x - extent.width / 2 - 5, y: landing.y + 7, width: extent.width + 10, height: extent.height + 4)
+                context.fill(Path(roundedRect: plate, cornerRadius: 4), with: .color(.accentColor))
+                context.draw(label, at: CGPoint(x: plate.midX, y: plate.midY), anchor: .center)
+            case .nearestEnd(_, let target):
+                let entry = layout.point(target), landing = inside(entry)
+                path.addLine(to: entry); path.addLine(to: landing)
+                context.stroke(path, with: .color(.primary.opacity(0.45)), style: stroke)
+                context.stroke(Path(ellipseIn: CGRect(x: landing.x - 4, y: landing.y - 4, width: 8, height: 8)),
+                               with: .color(.accentColor), lineWidth: 1.5)
+            case .leftToSystem:
+                context.stroke(path, with: .color(.primary.opacity(0.45)), style: stroke)
+                var bar = Path()
+                if edge == .left || edge == .right {
+                    bar.move(to: CGPoint(x: exit.x, y: exit.y - 5)); bar.addLine(to: CGPoint(x: exit.x, y: exit.y + 5))
+                } else {
+                    bar.move(to: CGPoint(x: exit.x - 5, y: exit.y)); bar.addLine(to: CGPoint(x: exit.x + 5, y: exit.y))
+                }
+                context.stroke(bar, with: .color(.primary), lineWidth: 2)
+            case .noNeighbor:
+                break
+            }
+        }
+        // The demonstration pointer looks like the real one: an arrow with its tip at
+        // the spot, and a hint until it has been dragged.
+        var arrow = Path()
+        for (index, corner) in [(0.0, 0.0), (0, 16), (4.2, 12.2), (7.2, 18.6), (9.8, 17.4), (6.9, 11.2), (12, 11.2)].enumerated() {
+            let point = CGPoint(x: here.x + corner.0, y: here.y + corner.1)
+            if index == 0 { arrow.move(to: point) } else { arrow.addLine(to: point) }
+        }
+        arrow.closeSubpath()
+        if pointer.focused {
+            context.stroke(Path(ellipseIn: CGRect(x: here.x - 9, y: here.y - 6, width: 30, height: 30)),
+                           with: .color(.accentColor), lineWidth: 2)
+        }
+        context.stroke(arrow, with: .color(.white), style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
+        context.fill(arrow, with: .color(.black))
+        if pointer.hint {
+            let hint = context.resolve(text("拖动我", color: .white, weight: .semibold))
+            let extent = hint.measure(in: CGSize(width: 200, height: 40))
+            let plate = CGRect(x: here.x + 16, y: here.y + 6, width: extent.width + 10, height: extent.height + 4)
+            context.fill(Path(roundedRect: plate, cornerRadius: 4), with: .color(.accentColor))
+            context.draw(hint, at: CGPoint(x: plate.midX, y: plate.midY), anchor: .center)
+        }
+    }
+}
