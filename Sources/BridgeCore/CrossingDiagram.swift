@@ -96,6 +96,11 @@ public struct DiagramPointer: Equatable {
         self.screen = screen
         self.point = point
     }
+    /// The hand let go, or the displays changed: a push so far does not count toward the next one.
+    public mutating func rest() {
+        pushed = 0
+        edge = nil
+    }
 }
 
 /// Where the demonstration pointer in the diagram would land leaving a display.

@@ -161,6 +161,11 @@ func runDiagramChecks() -> Int {
         pointer = walk(on, pointer, -20, 0)
         if pointer.screen != "mac" || !mac.bounds.contains(pointer.point) { XCTFail("Sustained push: \(pointer)") }
         if pointer.point.y > mac.bounds.minY + 10 { XCTFail("Not at the MacBook's top: \(pointer)") }
+        // A push does not outlast the drag it was part of.
+        var resting = walk(on, DiagramPointer(screen: "main", point: CGPoint(x: 0, y: 20)), -30, 0)
+        resting.rest()
+        resting = walk(on, resting, -10, 0)
+        if resting.screen != "main" { XCTFail("A push left over from an earlier drag counted: \(resting)") }
         // With the option off it never goes.
         let strict = router(correct: true, beyond: false)
         var stuck = DiagramPointer(screen: "main", point: CGPoint(x: 0, y: 20))

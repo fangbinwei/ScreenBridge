@@ -30,6 +30,9 @@ struct CrossingDiagramView: View {
     @FocusState private var focused: Bool
     /// The real pointer is hidden while it drags the drawn one, so only one arrow shows.
     @State private var dragging = false
+    /// True while the button is down on the picture. SwiftUI resets it when the gesture
+    /// ends and also when it is cancelled, which `onEnded` never reports.
+    @GestureState private var pressed = false
 
     private static let height: CGFloat = 290
     private static let labelSpace: CGFloat = 30
@@ -62,14 +65,18 @@ struct CrossingDiagramView: View {
     private var mainScreen: CrossingDiagram.Screen? { diagram.screens.first { $0.id == main } }
     /// Starts on the main display, between two guide lines so it does not sit on one.
     private var pointer: DiagramPointer {
-        if let walked, diagram.screens.contains(where: { $0.id == walked.screen && $0.bounds.contains(walked.point) }) {
-            return walked
-        }
+        if let walked, usable(walked) { return walked }
         let bounds = mainScreen?.bounds ?? .zero
         return DiagramPointer(screen: main, point: CGPoint(x: bounds.minX + 0.5 * max(bounds.width - 1, 0),
                                                            y: bounds.minY + 0.25 * max(bounds.height - 1, 0)))
     }
     private var pointerScreen: CrossingDiagram.Screen? { diagram.screens.first { $0.id == pointer.screen } }
+    /// Still on a display that is there, where it was, and that the pointer can leave
+    /// again: the main display, or one that shares an edge with another.
+    private func usable(_ pointer: DiagramPointer) -> Bool {
+        diagram.screens.contains { $0.id == pointer.screen && $0.bounds.contains(pointer.point) }
+            && (pointer.screen == main || diagram.seams.contains { $0.first == pointer.screen || $0.second == pointer.screen })
+    }
     private func name(_ id: String) -> String { displays.first { $0.id == id }?.name ?? "显示器" }
     private func deviationText(_ value: Double, vertical: Bool) -> String {
         guard abs(value) >= 0.05 else { return "0 mm" }
@@ -113,6 +120,7 @@ struct CrossingDiagramView: View {
                 .allowsHitTesting(!diagram.seams.isEmpty)
                 // The drag is mapped back through the layout the drawing uses.
                 .gesture(DragGesture(minimumDistance: 0)
+                    .updating($pressed) { _, state, _ in state = true }
                     .onChanged { value in
                         if !dragging {
                             dragging = true
@@ -142,6 +150,18 @@ struct CrossingDiagramView: View {
                 }
             }
             .onDisappear { endDrag() }
+            // A drag can stop without ending: the window closed under it (the pane
+            // outlives its window), another app came forward, the last neighbor was
+            // unplugged. Each must give the real pointer back.
+            .onChange(of: pressed) { down in if !down { endDrag() } }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { _ in endDrag() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in endDrag() }
+            // Displays plugged, unplugged or rearranged: a pointer left on a display
+            // that is gone or cut off goes back to the start, for good.
+            .onChange(of: diagram.screens) { _ in
+                endDrag()
+                if let pointer = walked, !usable(pointer) { walked = nil }
+            }
             .modifier(PointerKeys(focused: $focused, enabled: !diagram.seams.isEmpty) { dx, dy in nudge(dx, dy) })
             .accessibilityElement()
             .accessibilityHidden(diagram.seams.isEmpty)
@@ -172,6 +192,7 @@ struct CrossingDiagramView: View {
     /// away mid-drag.
     private func endDrag() {
         lastDrag = nil
+        walked?.rest()
         if dragging { dragging = false; NSCursor.unhide() }
     }
     /// Moves the pointer by fractions of the display it is on.
