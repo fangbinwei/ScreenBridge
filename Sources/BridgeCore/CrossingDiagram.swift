@@ -74,6 +74,30 @@ extension CrossingDiagram.Screen {
     }
 }
 
+extension CrossingDiagram.Screen {
+    /// The global point of a picture point, kept on the display.
+    func global(_ millimeters: CGPoint) -> CGPoint {
+        let x = bounds.minX + (millimeters.x - frame.minX) / frame.width * bounds.width
+        let y = bounds.minY + (millimeters.y - frame.minY) / frame.height * bounds.height
+        return CGPoint(x: min(max(x, bounds.minX), bounds.maxX - 1), y: min(max(y, bounds.minY), bounds.maxY - 1))
+    }
+}
+
+/// The demonstration pointer in the diagram: on one display, moved a step at a time
+/// the way the real pointer moves, so it can be walked over a seam and back.
+public struct DiagramPointer: Equatable {
+    public var screen: String
+    /// Global display points.
+    public var point: CGPoint
+    /// Outward travel so far against an edge that takes a push, and that edge.
+    var pushed = 0.0
+    var edge: ScreenEdge?
+    public init(screen: String, point: CGPoint) {
+        self.screen = screen
+        self.point = point
+    }
+}
+
 /// Where the demonstration pointer in the diagram would land leaving a display.
 public enum PointerPreview: Equatable {
     /// An ordinary crossing: the display, the point (mm) and how far from level.
@@ -171,6 +195,49 @@ extension ScreenRouter {
             }
         }
         return CrossingDiagram(screens: placedScreens, lines: lines, seams: seams)
+    }
+
+    /// The demonstration pointer after the device moved by `delta` (display points).
+    /// Inside its display it moves; at an edge it lands where `pointerPreview` says a
+    /// real pointer would, or stays. Beyond a neighbor's extent, leaving `main` takes
+    /// the engine's push (`EdgeResistance.distance`, started over by moving back in);
+    /// from any other display it goes at a touch, as in the engine. Hot corners and
+    /// the push's timing are not part of it.
+    public func step(_ pointer: DiagramPointer, by delta: CGPoint, main: String, in diagram: CrossingDiagram) -> DiagramPointer {
+        guard let source = screens.first(where: { $0.id == pointer.screen }) else { return pointer }
+        let bounds = source.bounds
+        let wanted = CGPoint(x: pointer.point.x + delta.x, y: pointer.point.y + delta.y)
+        let kept = CGPoint(x: min(max(wanted.x, bounds.minX), bounds.maxX - 1),
+                           y: min(max(wanted.y, bounds.minY), bounds.maxY - 1))
+        var next = pointer
+        next.point = kept
+        if let edge = pointer.edge, edge.outward(delta) < 0 { next.pushed = 0 }
+        // The edges it ran past, the one it ran furthest past first.
+        let past: [(edge: ScreenEdge, by: Double)] = [
+            (.left, bounds.minX - wanted.x), (.right, wanted.x - (bounds.maxX - 1)),
+            (.top, bounds.minY - wanted.y), (.bottom, wanted.y - (bounds.maxY - 1)),
+        ].filter { $0.1 > 0 }.sorted { $0.1 > $1.1 }
+        func landed(on id: String, at millimeters: CGPoint) -> DiagramPointer? {
+            diagram.screens.first { $0.id == id }.map { DiagramPointer(screen: id, point: $0.global(millimeters)) }
+        }
+        for (edge, amount) in past {
+            let vertical = edge == .top || edge == .bottom
+            switch pointerPreview(from: source.id, at: vertical ? kept.x : kept.y, toward: edge, in: diagram) {
+            case .lands(let id, let target, _):
+                if let there = landed(on: id, at: target) { return there }
+            case .nearestEnd(let id, let target):
+                if source.id == main {
+                    if next.edge != edge { next.pushed = 0 }
+                    next.edge = edge
+                    next.pushed += amount
+                    guard next.pushed >= EdgeResistance.distance else { continue }
+                }
+                if let there = landed(on: id, at: target) { return there }
+            case .leftToSystem, .noNeighbor:
+                continue
+            }
+        }
+        return next
     }
 
     /// Where a pointer leaving `origin` through `edge` at global coordinate `tangent`

@@ -118,7 +118,7 @@ struct CrossingPane: View {
                           systemImage: "display").foregroundStyle(.secondary)
                 } else {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(model.enabled ? "拖动主屏上的箭头看落点；线在屏缝两侧对齐，表示能直着过去。"
+                        Text(model.enabled ? "拖动箭头看落点，可以拖过屏缝；线在屏缝两侧对齐，表示能直着过去。"
                                            : "已暂停：图是预览，实际指针和屏幕上的对齐线按系统排列。")
                             .font(.caption).foregroundStyle(model.enabled ? Color.secondary : Color.orange)
                         Spacer()

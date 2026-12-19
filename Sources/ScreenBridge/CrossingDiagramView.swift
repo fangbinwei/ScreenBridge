@@ -3,8 +3,9 @@ import BridgeCore
 
 /// The displays drawn to physical scale with the alignment guides on them, at the top
 /// of the 跨屏 pane. Straight lines across a seam mean the pointer lands level; bent
-/// ones show how far off macOS's point-for-point crossing is. A marker on the main
-/// display can be dragged to see where a pointer leaving at that spot would land.
+/// ones show how far off macOS's point-for-point crossing is. A drawn pointer can be
+/// dragged about the displays: it shows where it would land leaving the display it is
+/// on, and dragged over a seam it lands there, as the real one would.
 ///
 /// Everything drawn comes from BridgeCore (`CrossingDiagram`, `pointerPreview`), the
 /// same code the engine and the on-screen guides use.
@@ -19,11 +20,12 @@ struct CrossingDiagramView: View {
     let preview: Bool
     /// The seam whose offset row the pointer is over.
     let highlighted: String?
-    /// The demonstration pointer, as fractions of the main display.
-    /// Starts between two guide lines so it does not sit on one.
-    @State private var pointer = CGPoint(x: 0.5, y: 0.25)
-    /// The "drag me" hint goes away once the pointer has been moved.
-    @State private var moved = false
+    /// The demonstration pointer once it has been moved; nil until then (the "drag me"
+    /// hint shows), and ignored when its display is gone or was rearranged.
+    @State private var walked: DiagramPointer?
+    /// Where the drag was at its last step: the pointer is moved by the difference, so
+    /// it can stop at an edge or land elsewhere while the hand keeps going.
+    @State private var lastDrag: CGPoint?
     /// Keyboard focus is on the demonstration pointer (arrow keys move it).
     @FocusState private var focused: Bool
     /// The real pointer is hidden while it drags the drawn one, so only one arrow shows.
@@ -58,6 +60,16 @@ struct CrossingDiagramView: View {
     }
 
     private var mainScreen: CrossingDiagram.Screen? { diagram.screens.first { $0.id == main } }
+    /// Starts on the main display, between two guide lines so it does not sit on one.
+    private var pointer: DiagramPointer {
+        if let walked, diagram.screens.contains(where: { $0.id == walked.screen && $0.bounds.contains(walked.point) }) {
+            return walked
+        }
+        let bounds = mainScreen?.bounds ?? .zero
+        return DiagramPointer(screen: main, point: CGPoint(x: bounds.minX + 0.5 * max(bounds.width - 1, 0),
+                                                           y: bounds.minY + 0.25 * max(bounds.height - 1, 0)))
+    }
+    private var pointerScreen: CrossingDiagram.Screen? { diagram.screens.first { $0.id == pointer.screen } }
     private func name(_ id: String) -> String { displays.first { $0.id == id }?.name ?? "显示器" }
     private func deviationText(_ value: Double, vertical: Bool) -> String {
         guard abs(value) >= 0.05 else { return "0 mm" }
@@ -65,15 +77,12 @@ struct CrossingDiagramView: View {
         return "\(vertical ? (value > 0 ? "右" : "左") : (value > 0 ? "低" : "高")) \(amount) mm"
     }
 
-    /// Where the demonstration pointer lands through each edge that has a neighbor.
+    /// Where the demonstration pointer lands through each edge of its display that has a neighbor.
     private var previews: [(edge: ScreenEdge, preview: PointerPreview)] {
-        guard let screen = mainScreen else { return [] }
-        let bounds = screen.bounds
-        let x = bounds.minX + min(max(pointer.x, 0), 1) * (bounds.width - 1)
-        let y = bounds.minY + min(max(pointer.y, 0), 1) * (bounds.height - 1)
+        let pointer = pointer
         return [ScreenEdge.left, .right, .top, .bottom].compactMap { edge in
-            let tangent = edge == .left || edge == .right ? y : x
-            let preview = router.pointerPreview(from: main, at: tangent, toward: edge, in: diagram)
+            let tangent = edge == .left || edge == .right ? pointer.point.y : pointer.point.x
+            let preview = router.pointerPreview(from: pointer.screen, at: tangent, toward: edge, in: diagram)
             return preview == .noNeighbor ? nil : (edge, preview)
         }
     }
@@ -84,7 +93,9 @@ struct CrossingDiagramView: View {
     private var notes: [String] {
         previews.compactMap { edge, preview in
             switch preview {
-            case .nearestEnd: "\(edgeName(edge))：超出邻屏范围，多推一下后从空心点进入。"
+            // Only leaving the main display takes the push.
+            case .nearestEnd: pointer.screen == main ? "\(edgeName(edge))：超出邻屏范围，多推一下后从空心点进入。"
+                                                     : "\(edgeName(edge))：超出邻屏范围，从空心点进入。"
             case .leftToSystem: "\(edgeName(edge))：超出邻屏范围，由 macOS 决定是过去还是停在边缘。"
             default: nil
             }
@@ -103,8 +114,16 @@ struct CrossingDiagramView: View {
                 // The drag is mapped back through the layout the drawing uses.
                 .gesture(DragGesture(minimumDistance: 0)
                     .onChanged { value in
-                        if !dragging { dragging = true; NSCursor.hide() }
-                        move(to: value.location, in: proxy.size)
+                        if !dragging {
+                            dragging = true
+                            NSCursor.hide()
+                            // A press on a display puts the pointer there; from there it is walked.
+                            place(at: value.startLocation, in: proxy.size)
+                            lastDrag = value.startLocation
+                        }
+                        let from = lastDrag ?? value.location
+                        walk(by: CGSize(width: value.location.x - from.x, height: value.location.y - from.y), in: proxy.size)
+                        lastDrag = value.location
                     }
                     .onEnded { _ in endDrag() })
             }
@@ -136,33 +155,51 @@ struct CrossingDiagramView: View {
         }
     }
 
-    private var accessibilityValue: String {
-        previews.map { edge, preview in
+    private var accessibilityParts: [String] {
+        ["在\(name(pointer.screen))上"] + previews.map { edge, preview in
             switch preview {
             case .lands(let screen, _, let deviation):
                 "\(edgeName(edge))落在\(name(screen))，\(deviationText(deviation, vertical: edge == .top || edge == .bottom))"
             case .nearestEnd(let screen, _): "\(edgeName(edge))从\(name(screen))最近一端进入"
             default: "\(edgeName(edge))交给系统"
             }
-        }.joined(separator: "；")
+        }
+    }
+    private var accessibilityValue: String { accessibilityParts.joined(separator: "；")
     }
 
     /// Hiding is counted by AppKit: exactly one unhide per hide, also if the view goes
     /// away mid-drag.
     private func endDrag() {
+        lastDrag = nil
         if dragging { dragging = false; NSCursor.unhide() }
     }
+    /// Moves the pointer by fractions of the display it is on.
     private func nudge(_ dx: CGFloat, _ dy: CGFloat) {
-        pointer = CGPoint(x: min(max(pointer.x + dx, 0), 1), y: min(max(pointer.y + dy, 0), 1))
-        moved = true
+        guard let bounds = pointerScreen?.bounds else { return }
+        walked = router.step(pointer, by: CGPoint(x: dx * bounds.width, y: dy * bounds.height), main: main, in: diagram)
     }
-    private func move(to location: CGPoint, in size: CGSize) {
-        guard let layout = layout(in: size), let screen = mainScreen else { return }
+    /// Puts the pointer at a spot in the picture, when that spot is on a display.
+    private func place(at location: CGPoint, in size: CGSize) {
+        guard let layout = layout(in: size) else { return }
+        for screen in diagram.screens {
+            let frame = layout.rect(screen.frame)
+            guard frame.width > 0, frame.height > 0, frame.contains(location) else { continue }
+            let bounds = screen.bounds
+            walked = DiagramPointer(screen: screen.id, point: CGPoint(
+                x: bounds.minX + (location.x - frame.minX) / frame.width * max(bounds.width - 1, 0),
+                y: bounds.minY + (location.y - frame.minY) / frame.height * max(bounds.height - 1, 0)))
+            return
+        }
+    }
+    /// Moves the pointer by a distance in the picture, at the scale of the display it is on.
+    private func walk(by distance: CGSize, in size: CGSize) {
+        guard let layout = layout(in: size), let screen = pointerScreen else { return }
         let frame = layout.rect(screen.frame)
-        guard frame.width > 0, frame.height > 0 else { return }
-        pointer = CGPoint(x: min(max((location.x - frame.minX) / frame.width, 0), 1),
-                          y: min(max((location.y - frame.minY) / frame.height, 0), 1))
-        moved = true
+        guard frame.width > 0, frame.height > 0, distance != .zero else { return }
+        walked = router.step(pointer, by: CGPoint(x: distance.width / frame.width * screen.bounds.width,
+                                                  y: distance.height / frame.height * screen.bounds.height),
+                             main: main, in: diagram)
     }
 
     private func draw(in context: inout GraphicsContext, layout: Layout) {
@@ -252,8 +289,11 @@ struct CrossingDiagramView: View {
             }
         }
         // The demonstration pointer and where it lands. A display alone has nowhere to land.
-        guard !diagram.seams.isEmpty, let frame = frames[main] else { return }
-        let here = CGPoint(x: frame.minX + pointer.x * frame.width, y: frame.minY + pointer.y * frame.height)
+        let pointer = pointer
+        guard !diagram.seams.isEmpty, let frame = frames[pointer.screen], let bounds = pointerScreen?.bounds,
+              bounds.width > 0, bounds.height > 0 else { return }
+        let here = CGPoint(x: frame.minX + (pointer.point.x - bounds.minX) / bounds.width * frame.width,
+                           y: frame.minY + (pointer.point.y - bounds.minY) / bounds.height * frame.height)
         for (edge, preview) in previews {
             let exit: CGPoint
             switch edge {
@@ -322,7 +362,7 @@ struct CrossingDiagramView: View {
         }
         context.stroke(arrow, with: .color(.white), style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
         context.fill(arrow, with: .color(.black))
-        if !moved {
+        if walked == nil {
             let hint = context.resolve(text("拖动我", color: .white, weight: .semibold))
             let extent = hint.measure(in: CGSize(width: 200, height: 40))
             let plate = CGRect(x: here.x + 16, y: here.y + 6, width: extent.width + 10, height: extent.height + 4)
@@ -332,7 +372,7 @@ struct CrossingDiagramView: View {
     }
 }
 
-/// Arrow keys move the demonstration pointer 1% at a time while it has keyboard focus.
+/// Arrow keys move the demonstration pointer 1% of its display at a time while it has keyboard focus.
 /// The ring is drawn around the pointer itself; the system's would surround the whole
 /// picture. Before macOS 14 that ring cannot be turned off, so the picture stays out of
 /// the key loop there and VoiceOver's actions move the pointer.

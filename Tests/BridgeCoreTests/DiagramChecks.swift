@@ -118,6 +118,61 @@ func runDiagramChecks() -> Int {
         }
         if on.pointerPreview(from: "main", at: 576, toward: .top, in: diagram) != .noNeighbor { XCTFail("No display above") }
     }
+    check("The demonstration pointer walks across a seam and back, landing where a real crossing would") {
+        let on = router(correct: true), diagram = on.diagram(from: "main")
+        func walk(_ r: ScreenRouter, _ p: DiagramPointer, _ dx: Double, _ dy: Double) -> DiagramPointer {
+            r.step(p, by: CGPoint(x: dx, y: dy), main: "main", in: r.diagram(from: "main"))
+        }
+        func level(_ p: DiagramPointer) -> Double { diagram.point(p.point).map { Double($0.point.y) } ?? .nan }
+        // Inside a display it just moves; an edge with nothing behind it stops it.
+        let start = DiagramPointer(screen: "main", point: CGPoint(x: 1000, y: 300))
+        let inside = walk(on, start, 10, -5)
+        if inside.screen != "main" || inside.point != CGPoint(x: 1010, y: 295) { XCTFail("Inside: \(inside)") }
+        let top = walk(on, start, 0, -500)
+        if top.screen != "main" || top.point != CGPoint(x: 1000, y: 0) { XCTFail("Top edge: \(top)") }
+        // Corrected: over the seam at the same physical height, and back to where it left.
+        let edge = DiagramPointer(screen: "main", point: CGPoint(x: 2040, y: 200))
+        let over = walk(on, edge, 20, 0)
+        if over.screen != "dell" || !dell.bounds.contains(over.point) { XCTFail("Not on the DELL: \(over)") }
+        XCTAssertEqual(level(over), level(edge), accuracy: 0.5)
+        let back = walk(on, over, -20, 0)
+        if back.screen != "main" || !main.bounds.contains(back.point) { XCTFail("Not back on main: \(back)") }
+        XCTAssertEqual(Double(back.point.y), 200, accuracy: 2)
+        // Uncorrected: the same global row, as macOS does it.
+        let native = router(correct: false)
+        let plain = walk(native, edge, 20, 0)
+        if plain.screen != "dell" { XCTFail("Native crossing: \(plain)") }
+        XCTAssertEqual(Double(plain.point.y), 200, accuracy: 0.01)
+    }
+    check("Past a neighbor's extent the demonstration pointer needs the same push as the real one, only leaving main") {
+        let on = router(correct: true), diagram = on.diagram(from: "main")
+        func walk(_ r: ScreenRouter, _ p: DiagramPointer, _ dx: Double, _ dy: Double) -> DiagramPointer {
+            r.step(p, by: CGPoint(x: dx, y: dy), main: "main", in: r.diagram(from: "main"))
+        }
+        // Above the MacBook's top: a light touch stays at main's edge.
+        var pointer = walk(on, DiagramPointer(screen: "main", point: CGPoint(x: 5, y: 20)), -15, 0)
+        if pointer.screen != "main" || pointer.point != CGPoint(x: 0, y: 20) { XCTFail("Light touch: \(pointer)") }
+        // Backing off starts the push over.
+        pointer = walk(on, pointer, -20, 0)
+        pointer = walk(on, pointer, 3, 0)
+        pointer = walk(on, pointer, -23, 0)
+        if pointer.screen != "main" { XCTFail("A push interrupted by moving back went through: \(pointer)") }
+        // Kept up, it goes through and enters at the MacBook's nearest end.
+        pointer = walk(on, pointer, -20, 0)
+        if pointer.screen != "mac" || !mac.bounds.contains(pointer.point) { XCTFail("Sustained push: \(pointer)") }
+        if pointer.point.y > mac.bounds.minY + 10 { XCTFail("Not at the MacBook's top: \(pointer)") }
+        // With the option off it never goes.
+        let strict = router(correct: true, beyond: false)
+        var stuck = DiagramPointer(screen: "main", point: CGPoint(x: 0, y: 20))
+        for _ in 0..<10 { stuck = walk(strict, stuck, -30, 0) }
+        if stuck.screen != "main" { XCTFail("Crossed beyond with the option off: \(stuck)") }
+        // From the part of the DELL above main, back to main at a touch.
+        let above = DiagramPointer(screen: "dell", point: CGPoint(x: 2050, y: -300))
+        let home = walk(on, above, -10, 0)
+        if home.screen != "main" || !main.bounds.contains(home.point) { XCTFail("Return from beyond: \(home)") }
+        if home.point.y > 10 { XCTFail("Not at main's top: \(home)") }
+        _ = diagram
+    }
     check("A point on a display converts to the picture's millimeters") {
         let diagram = router(correct: true).diagram(from: "main")
         guard let center = diagram.point(CGPoint(x: 1024, y: 576)) else { return XCTFail("No point") }
