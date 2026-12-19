@@ -76,6 +76,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let state = NSMenuItem(title: model.enabled ? "● \(model.runningStatus)" : model.waitingForDisplays ? "○ 等待显示器恢复" : "○ 已暂停", action: nil, keyEquivalent: "")
         menu.addItem(state)
         add(menu, "设置…", #selector(showSettings), ",")
+        // Displays not arranged yet are offered here; no window opens unasked.
+        if model.hasNewDisplays { add(menu, "摆放新接的显示器…", #selector(arrangeNewDisplays), "") }
         add(menu, model.enabled || model.waitingForDisplays ? "暂停" : "启用", #selector(toggle), "")
         menu.addItem(.separator())
         add(menu, "退出 ScreenBridge", #selector(quit), "q")
@@ -127,7 +129,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ]))
         return main
     }
-    @objc func showSettings() {
+    @objc func showSettings() { openSettings(pane: nil) }
+    /// 「摆放新接的显示器…」: the settings window on its 跨屏 pane.
+    @objc func arrangeNewDisplays() {
+        openSettings(pane: 1)
+        model.markArrangementSeen()
+    }
+    private func openSettings(pane: Int?) {
         // 撤销本次摆放 goes back to how things were when the window opened. The Dock icon,
         // ⌘, and the menu come here with the window already open: that is not an opening.
         if window?.isVisible != true { model.settingsOpened() }
@@ -148,6 +156,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.leaveForeground()
             }
         }
+        if let pane { (window.contentViewController as? SettingsTabs)?.selectedTabViewItemIndex = pane }
         // A Dock icon (and ⌘-Tab entry) only while the settings window is open.
         if !NSApp.isActive, let front = NSWorkspace.shared.frontmostApplication, front != .current {
             previousApp = front
