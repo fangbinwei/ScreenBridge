@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-14-desk-arrangement-design.md`. The owner approved all six open points as recommended (2026-12-19). Section numbers below (§) refer to it.
 
-**Review:** Antigravity read the first version of this plan (2026-12-20): sound after fixes. Its findings (one critical, six high, eight medium, five low) are folded in below.
+**Review:** Antigravity read this plan twice (2026-12-20). First pass: sound after fixes (one critical, six high, eight medium, five low). Second pass, on the revision: those are resolved, plus seven smaller findings. All are folded in below.
 
 ## Global Constraints
 
@@ -213,6 +213,7 @@ public struct ArrangementSnapshot: Codable, Equatable {
     public var calibrations: Calibrations
     public init(displays: [ArrangedDisplay], calibrations: Calibrations)
     public func restorable(onto now: [ArrangedDisplay]) -> Bool
+    public func same(as other: ArrangementSnapshot) -> Bool                    // nothing would change by going from one to the other
     public func journal(from now: [ArrangedDisplay]) -> ArrangementJournal    // planned = this snapshot's origins of the non-main displays
 }
 public struct ArrangementUndo {
@@ -220,7 +221,7 @@ public struct ArrangementUndo {
     public private(set) var snapshot: ArrangementSnapshot?
     public mutating func rebase(_ snapshot: ArrangementSnapshot)   // the window opened, or the arrangement changed from outside
     public mutating func wrote(_ now: [ArrangedDisplay])           // this app changed the arrangement or a calibration
-    public func available(now: [ArrangedDisplay]) -> Bool
+    public func available(now: ArrangementSnapshot) -> Bool
 }
 public enum ArrangementSet { public static func signature(_ displays: [ArrangedDisplay]) -> String }
 ```
@@ -230,10 +231,11 @@ Rules:
 - `begin`: reads; unless that equals `baseline`, returns false without writing; then returns `arranger.write(planned)` (true without writing when `!moves`).
 - `poll`: reads. The arrangement has *settled* when the same one came 3 times in a row, or 10 times in a row while it still equals what was there when the last write was made (the baseline after `begin`, the broken arrangement after a rollback write: the system may not have started). Until then nil.
   - Settled before any rollback: `outcome`. `.broken`, when what was read still has the baseline's ids, main display and modes and nothing mirrored, is rolled back once: write the baseline origins of every non-main display; when that write returns false the result is `.broken` at once; otherwise the count starts afresh from this arrangement and `poll` returns nil. Any other outcome, and `.broken` with another display set, is the result.
-  - Settled after the rollback write: `.rolledBack` when every bounds equals the baseline's, else `.broken`.
-- `finish`: reads once more and writes nothing. Before a rollback write: `outcome` of that read. After one: `.rolledBack` when every bounds equals the baseline's, else `.broken` (never `outcome`, which would call a rollback that is back at the baseline a refusal).
+  - Settled after the rollback write: `.rolledBack` when what was read equals the baseline (ids, bounds, main display, modes and mirroring: the arrays are equal), else `.broken`.
+- `finish`: reads once more and writes nothing. Before a rollback write: `outcome` of that read. After one: `.rolledBack` when that read equals the baseline, else `.broken` (never `outcome`, which would call a rollback that is back at the baseline a refusal).
 - `restorable`: same ids, same main display, same modes, nothing mirrored on either side.
-- `available(now:)`: `wrote` was called since the last `rebase`, and `now` equals what it recorded.
+- `same(as:)`: equal `displays`, and for every seam id in either one's `links` the same calibration, where a missing pair counts as `PairCalibration()` (automatic, no offset) and offsets are compared within 1e-6 mm. (A drag back to the start leaves an automatic pair with offset 0 where there was none: that is the same.)
+- `available(now:)`: `wrote` was called since the last `rebase`, `now.displays` equals what it recorded, and `now` is not the `same(as:)` the snapshot it would go back to (moved there and back: nothing to undo).
 - `signature`: `""` for fewer than two displays or any mirrored; otherwise the ids sorted, each with its mode, plus the main display's id: the same for any input order and any bounds.
 
 The check file gets `final class FakeArranger: DisplayArranger` with `var displays` (`read()` returns them sorted by id), `var refused: Set<Int> = []` (which calls of `write`, counted from 1, it refuses), `var writes: [[String: CGPoint]]` (every call), and `var react: ([String: CGPoint], [ArrangedDisplay]) -> [[ArrangedDisplay]]` (the arrangements successive reads return after an accepted write, the last one repeating; default: the origins as asked). `arranged(_ nodes:, main:)` turns a fixture into `[ArrangedDisplay]` sorted by id (`mode "m"`).
@@ -247,12 +249,14 @@ The check file gets `final class FakeArranger: DisplayArranger` with `var displa
   - "A result that leaves displays apart is rolled back once" (Focus 3): react puts `dell` at `(2048, 3000)` on the first write and as asked on the second → nil…, `.rolledBack`, `writes.count == 2`, `writes[1]` holds the baseline origins of `mac` and `dell`; when the second write also leaves it there → `.broken` (only after ten more reads of it), still 2 writes.
   - "A slow rollback is waited for" (Focus 3): as above, but after the second write the reads show the broken arrangement five more times, then the baseline → `.rolledBack`.
   - "A refused rollback is broken at once" (Focus 3): `refused = [2]` → the `poll()` that settles on the broken arrangement returns `.broken`; `writes.count == 2`.
-  - "Out of patience during a rollback, it is judged against the baseline" (Focus 3): right after the rollback write, with the fake back at the baseline: `finish()` is `.rolledBack` (not `.refused`); with the fake still apart: `.broken`.
+  - "Out of patience during a rollback, it is judged against the baseline" (Focus 3): right after the rollback write, with the fake back at the baseline: `finish()` is `.rolledBack` (not `.refused`); with the fake still apart: `.broken`; back at the baseline's bounds but with one `mode` changed meanwhile: `.broken`.
   - "A plan made for another arrangement is not written" (Focus 4): the fake's `dell` 10 points from the journal's baseline → `begin()` false, `writes.isEmpty`.
   - "After a crash the journal decides without writing" (Focus 4): `outcome(after:)` of the planned arrangement is `.applied` and `completing` stores the offset; of the baseline `.refused`; of a third arrangement `.different`; a display missing → `.broken`; `dell` read back on top of `main` (`(1000, 0)`) → `.broken`. A restore whose target has other seams than the baseline, read back as the baseline → `.refused`, not `.broken`.
   - "An offset-only change needs no write": a journal with `planned` equal to the baseline origins: `moves == false`, `begin()` true, `writes.isEmpty`.
   - "Undo goes back to the snapshot, calibration included": `snapshot.journal(from: moved)` has `planned` = the snapshot's origins of `mac` and `dell`; `completing` with `Calibrations(links: ["h:main:dell"], pairs: [:])` removes that pair; with a pair in it, sets it.
-  - "Undo is void once something else changed the arrangement" (Focus 4): after `rebase`, `available` is false; after `wrote(now)`, true for `now`, false for an arrangement 1 point off.
+  - "Undo is void once something else changed the arrangement" (Focus 4): after `rebase`, `available` is false; after `wrote(moved)`, true for a snapshot of `moved`, false for one of an arrangement 1 point off.
+  - "Nothing to undo after moving there and back": rebased on `desk`, then `wrote(desk)` with the calibrations unchanged → `available` false; with one offset changed by 0.5 → true.
+  - "No calibration and an automatic one without offset are the same": `same(as:)` is true between pairs `[:]`, `["h:main:dell": PairCalibration()]` and one with offset `1e-12`; false with offset `0.5`, with `alignment "start"`, and with a display moved a point.
   - "A snapshot fits only the same displays in the same modes": `restorable` true for moved bounds; false with a `mode` changed, a display missing, the main display changed, or one `mirrored`.
   - "A display set is told apart by its displays, modes and main display": equal for shuffled input and moved bounds; different when a mode or the main display changes; `""` for one display and when one is mirrored.
 - [ ] Run: fails to compile. Implement. Run: PASS. Commit `Judge a display write from what is read back; journal, rollback, undo state`.
@@ -293,16 +297,18 @@ let rehearsal: Bool                                         // nothing reaches t
 @Published private(set) var arrangementNotice: String?      // what the last write came to, when not as asked
 @Published private(set) var drags: [String: Result<ArrangementDrag, ArrangementRefusal>]   // by display id
 @Published private(set) var arrangementAvailable = false
+@Published private(set) var displaysMirrored = false         // arranger.read() holds a mirrored display
 var previewRouter: ScreenRouter? { get }   // nil without a candidate; else a router over `nodes` with `correctCursor = true`
                                            // and the candidate applied. The picture and the lines on the screens both draw this one.
 func position(of drag: ArrangementDrag) -> Double     // the candidate's when it is for this display, else router.position(of:)
 func preview(_ plan: ArrangementPlan?)                // sets the candidate; stops a pending step; a plan (not nil) clears the notice
 func apply(_ plan: ArrangementPlan)
 func step(_ drag: ArrangementDrag, by millimeters: Double)   // previews from the shown position; applies the candidate 0.5 s after the last step
-func cancelArrangement()                              // preview(nil); nothing while `arranging`
+func cancelArrangement()                              // preview(nil)
 ```
-- `arrangementAvailable`: `arranger.read()` has nothing mirrored and holds the same ids with the same bounds as `displays` (compared as `[id: bounds]`: the two lists are ordered differently, and can disagree for a moment or with a display asleep; then nothing can be dragged), one of them is the main display, and there is at least one link. It and `drags` are recomputed in `saveAndApply()` from one `arranger.read()` and assigned only when changed; `drags` is empty when `!arrangementAvailable`.
-- `preview`, `apply` and `step` do nothing while `arranging` or when `!arrangementAvailable`. `step` plans without snapping from `position(of:)`.
+- `arrangementAvailable`: `arranger.read()` has nothing mirrored and holds the same ids with the same bounds as `displays` (compared as `[id: bounds]`: the two lists are ordered differently, and can disagree for a moment or with a display asleep; then nothing can be dragged), one of them is the main display, and there is at least one link. It, `displaysMirrored` and `drags` are recomputed in `saveAndApply()` from one `arranger.read()` and assigned only when changed; `drags` is empty when `!arrangementAvailable`.
+- While `arranging`, `preview` (a plan or nil), `apply`, `step` and `cancelArrangement` do nothing: `finish` ends that state. Otherwise clearing always works: `preview(nil)` and `cancelArrangement()` are never held back, and `preview` with a plan, `apply` and `step` call `cancelArrangement()` when `!arrangementAvailable`. When `saveAndApply()` finds `arrangementAvailable` false (and not `arranging`) it calls `cancelArrangement()` too, so a candidate, its pending step and the 校准预览 lines never outlive the arrangement they were planned for (a display unplugged or mirrored mid-drag).
+- `step` plans without snapping from `position(of:)`.
 - The keys of the Global Constraints are read and written through one `UserDefaults` property: `.standard`, or the rehearsal suite when `rehearsal`.
 
 `apply(plan)`, in this order:
@@ -348,16 +354,16 @@ func restoreOriginalArrangement()           // 恢复最初的排列 (the view a
 func confirmArrangement()                   // 「已经一样了」
 func markArrangementSeen()                  // the 跨屏 pane appeared
 ```
-- All four flags are refreshed in `saveAndApply()`, from the same `arranger.read()` as Task 5's, and wherever this task changes what they depend on; assigned only when changed. So a button never promises what `undo.available(now:)` no longer holds.
+- All four flags are refreshed in `saveAndApply()`, from the same `arranger.read()` as Task 5's, and wherever this task changes what they depend on; assigned only when changed. `canUndoArrangement = undo.available(now:)` of a fresh snapshot, so the button never promises what no longer holds, and is off when there is nothing to undo.
 - A snapshot is `ArrangementSnapshot(displays: arranger.read(), calibrations: Calibrations(links: links.map(\.id), pairs: config.pairs restricted to those ids))`.
-- `settingsOpened()` does nothing while `arranging`; otherwise it rebases the undo state on a fresh snapshot. `reloadDisplays`, where Task 5 has it cancel (ids or bounds changed, not `arranging`), also rebases unless `undo.available(now: arranger.read())`.
-- **The first arrangement.** `arrangement.original` is a JSON dictionary of snapshots keyed by `ArrangementSet.signature(arranger.read())`, so a display set in another mode or with another main display keeps its own. Before `commit`'s step 5 (any kind), when no entry exists for the signature, a fresh snapshot is stored. In the flag refresh, unless `arranging`: an entry for the current signature that equals a fresh snapshot is removed, since there is nothing to go back to (the first write was refused, a rehearsal, the user put it all back), and it is stored afresh before the next write. `hasOriginalArrangement` = an entry is left.
+- `settingsOpened()` does nothing while `arranging`; otherwise it rebases the undo state on a fresh snapshot. `reloadDisplays`, where Task 5 has it cancel (ids or bounds changed, not `arranging`), also rebases unless `undo.available(now:)` holds for a fresh snapshot; and it rebases whenever, not `arranging`, the undo snapshot is no longer `restorable(onto:)` what is read (a mode changed under the same bounds: undo must not jump back past it).
+- **The first arrangement.** `arrangement.original` is a JSON dictionary of snapshots keyed by `ArrangementSet.signature(arranger.read())`, so a display set in another mode or with another main display keeps its own. At the start of `commit`, before step 4 (any kind, so an offset-only first change is covered too), when no entry exists for the signature, a fresh snapshot is stored. In the flag refresh, unless `arranging`: an entry for the current signature that is the `same(as:)` a fresh snapshot is removed, since there is nothing to go back to (the first write was refused, a rehearsal, the user put it all back), and it is stored afresh before the next change. `hasOriginalArrangement` = an entry is left.
 - Bookkeeping in `finish`, by result and kind:
   - `.applied`: an undo → rebase on a fresh snapshot; a move or a restore → `undo.wrote(arranger.read())`; a move also adds the signature to `arrangement.confirmed`.
   - `.different` → `undo.wrote(arranger.read())`: the app did change the arrangement, and undo is the way back.
   - `.broken` → rebase on a fresh snapshot.
   - `.refused`, `.rolledBack` → nothing.
-- `undoArrangement()` and `restoreOriginalArrangement()` do nothing while `arranging`; they first call `cancelArrangement()` (a pending step must not fire after them) and clear the notice, then read `now = arranger.read()`. Undo requires `undo.available(now:)`, restore an entry that is `restorable(onto: now)`; then `commit(snapshot.journal(from: now), as: .undo)` or `.restore`.
+- `undoArrangement()` and `restoreOriginalArrangement()` do nothing while `arranging`; they first call `cancelArrangement()` (a pending step must not fire after them) and clear the notice, then read `now = arranger.read()`. Undo requires `undo.available(now:)` and a snapshot that is `restorable(onto: now)`, restore an entry that is `restorable(onto: now)`; then `commit(snapshot.journal(from: now), as: .undo)` or `.restore`.
 - `confirmArrangement()` adds the signature to `arrangement.confirmed`; `markArrangementSeen()` to `arrangement.seen`; both refresh the flags and call `stateChanged?()`.
 
 - [ ] Implement. Run `swift build` and the checks: PASS. Commit `Undo an arrangement, keep the first one, remember which display sets were arranged`.
@@ -426,7 +432,7 @@ Behavior (`diagram` and `router` stay the real ones; they decide hit testing and
 - **Under the picture** (`SettingsView`, caption, orange): `model.arrangementNotice` when there is one, and while `model.rehearsal` the line 「模拟：松手不会改动系统排列，也不保存。」.
 
 - [ ] Implement.
-- [ ] Run `swift build`. Install, and by screenshot through `mcp__cua-computer-use__*`: the 模拟 line shows; dragging the DELL down moves it in the picture, the lines stay level, colored lines appear on the real screens, the badge reads 校准预览, and the same with correction switched off; near the middle it snaps and says 中心对齐; dragged far it stops and says 到边界了; releasing shows 「系统没有接受这次调整，排列没有变。」 and the picture returns; pressing the arrow still drags the arrow; ESC mid-drag returns the display; so does closing the window mid-drag. `--diagnose` afterwards shows the arrangement untouched. Commit `Drag a neighbor display in the picture to where it sits on the desk`.
+- [ ] Run `swift build`. Install, and by screenshot through `mcp__cua-computer-use__*`: the 模拟 line shows; dragging the DELL down moves it in the picture, the lines stay level, colored lines appear on the real screens, the badge reads 校准预览, and the same with correction switched off; near the middle it snaps and says 中心对齐; dragged far it stops and says 到边界了; releasing shows 「系统没有接受这次调整，排列没有变。」 and the picture returns; pressing the arrow still drags the arrow; ESC mid-drag returns the display; so does closing the window mid-drag. Put the correction switch back as it was (it is a real setting, saved also in a rehearsal). `--diagnose` afterwards shows the arrangement untouched. Commit `Drag a neighbor display in the picture to where it sits on the desk`.
 
 ### Task 10: Cursor, keyboard and VoiceOver for the displays
 
@@ -435,7 +441,7 @@ Behavior (`diagram` and `router` stay the real ones; they decide hit testing and
 **Interfaces — Consumes:** Task 9, `Model.step`. **Produces:** one more input of `CrossingDiagramView`: `let onStep: (ArrangementDrag, Double) -> Void`.
 
 - **Cursor:** an open hand over a display that can be dragged (not over the arrow, not while `busy`), a closed hand during a display drag. One tracked state (none, open, closed) set through one function that pops what it pushed before pushing the next: hover ending while the button is down must not pop the closed hand. Back to none on `onDisappear` and `interrupt()`.
-- **Selection:** a press on a display that can be dragged, released before the pointer moved 2 points, selects it; ESC, a press elsewhere, or the display no longer being draggable clears it. The selected display gets the focus ring the arrow has today.
+- **Selection:** a press on a display that can be dragged, released before the pointer moved 2 points, selects it and, on macOS 14+, takes the keyboard focus (`focused = true`: a click alone does not focus the picture, and without focus no key arrives). ESC, a press elsewhere, the display no longer being draggable, or the picture losing focus clears it. The selected display gets the focus ring the arrow has today; the arrow's own ring shows only while the picture has focus and no display is selected.
 - **Keyboard** (macOS 14+): `PointerKeys` uses `onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .escape])` in place of `onMoveCommand`, which never gets ⇧ with an arrow, nor ESC. With a display selected, the arrow keys along its seam call `onStep(drag, ±1)`, with ⇧ (`press.modifiers`) `±10`; the other two arrows do nothing; ESC clears the selection and calls `onCancel()`. With none selected the arrows move the arrow 1% as today and ESC is `.ignored`.
 - **VoiceOver:** the picture's elements come from `accessibilityChildren` on the `Canvas`, in place of today's single element (`.accessibilityElement()` with its label, value and actions on the `GeometryReader` goes): 「演示指针」 with today's value and actions, and one per display that can be dragged: label 「<屏名> 相对 <父屏名>」, value 「中心对齐」 or 「中心低 N 毫米」/「中心高 N 毫米」 (stacked: 「中心靠右」/「中心靠左」), `accessibilityAdjustableAction`: `.increment` → `onStep(drag, 1)`, `.decrement` → `onStep(drag, -1)`.
 
@@ -454,7 +460,7 @@ Behavior (`diagram` and `router` stay the real ones; they decide hit testing and
   - Field: unless `sameAsShown(typed, C)`, `model.apply(router.plan(drag, to: drag.position(centerOffset: typed)))`. Stepper: `model.step(drag, by: ±1)`. 「对齐中心」: `model.apply(plan(drag, to: drag.snapPosition(.center)))`; disabled when `|C| < 0.05` or that plan is `clamped`. All disabled while `model.arranging`.
   - 「校正关闭：偏移已保存，开启后生效。」 stays only when an `offsetRow` is shown with a non-zero offset.
 - **Sentence under the picture** (replaces both of today's): when something can be dragged, always, also paused or with correction off: 「把旁边的屏幕拖到和桌上一样高。松手会更改系统设置里的显示器排列（只上下滑动，不换位置）。」 Only stacked seams: 「把上下的屏幕拖到和桌上一样的左右位置。松手会更改系统设置里的显示器排列（只左右滑动，不换位置）。」 Both kinds: 「把旁边的屏幕拖到和桌上一样的位置。松手会更改系统设置里的显示器排列（只沿屏缝滑动，不换位置）。」 Nothing can be dragged: today's sentence about the arrow.
-- **Notes** after Task 9's two, one line each (caption): a display refused as `.loop`: 「<屏名>同时挨着几块屏，摆放请在系统设置的「排列」里调整。」; a seam that can be dragged with under 100 points shared, now or in the candidate: 「<屏名>和<父屏名>挨着的部分很短，很多高度过不去。」; mirroring: 「正在镜像显示，摆放功能已停用。」
+- **Notes** after Task 9's two, one line each (caption): a display refused as `.loop`: 「<屏名>同时挨着几块屏，摆放请在系统设置的「排列」里调整。」; a seam that can be dragged with under 100 points shared, now or in the candidate: 「<屏名>和<父屏名>挨着的部分很短，很多高度过不去。」; while `model.displaysMirrored`: 「正在镜像显示，摆放功能已停用。」, also in the branch the pane shows with no link (two displays mirroring leave one, and the pane then reads 「接上另一台显示器…」)
 - **Hint above the picture** while `model.needsArrangementHint`: 「先把屏幕摆得和桌上一样：上下拖动旁边的屏幕。」 (stacked only: 「左右拖动上下的屏幕」; both: 「拖动旁边的屏幕」) with 「已经一样了」 → `model.confirmArrangement()`. `.onAppear { model.markArrangementSeen() }` on the pane.
 - **Undo row** beside 「如何校准…」: 「撤销本次摆放」 (enabled by `model.canUndoArrangement && !model.arranging`) and, when `model.hasOriginalArrangement`, a `Menu` (`ellipsis.circle`) holding 「恢复最初的排列…」, which asks through `confirmationDialog`: 「恢复 ScreenBridge 第一次调整之前的排列？会覆盖现在的排列。」 with 「恢复」/「取消」.
 - **如何校准** popover text: 「1. 在图里把旁边的屏幕拖到和桌上一样的位置。拖的时候屏幕上会出现对齐线，隔着屏缝看同号的线连直了再松手。」「2. 之后想再核对，打开「在屏幕上显示对齐线」。各条线朝同一边错开得差不多：再拖一点，或用下面的数字每次调 1 mm。」「3. 中间对齐、越往两头偏得越多：屏幕尺寸不准，填这块屏是几寸。」 then the button, the divider, 「● 黑点是基准点：两屏在系统排列里共用那段边的中点。」 and today's last line.
