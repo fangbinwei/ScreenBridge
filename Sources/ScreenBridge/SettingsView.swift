@@ -303,10 +303,10 @@ struct CornersPane: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("被邻屏挡住的角同样能用，并自动加护栏。")
                     if !model.cornerConflicts.isEmpty {
+                        // The orange mark sits under the corner's own pickers; here is the
+                        // explanation and the way out, said once and without alarm.
                         HStack {
-                            Label("系统设置里也设了\(model.cornerConflicts.keys.map(\.label).sorted().joined(separator: "、"))角：由系统触发，这里的设置暂不生效。",
-                                  systemImage: "exclamationmark.triangle")
-                                .foregroundStyle(.orange)
+                            Text("\(model.cornerConflicts.keys.map(\.label).sorted().joined(separator: "、"))角在系统设置里也设了，现在由系统触发，这里的设置暂不生效。")
                             Button("打开系统设置…") {
                                 if let url = URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension") {
                                     NSWorkspace.shared.open(url)
@@ -315,6 +315,7 @@ struct CornersPane: View {
                         }
                     }
                 }.font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             Section {
                 area("保护区域：", value: $model.config.corner, range: 0...200, fallback: 48,
@@ -331,6 +332,7 @@ struct CornersPane: View {
             } footer: {
                 Text("拖动滑块时会在屏幕角落画出区域：半透明是保护区域，实心是触发区域。")
                     .font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .formStyle(.grouped)
@@ -371,8 +373,8 @@ private struct CornerPicker: View {
     ]
     var body: some View {
         let setting = model.cornerSetting(corner)
-        let trailing = corner == .topRight || corner == .bottomRight
-        VStack(alignment: trailing ? .trailing : .leading, spacing: 4) {
+        // Centered like the pickers inside their fixed width, so the caption sits under them.
+        VStack(spacing: 4) {
             Picker(corner.label, selection: Binding(get: { setting.action }, set: { model.setCorner(corner, action: $0) })) {
                 Text("不使用").tag(0)
                 ForEach(CornerActions.all, id: \.self) { Text(CornerActions.name($0) ?? "").tag($0) }
