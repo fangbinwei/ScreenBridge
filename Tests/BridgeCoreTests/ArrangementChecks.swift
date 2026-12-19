@@ -102,5 +102,174 @@ func runArrangementChecks() -> Int {
             expect(bottom.vertical && bottom.link == "v:top:bottom", "got \(bottom.link)")
         }
     }
+
+    // MARK: The plan: position, snapping, whole points and the remainder
+
+    func frame(_ diagram: CrossingDiagram, _ id: String) -> CGRect {
+        diagram.screens.first { $0.id == id }?.frame ?? .null
+    }
+    check("Where a display is") {
+        let router = on(desk)
+        guard let dell = drag(router, "dell", main: "main"), let mac = drag(router, "mac", main: "main") else { return }
+        XCTAssertEqual(router.position(of: dell), -131, accuracy: 0.01)
+        XCTAssertEqual(router.position(of: mac), 69.5, accuracy: 0.01)
+        XCTAssertEqual(dell.centerOffset(at: router.position(of: dell)), 0, accuracy: 0.01)
+        XCTAssertEqual(mac.centerOffset(at: router.position(of: mac)), 0, accuracy: 0.01)
+        XCTAssertEqual(dell.position(centerOffset: dell.centerOffset(at: 12.3)), 12.3, accuracy: 1e-9)
+    }
+    check("Every reachable position is hit exactly, a point at most from the arrangement") {
+        let router = on(desk)
+        guard let dell = drag(router, "dell", main: "main") else { return }
+        let lo = router.reach(dell, shift: dell.range.lowerBound), hi = router.reach(dell, shift: dell.range.upperBound)
+        let before = Set(router.links.map(\.id))
+        for (index, target) in stride(from: lo + 0.2, to: hi, by: 7.3).enumerated() {
+            let plan = router.plan(dell, to: target)
+            XCTAssertEqual(plan.position, target, accuracy: 1e-9)
+            expect(!plan.clamped, "\(target) is within reach")
+            expect(abs(plan.offset) <= 0.5 * 597.0 / 1920 + 1e-9, "the remainder \(plan.offset) is more than half a point at \(target)")
+            let moved = router.applying(plan)
+            XCTAssertEqual(moved.position(of: dell), target, accuracy: 1e-9)
+            expect(Set(moved.links.map(\.id)) == before, "the seams changed at \(target)")
+            guard index % 40 == 5, let again = drag(moved, "dell", main: "main") else { continue }
+            expect(again.range == (dell.range.lowerBound - plan.shift)...(dell.range.upperBound - plan.shift),
+                   "the same boundaries seen from the new place, got \(again.range)")
+            expect(moved.plan(again, to: target).changesNothing, "planning the same position again changes nothing")
+        }
+    }
+    check("The position rises with every point, without a jump") {
+        let router = on(desk)
+        for (screen, step) in [("dell", 597.0 / 1920), ("mac", 335.0 / 1152)] {
+            guard let found = drag(router, screen, main: "main") else { continue }
+            var worst = (least: Double.infinity, most: 0.0)
+            for shift in found.range.lowerBound..<found.range.upperBound {
+                let rise = router.reach(found, shift: shift + 1) - router.reach(found, shift: shift)
+                worst = (min(worst.least, rise), max(worst.most, rise))
+            }
+            expect(worst.least > 0, "\(screen) must move further with every point, least rise \(worst.least)")
+            expect(worst.most <= step + 1e-9, "\(screen) jumps \(worst.most) mm in one point")
+        }
+    }
+    check("Centered means centered") {
+        let low = [desk[0], main, node("dell", 2048, -300, 1080, 1920, 336, 597)]
+        let router = on(low)
+        guard let dell = drag(router, "dell", main: "main") else { return }
+        let diagram = router.applying(router.plan(dell, to: dell.snapPosition(.center))).diagram(from: "main")
+        XCTAssertEqual(frame(diagram, "dell").midY, frame(diagram, "main").midY, accuracy: 0.01)
+        for line in diagram.lines { XCTAssertEqual(line.deviation, 0, accuracy: 0.01) }
+    }
+    check("The left neighbor moves the way it is dragged") {
+        let router = on(desk)
+        guard let mac = drag(router, "mac", main: "main") else { return }
+        let plan = router.plan(mac, to: router.position(of: mac) + 10)
+        expect(plan.shift > 0, "down on the desk is down in the system, got \(plan.shift)")
+        expect(plan.origins["mac"] == CGPoint(x: -1512, y: 85 + Double(plan.shift)), "got \(String(describing: plan.origins["mac"]))")
+        let moved = router.applying(plan)
+        XCTAssertEqual(frame(moved.diagram(from: "main"), "mac").minY, frame(router.diagram(from: "main"), "mac").minY + 10, accuracy: 1e-6)
+        expect(moved.configuration.pairs["h:mac:main"]?.alignment == "auto", "a moved seam follows the arrangement")
+    }
+    check("A chain moves together and its far seam lands as before") {
+        let router = on(chain)
+        guard let b = drag(router, "b", main: "m") else { return }
+        let plan = router.plan(b, to: router.position(of: b) + 30)
+        expect(plan.origins["b"] == CGPoint(x: 2000, y: 100 + Double(plan.shift)), "b moves along y only")
+        expect(plan.origins["c"] == CGPoint(x: 3600, y: 300 + Double(plan.shift)), "c moves with it")
+        func far(_ router: ScreenRouter) -> Double {
+            router.links.first { $0.id == "h:b:c" }?.secondOrigin(calibration: .init(), branching: false) ?? .nan
+        }
+        XCTAssertEqual(far(router.applying(plan)), far(router), accuracy: 1e-9)
+    }
+    check("Stacked displays change x only") {
+        let router = on(stack)
+        if let bottom = drag(router, "bottom", main: "top") {
+            let plan = router.plan(bottom, to: router.position(of: bottom) + 20)
+            expect(plan.origins["bottom"]?.y == 900 && plan.origins["bottom"]?.x != 100, "got \(String(describing: plan.origins["bottom"]))")
+            XCTAssertEqual(frame(router.applying(plan).diagram(from: "top"), "bottom").minX,
+                           frame(router.diagram(from: "top"), "bottom").minX + 20, accuracy: 1e-6)
+        }
+        if let top = drag(router, "top", main: "bottom") {
+            let plan = router.plan(top, to: router.position(of: top) - 15)
+            expect(plan.origins["top"]?.y == 0 && plan.shift < 0, "got \(String(describing: plan.origins["top"]))")
+            XCTAssertEqual(frame(router.applying(plan).diagram(from: "bottom"), "top").minX,
+                           frame(router.diagram(from: "bottom"), "top").minX - 15, accuracy: 1e-6)
+        }
+    }
+    check("Outside what the arrangement allows it stops at the boundary, with nothing left over") {
+        let router = on(desk)
+        guard let dell = drag(router, "dell", main: "main") else { return }
+        let far = router.plan(dell, to: 5000)
+        expect(far.clamped && far.shift == 1534 && far.shortEdge, "got shift \(far.shift)")
+        expect(abs(far.offset) < 1e-9, "no offset papers over the rest, got \(far.offset)")
+        expect(router.plan(dell, to: -5000).shift == -1534, "the other boundary")
+    }
+    check("Between two points it stays where it is, or takes the nearer one") {
+        let router = on(desk)
+        guard let dell = drag(router, "dell", main: "main") else { return }
+        func reach(_ shift: Int) -> Double { router.reach(dell, shift: shift) }
+        for (target, shift) in [((reach(0) + reach(1)) / 2, 0), ((reach(-1) + reach(0)) / 2, 0), (reach(1), 1),
+                                ((reach(1) + reach(2)) / 2, 1), ((reach(-2) + reach(-1)) / 2, -1)] {
+            let plan = router.plan(dell, to: target)
+            expect(plan.shift == shift, "\(target) should give \(shift), got \(plan.shift)")
+            expect(!plan.changesNothing, "\(target) is a real move")
+        }
+    }
+    check("A seam that is already short can still be adjusted") {
+        let router = on([node("m", 0, 0, 2000, 1000, 500, 250), node("s", 2000, 950, 1000, 800, 250, 200)])
+        guard let short = drag(router, "s", main: "m") else { return }
+        let plan = router.plan(short, to: router.position(of: short) - 5)
+        expect(!plan.clamped && plan.shift < 0 && plan.shortEdge, "got shift \(plan.shift), short \(plan.shortEdge)")
+    }
+    check("An old offset is left alone until the display is moved") {
+        let offset = on(desk, pairs: ["h:main:dell": PairCalibration(offset: 12)])
+        if let dell = drag(offset, "dell", main: "main") {
+            let still = offset.plan(dell, to: offset.position(of: dell))
+            expect(still.changesNothing && still.shift == 0 && still.origins.isEmpty, "a click writes nothing")
+            let moved = offset.plan(dell, to: offset.position(of: dell) + 1)
+            expect(!moved.changesNothing && abs(moved.offset) <= 0.16, "the old offset goes into the arrangement, left \(moved.offset)")
+        }
+        let top = on(desk, pairs: ["h:main:dell": PairCalibration(alignment: "start", offset: 0)])
+        if let dell = drag(top, "dell", main: "main") {
+            XCTAssertEqual(top.position(of: dell), 0, accuracy: 0.001)
+            expect(top.plan(dell, to: top.position(of: dell)).changesNothing, "an old alignment mode is left alone too")
+            let moved = top.applying(top.plan(dell, to: 20))
+            expect(moved.configuration.pairs["h:main:dell"]?.alignment == "auto", "a moved seam follows the arrangement")
+            XCTAssertEqual(moved.position(of: dell), 20, accuracy: 1e-9)
+        }
+    }
+    check("Snapping") {
+        let router = on(desk)
+        if let dell = drag(router, "dell", main: "main") {
+            let top = router.plan(dell, to: 2.2, snapping: true)
+            expect(top.snap == .start, "tops level"); XCTAssertEqual(top.position, 0)
+            let bottom = router.plan(dell, to: -260, snapping: true)
+            expect(bottom.snap == .end, "bottoms level"); XCTAssertEqual(bottom.position, -262)
+            let free = router.plan(dell, to: 2.2, snapping: false)
+            expect(free.snap == nil, "no snapping unless asked"); XCTAssertEqual(free.position, 2.2)
+        }
+        let two = on(split)
+        if let r1 = drag(two, "r1", main: "m") {
+            // Bottoms level would be 175 mm, which the display below does not allow.
+            let plan = two.plan(r1, to: r1.snapPosition(.end) + 1, snapping: true)
+            expect(plan.clamped && plan.snap == nil && plan.shift == 98, "got shift \(plan.shift), snap \(String(describing: plan.snap))")
+        }
+    }
+    check("Already there, it still says where it is") {
+        let router = on(desk)
+        guard let dell = drag(router, "dell", main: "main") else { return }
+        // The fixture's DELL is centered exactly.
+        let centered = router.plan(dell, to: -128.5, snapping: true)
+        expect(centered.changesNothing && centered.snap == .center && centered.shift == 0 && centered.origins.isEmpty,
+               "snapped back to the center it is at")
+        let moved = router.applying(router.plan(dell, to: 5000))
+        guard let again = drag(moved, "dell", main: "main") else { return }
+        let pushed = moved.plan(again, to: 5000)
+        expect(pushed.changesNothing && pushed.clamped, "at the boundary already, and says so")
+    }
+    check("The plan is the same with correction off") {
+        let with = on(desk), without = on(desk, correct: false)
+        guard let dell = drag(with, "dell", main: "main"), let same = drag(without, "dell", main: "main") else { return }
+        expect(dell == same, "what can be dragged does not depend on correction")
+        expect(with.plan(dell, to: with.position(of: dell) + 30) == without.plan(same, to: without.position(of: same) + 30),
+               "nor does where it goes")
+    }
     return count
 }

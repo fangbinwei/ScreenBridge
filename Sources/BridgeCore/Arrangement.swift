@@ -131,3 +131,146 @@ extension ScreenRouter {
         return lower.isFinite && upper.isFinite && lower < upper
     }
 }
+
+// MARK: - The plan: where a display goes, in whole points and a remainder
+
+/// Tops (left edges) level, centers level, bottoms (right edges) level.
+public enum ArrangementSnap: Equatable { case start, center, end }
+
+/// One move of a display, worked out before anything is written: the picture, the lines
+/// on the screens and the write all use the same one.
+public struct ArrangementPlan: Equatable {
+    public let drag: ArrangementDrag
+    /// Whole points the branch moves; 0 leaves the system arrangement alone.
+    public let shift: Int
+    /// The display's start in its parent's millimeters, after snapping and clamping.
+    public let position: Double
+    /// The seam's stored offset afterwards (second relative to first).
+    public let offset: Double
+    public let snap: ArrangementSnap?
+    /// The wish lay outside `drag.range`.
+    public let clamped: Bool
+    /// Under 100 points of shared edge left: a hint, never a refusal.
+    public let shortEdge: Bool
+    public let changesNothing: Bool
+    /// New global origins of the branch; empty when `shift` is 0.
+    public let origins: [String: CGPoint]
+    /// The seam's second display's start in the first's millimeters.
+    public var seamOrigin: Double { drag.sign * position }
+}
+
+extension ArrangementDrag {
+    /// +1 when the dragged display is the seam's second display, -1 when its first: the
+    /// seam's own numbers are "second relative to first".
+    var sign: Double { link == ScreenLink.key(parent, screen, vertical: vertical) ? 1 : -1 }
+    public func snapPosition(_ snap: ArrangementSnap) -> Double {
+        switch snap {
+        case .start: return 0
+        case .center: return (parentLength - childLength) / 2
+        case .end: return parentLength - childLength
+        }
+    }
+    /// How far its center is below (right of) the parent's.
+    public func centerOffset(at position: Double) -> Double { position + (childLength - parentLength) / 2 }
+    public func position(centerOffset: Double) -> Double { centerOffset - (childLength - parentLength) / 2 }
+}
+
+extension ScreenRouter {
+    /// The dragged seam with the branch moved `shift` points. Only that one link is rebuilt.
+    func seam(of drag: ArrangementDrag, shift: Int) -> ScreenLink? {
+        guard let link = links.first(where: { $0.id == drag.link }) else { return nil }
+        guard shift != 0 else { return link }
+        func moved(_ node: ScreenNode) -> ScreenNode {
+            guard node.id == drag.screen else { return node }
+            let bounds = node.bounds.offsetBy(dx: drag.vertical ? Double(shift) : 0, dy: drag.vertical ? 0 : Double(shift))
+            return ScreenNode(id: node.id, bounds: bounds, size: node.size)
+        }
+        let first = moved(link.first), second = moved(link.second)
+        let start = link.vertical ? max(first.bounds.minX, second.bounds.minX) : max(first.bounds.minY, second.bounds.minY)
+        let end = link.vertical ? min(first.bounds.maxX, second.bounds.maxX) : min(first.bounds.maxY, second.bounds.maxY)
+        return ScreenLink(first: first, second: second, vertical: link.vertical, sharedStart: start, sharedEnd: end)
+    }
+
+    /// Where the display is now, in its parent's millimeters, the stored calibration included.
+    public func position(of drag: ArrangementDrag) -> Double {
+        guard let link = links.first(where: { $0.id == drag.link }) else { return .nan }
+        return drag.sign * link.secondOrigin(calibration: configuration.pairs[link.id] ?? .init(), branching: branching(link))
+    }
+
+    /// Where it would be, moved `shift` whole points, with no offset. Rises with `shift`.
+    public func reach(_ drag: ArrangementDrag, shift: Int) -> Double {
+        guard let link = seam(of: drag, shift: shift) else { return .nan }
+        return drag.sign * link.secondOrigin(calibration: PairCalibration(), branching: false)
+    }
+
+    /// The move that puts the display at `target` (its start in its parent's millimeters),
+    /// or as near as the arrangement allows: the nearest whole point, the rest as the
+    /// seam's offset. Does not depend on whether correction is on.
+    public func plan(_ drag: ArrangementDrag, to target: Double, snapping: Bool = false) -> ArrangementPlan {
+        let now = position(of: drag)
+        func unchanged(snap: ArrangementSnap? = nil, clamped: Bool = false) -> ArrangementPlan {
+            ArrangementPlan(drag: drag, shift: 0, position: now, offset: configuration.pairs[drag.link]?.offset ?? 0,
+                            snap: snap, clamped: clamped,
+                            shortEdge: seam(of: drag, shift: 0).map { $0.sharedEnd - $0.sharedStart < 100 } ?? false,
+                            changesNothing: true, origins: [:])
+        }
+        guard now.isFinite, target.isFinite, abs(target - now) >= 0.005 else { return unchanged() }
+        var wish = target
+        var snap: ArrangementSnap?
+        if snapping {
+            // Center first: it wins a tie.
+            var nearest = 3.0
+            for candidate in [ArrangementSnap.center, .start, .end] {
+                let distance = abs(drag.snapPosition(candidate) - target)
+                if distance < nearest || (distance == nearest && snap == nil) { nearest = distance; snap = candidate }
+            }
+            if let snap { wish = drag.snapPosition(snap) }
+        }
+        let lowest = reach(drag, shift: drag.range.lowerBound), highest = reach(drag, shift: drag.range.upperBound)
+        guard lowest.isFinite, highest.isFinite, lowest <= highest else { return unchanged() }
+        let within = min(max(wish, lowest), highest)
+        let clamped = abs(within - wish) > 1e-9
+        if clamped { snap = nil }
+        wish = within
+        // Already there (snapped back, or pushed against the boundary it is at): nothing
+        // to write, but it still says where it is.
+        guard abs(wish - now) >= 0.005 else { return unchanged(snap: snap, clamped: clamped) }
+        // The first shift that reaches the wish, and the one before it.
+        var low = drag.range.lowerBound, high = drag.range.upperBound
+        while low < high {
+            let middle = low + (high - low) / 2
+            if reach(drag, shift: middle) < wish { low = middle + 1 } else { high = middle }
+        }
+        var shift = low
+        var error = abs(reach(drag, shift: low) - wish)
+        if low > drag.range.lowerBound {
+            let other = abs(reach(drag, shift: low - 1) - wish)
+            // Equally near: staying put wins, then the smaller move.
+            let tie = abs(other - error) <= 1e-9
+            if (!tie && other < error) || (tie && low != 0 && (low - 1 == 0 || abs(low - 1) < abs(low))) {
+                shift = low - 1
+                error = other
+            }
+        }
+        var origins: [String: CGPoint] = [:]
+        if shift != 0 {
+            for node in screens where drag.branch.contains(node.id) {
+                origins[node.id] = CGPoint(x: node.bounds.minX + (drag.vertical ? Double(shift) : 0),
+                                           y: node.bounds.minY + (drag.vertical ? 0 : Double(shift)))
+            }
+        }
+        return ArrangementPlan(drag: drag, shift: shift, position: wish, offset: drag.sign * (wish - reach(drag, shift: shift)),
+                               snap: snap, clamped: clamped,
+                               shortEdge: seam(of: drag, shift: shift).map { $0.sharedEnd - $0.sharedStart < 100 } ?? false,
+                               changesNothing: false, origins: origins)
+    }
+
+    /// The arrangement and calibration as they are once `plan` is carried out.
+    public func applying(_ plan: ArrangementPlan) -> ScreenRouter {
+        guard !plan.changesNothing else { return self }
+        var configuration = configuration
+        configuration.pairs[plan.drag.link] = PairCalibration(alignment: "auto", offset: plan.offset)
+        return ScreenRouter(screens: moving(plan.drag.branch, by: plan.shift, vertical: plan.drag.vertical),
+                            configuration: configuration)
+    }
+}
