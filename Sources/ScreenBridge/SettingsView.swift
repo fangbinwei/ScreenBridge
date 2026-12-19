@@ -53,41 +53,14 @@ struct GeneralPane: View {
     }
 }
 
-private struct DimensionEntry: Identifiable {
-    let display: Display
-    var id: String { "dimensions:" + display.id }
-}
-
-/// A disclosure row whose whole width toggles it (the stock DisclosureGroup only
-/// answers to its small triangle); Space toggles it from the keyboard.
-private struct DisclosureRow: View {
-    let title: String
-    @Binding var isExpanded: Bool
-    var body: some View {
-        Button {
-            isExpanded.toggle()
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
-                Text(title)
-                Spacer()
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityValue(isExpanded ? "已展开" : "已收起")
-    }
-}
-
 /// 跨屏: the correction switch with a to-scale picture of where the pointer lands, one
-/// offset per seam between displays, and the screen sizes the correction relies on.
-/// Explanations live behind 如何校准; the pane itself stays short.
+/// offset per seam between displays. Screen sizes are read from the displays; a size row
+/// appears only for a display whose reading cannot be trusted, one already filled in by
+/// hand, or on request from 如何校准. Explanations live behind 如何校准; the pane stays short.
 struct CrossingPane: View {
     @ObservedObject var model: Model
-    @State private var sizesShown = false
-    @State private var dimensionsShown = false
+    /// Asked for from 如何校准: list every display's size, for a reading that looks fine but is wrong.
+    @State private var sizesRequested = false
     @State private var helpShown = false
     /// The seam whose offset row the pointer is over, or whose field has the keyboard.
     @State private var hovered: String?
@@ -100,14 +73,20 @@ struct CrossingPane: View {
                                                          : $0.first.bounds.minX < $1.first.bounds.minX
         }
     }
-    private var unreliableSize: Bool {
-        model.displays.contains { !$0.sizeFromEDID && !$0.sizePlausible && model.config.sizes[$0.id] == nil }
+    /// Neither the display's own data nor a plausible system reading, and not filled in.
+    private func unreliable(_ display: Display) -> Bool {
+        !display.sizeFromEDID && !display.sizePlausible && model.config.sizes[display.id] == nil
+    }
+    /// The displays that get a size row. One display alone has nothing to convert.
+    private var sizeDisplays: [Display] {
+        guard !links.isEmpty else { return [] }
+        return model.displays.filter { sizesRequested || unreliable($0) || model.config.sizes[$0.id] != nil }
     }
     /// The window follows the pane: as tall as its rows need, never taller than the screen.
     private var height: CGFloat {
-        var rows: CGFloat = links.isEmpty ? 480 : 596 + CGFloat(links.count) * 46
-        if sizesShown { rows += 70 + CGFloat(model.displays.count) * 48 + (unreliableSize ? 30 : 0) }
-        if sizesShown && dimensionsShown { rows += 34 + CGFloat(model.displays.count) * 36 }
+        var rows: CGFloat = links.isEmpty ? 390 : 596 + CGFloat(links.count) * 46
+        let sized = sizeDisplays
+        if !sized.isEmpty { rows += 84 + CGFloat(sized.count) * 48 + (sized.contains(where: unreliable) ? 30 : 0) }
         return min(rows, (NSScreen.main?.visibleFrame.height ?? 900) - 200)
     }
 
@@ -153,28 +132,19 @@ struct CrossingPane: View {
                     }.toggleStyle(.switch)
                 }
             }
-            Section {
-                DisclosureRow(title: "屏幕尺寸", isExpanded: $sizesShown)
-                if sizesShown {
-                    if unreliableSize {
-                        Label("有显示器的尺寸读数不可靠，请填写它的英寸数。", systemImage: "exclamationmark.triangle")
+            if !sizeDisplays.isEmpty {
+                Section("屏幕尺寸") {
+                    if sizeDisplays.contains(where: unreliable) {
+                        Label("有显示器的尺寸读不准，请填它是几寸。", systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.orange)
                     }
-                    ForEach(model.displays) { display in sizeRows(display) }
-                    Text("通常自动读取；不准时填屏幕对角线的英寸数。").font(.caption).foregroundStyle(.secondary)
-                    DisclosureRow(title: "高级：直接填宽高（mm）", isExpanded: $dimensionsShown)
-                    if dimensionsShown {
-                        // Row identity in a form section comes from the element id; the size
-                        // rows above already use the displays' own ids.
-                        ForEach(model.displays.map { DimensionEntry(display: $0) }) { entry in dimensionRows(entry.display) }
-                        Text("用于拉伸显示或留黑边的屏幕，填可视区域。").font(.caption).foregroundStyle(.secondary)
-                    }
+                    ForEach(sizeDisplays) { display in sizeRows(display) }
+                    Text("填屏幕对角线的英寸数，就是买屏幕时说的几寸。").font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
         .formStyle(.grouped)
         .frame(width: 720, height: height)
-        .onAppear { if unreliableSize { sizesShown = true } }
     }
 
     /// Everything the pane used to say in paragraphs, for when someone wants it.
@@ -183,7 +153,8 @@ struct CrossingPane: View {
             Text("如何校准").font(.headline)
             Text("1. 打开「在屏幕上显示对齐线」，看同号的线跨过屏缝是否连直。")
             Text("2. 各条线错开得差不多：调那条屏缝的偏移，或在系统设置的「排列」里拖动屏幕。")
-            Text("3. 中间对齐、越往两头偏得越多：屏幕尺寸不准，在「屏幕尺寸」里填英寸数。")
+            Text("3. 中间对齐、越往两头偏得越多：屏幕尺寸不准，填这块屏是几寸。")
+            Button("手动填写屏幕尺寸…") { sizesRequested = true; helpShown = false }
             Divider()
             Text("● 黑点是基准点。偏移为 0 时，在系统排列里对齐这一点，打开校正后不用再调。")
             Text("图是按设置推算的，以屏幕上的对齐线为准。").foregroundStyle(.secondary)
@@ -255,25 +226,6 @@ struct CrossingPane: View {
         } label: {
             Text(model.displayLabel(display.id))
             Text("\(sourceText(display)) · \(model.size(for: display).width.formatted(.number.precision(.fractionLength(0))))×\(model.size(for: display).height.formatted(.number.precision(.fractionLength(0)))) mm")
-        }
-    }
-
-    @ViewBuilder private func dimensionRows(_ display: Display) -> some View {
-        LabeledContent(model.displayLabel(display.id)) {
-            HStack(spacing: 6) {
-                TextField("宽", value: Binding(get: { model.size(for: display).width },
-                                               set: { model.setDimension($0, display: display, width: true) }),
-                          format: .number.precision(.fractionLength(0...1)))
-                    .textFieldStyle(.roundedBorder).labelsHidden()
-                    .frame(width: 64).multilineTextAlignment(.trailing)
-                Text("×")
-                TextField("高", value: Binding(get: { model.size(for: display).height },
-                                               set: { model.setDimension($0, display: display, width: false) }),
-                          format: .number.precision(.fractionLength(0...1)))
-                    .textFieldStyle(.roundedBorder).labelsHidden()
-                    .frame(width: 64).multilineTextAlignment(.trailing)
-                Text("mm").foregroundStyle(.secondary)
-            }
         }
     }
 }

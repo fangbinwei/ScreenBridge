@@ -99,6 +99,7 @@ struct CrossingDiagramView: View {
                     draw(in: &context, layout: layout)
                 }
                 .contentShape(Rectangle())
+                .allowsHitTesting(!diagram.seams.isEmpty)
                 // The drag is mapped back through the layout the drawing uses.
                 .gesture(DragGesture(minimumDistance: 0)
                     .onChanged { value in
@@ -108,19 +109,23 @@ struct CrossingDiagramView: View {
                     .onEnded { _ in endDrag() })
             }
             .frame(height: Self.height)
+            // A display alone has no seam: nothing is corrected and there is no reference point.
             .overlay(alignment: .bottomLeading) {
-                Text("● 基准点").font(.caption2).foregroundStyle(.secondary)
+                if !diagram.seams.isEmpty { Text("● 基准点").font(.caption2).foregroundStyle(.secondary) }
             }
             .overlay(alignment: .topLeading) {
-                Text(preview ? "仅预览" : corrected ? "已校正" : "未校正")
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(Capsule().fill(preview ? Color.secondary.opacity(0.2)
-                                               : corrected ? Color.green.opacity(0.2) : Color.orange.opacity(0.2)))
+                if !diagram.seams.isEmpty {
+                    Text(preview ? "仅预览" : corrected ? "已校正" : "未校正")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Capsule().fill(preview ? Color.secondary.opacity(0.2)
+                                                   : corrected ? Color.green.opacity(0.2) : Color.orange.opacity(0.2)))
+                }
             }
             .onDisappear { endDrag() }
             .modifier(PointerKeys(focused: $focused) { dx, dy in nudge(dx, dy) })
             .accessibilityElement()
+            .accessibilityHidden(diagram.seams.isEmpty)
             .accessibilityLabel("演示指针")
             .accessibilityValue(accessibilityValue)
             .accessibilityAction(named: "往上移") { nudge(0, -0.05) }
@@ -246,8 +251,8 @@ struct CrossingDiagramView: View {
                              at: CGPoint(x: (a.x + b.x) / 2, y: min(a.y, b.y) - 10), anchor: .center)
             }
         }
-        // The demonstration pointer and where it lands.
-        guard let frame = frames[main] else { return }
+        // The demonstration pointer and where it lands. A display alone has nowhere to land.
+        guard !diagram.seams.isEmpty, let frame = frames[main] else { return }
         let here = CGPoint(x: frame.minX + pointer.x * frame.width, y: frame.minY + pointer.y * frame.height)
         for (edge, preview) in previews {
             let exit: CGPoint

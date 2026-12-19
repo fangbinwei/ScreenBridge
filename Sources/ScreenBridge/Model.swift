@@ -174,15 +174,6 @@ final class Model: ObservableObject {
         config.corner = defaults.corner
         config.trigger = defaults.trigger
     }
-    func setDimension(_ value: Double, display: Display, width: Bool) {
-        var updated = size(for: display)
-        // A field commits its shown value (one decimal) when it loses focus; that is
-        // not an edit, and must not turn the automatic size into a manual one.
-        guard !BridgeConfiguration.sameAsShown(value, width ? updated.width : updated.height) else { return }
-        if width { updated.width = value } else { updated.height = value }
-        updated.landscape = display.landscape
-        store(updated, for: display)
-    }
     /// The size given as the screen's diagonal in inches. A field that only lost focus
     /// (same value to one decimal) or holds an unusable number changes nothing.
     func setDiagonal(_ inches: Double, display: Display) {
