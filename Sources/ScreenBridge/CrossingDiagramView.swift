@@ -322,6 +322,9 @@ struct CrossingDiagramView: View {
                 path.addLine(to: entry); path.addLine(to: landing)
                 context.stroke(path, with: .color(.accentColor), style: stroke)
                 context.fill(Path(ellipseIn: CGRect(x: landing.x - 4, y: landing.y - 4, width: 8, height: 8)), with: .color(.accentColor))
+                // Level needs no number, as on the guide lines: with correction on it
+                // would read "0 mm" wherever the pointer is.
+                guard abs(deviation) >= 0.05 else { break }
                 let vertical = edge == .top || edge == .bottom
                 // On a plate, so it stays readable over the guide labels around it.
                 let label = context.resolve(text(deviationText(deviation, vertical: vertical), color: .white, weight: .semibold))
