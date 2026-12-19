@@ -4,11 +4,14 @@ import ApplicationServices
 import BridgeCore
 import Combine
 
+/// What a write to the system arrangement is for.
+enum ArrangementKind { case move, undo, restore }
+
 final class Model: ObservableObject {
     @Published var displays: [Display] = []
     @Published var config: BridgeConfiguration
     @Published var enabled = false
-    @Published var status = "已暂停 · 系统排列保持不变"
+    @Published var status = "已暂停"
     @Published var trusted = AXIsProcessTrusted()
     var stateChanged: (() -> Void)?
     private let engine = CursorEngine()
@@ -54,7 +57,181 @@ final class Model: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: "resumeOnLaunch") }
     }
 
-    init() {
+    // MARK: Arranging displays to match the desk
+
+    /// Reads the system's display arrangement, and changes it.
+    private let arranger: DisplayArranger
+    /// Nothing reaches the system and nothing is saved: letting go of a display only
+    /// shows what would happen.
+    let rehearsal: Bool
+    /// Where the `arrangement.*` keys live. A rehearsal has its own, so it never marks
+    /// the real displays as seen or arranged.
+    private let arrangementStore: UserDefaults
+    /// The move being dragged or stepped, or settling in the system; nil otherwise.
+    @Published private(set) var candidate: ArrangementPlan?
+    /// A write is settling: the picture and the rows take no input.
+    @Published private(set) var arranging = false
+    /// What the last write came to, when not what was asked for.
+    @Published private(set) var arrangementNotice: String?
+    /// By display id: how it can be dragged, or why not. Empty when nothing can.
+    @Published private(set) var drags: [String: Result<ArrangementDrag, ArrangementRefusal>] = [:]
+    @Published private(set) var arrangementAvailable = false
+    /// The system reports a mirrored display.
+    @Published private(set) var displaysMirrored = false
+    /// Commits the candidate half a second after the last arrow key or stepper click.
+    private var pendingStep: Timer?
+    /// All that `drags` depend on. Working them out walks every point a display could
+    /// move, too much for every settings change (a slider being dragged).
+    private struct DragInputs: Equatable {
+        var ids: [String], bounds: [CGRect], sizes: [PhysicalSize], main: String
+    }
+    private var dragInputs: DragInputs?
+    /// The write under way, from `commit` to `finish`.
+    private var settling: (journal: ArrangementJournal, kind: ArrangementKind)?
+    private var settleTimer: Timer?
+
+    /// The arrangement and calibration as the candidate would leave them, as corrected
+    /// crossing sees them. The picture and the lines on the screens both draw this one.
+    var previewRouter: ScreenRouter? {
+        guard let candidate else { return nil }
+        var shown = config
+        shown.correctCursor = true
+        return ScreenRouter(screens: nodes, configuration: shown).applying(candidate)
+    }
+    /// Where the display is shown: the candidate's position while it is the one moving.
+    func position(of drag: ArrangementDrag) -> Double {
+        if let candidate, candidate.drag.screen == drag.screen { return candidate.position }
+        return router.position(of: drag)
+    }
+    /// Show a move without making it (nil: show none). Clearing always works.
+    func preview(_ plan: ArrangementPlan?) {
+        guard !arranging else { return }
+        pendingStep?.invalidate(); pendingStep = nil
+        guard let plan else {
+            if candidate != nil { candidate = nil }
+            return
+        }
+        guard arrangementAvailable else { return cancelArrangement() }
+        if arrangementNotice != nil { arrangementNotice = nil }
+        if candidate != plan { candidate = plan }
+    }
+    func cancelArrangement() { preview(nil) }
+    /// One arrow key or stepper click: shown at once, committed once the steps stop.
+    func step(_ drag: ArrangementDrag, by millimeters: Double) {
+        guard !arranging else { return }
+        guard arrangementAvailable else { return cancelArrangement() }
+        preview(router.plan(drag, to: position(of: drag) + millimeters))
+        let timer = Timer(timeInterval: 0.5, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.pendingStep = nil
+            if let candidate = self.candidate { self.apply(candidate) }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        pendingStep = timer
+    }
+    /// Make the move: the system arrangement to the nearest whole point, the rest as the
+    /// seam's offset.
+    func apply(_ plan: ArrangementPlan) {
+        guard !arranging else { return }
+        guard arrangementAvailable else { return cancelArrangement() }
+        pendingStep?.invalidate(); pendingStep = nil
+        if arrangementNotice != nil { arrangementNotice = nil }
+        guard !plan.changesNothing else { return cancelArrangement() }
+        // The plan was made for the arrangement in `displays`; the system must still have it.
+        let now = arranger.read()
+        guard !now.contains(where: \.mirrored), matchesDisplays(now) else {
+            cancelArrangement()
+            arrangementNotice = "排列刚刚变过，这次调整已取消。"
+            return
+        }
+        // The picture and the rows show the target while it settles.
+        candidate = plan
+        commit(ArrangementJournal(baseline: now, planned: plan.origins,
+                                  seam: .init(link: plan.drag.link, origin: plan.seamOrigin)), as: .move)
+    }
+    /// The two lists are ordered differently, and can disagree for a moment or while a
+    /// display sleeps.
+    private func matchesDisplays(_ system: [ArrangedDisplay]) -> Bool {
+        Dictionary(system.map { ($0.id, $0.bounds) }, uniquingKeysWith: { first, _ in first })
+            == Dictionary(displays.map { ($0.id, $0.bounds) }, uniquingKeysWith: { first, _ in first })
+    }
+    private func commit(_ journal: ArrangementJournal, as kind: ArrangementKind) {
+        settling = (journal, kind)
+        // Under a point: only the offset changes, nothing goes to the system. A rehearsal
+        // does not store the offset either.
+        guard journal.moves else { return finish(rehearsal ? .refused : .applied) }
+        // Saved first: a crash in the middle is finished from this at the next launch.
+        if let data = try? JSONEncoder().encode(journal) {
+            arrangementStore.set(data, forKey: "arrangement.journal")
+            arrangementStore.synchronize()
+        }
+        arranging = true
+        engine.passthrough = true
+        let transaction = ArrangementTransaction(journal: journal, arranger: arranger)
+        guard transaction.begin() else { return finish(.refused) }
+        var polls = 0
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            polls += 1
+            if let result = transaction.poll() { self.finish(result) }
+            else if polls >= 40 { self.finish(transaction.finish()) }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        settleTimer = timer
+    }
+    /// The only way out of a commit.
+    private func finish(_ result: ArrangementResult) {
+        guard let (journal, _) = settling else { return }
+        settling = nil
+        settleTimer?.invalidate(); settleTimer = nil
+        arrangementStore.removeObject(forKey: "arrangement.journal")
+        arranging = false
+        candidate = nil
+        displays = Display.all()
+        switch result {
+        case .applied: config = journal.completing(config, screens: nodes)
+        case .refused: arrangementNotice = "系统没有接受这次调整，排列没有变。"
+        case .different: arrangementNotice = "系统把屏幕放到了别的位置，图上显示的是实际排列。"
+        case .rolledBack: arrangementNotice = "这次调整会让屏幕不再挨着，已恢复原来的排列。"
+        case .broken: arrangementNotice = "排列被系统改动了，请到系统设置的「排列」里检查。"
+        }
+        // One publish of the final geometry and offsets to the engine, then routing again.
+        reloadDisplays()
+        engine.passthrough = false
+    }
+    /// Who can be dragged, from one reading of the system's arrangement. While a write
+    /// settles the answer stays as it was, like `displays`; `finish` asks again.
+    private func refreshArrangement() {
+        guard !arranging else { return }
+        let system = arranger.read()
+        let mirrored = system.contains(where: \.mirrored)
+        let main = system.first(where: \.main)?.id
+        let available = !mirrored && main != nil && !links.isEmpty && matchesDisplays(system)
+        var found: [String: Result<ArrangementDrag, ArrangementRefusal>] = [:]
+        var inputs: DragInputs?
+        if available, let main {
+            inputs = DragInputs(ids: displays.map(\.id), bounds: displays.map(\.bounds),
+                                sizes: displays.map { size(for: $0) }, main: main)
+            if inputs == dragInputs {
+                found = drags
+            } else {
+                let router = router
+                for display in displays { found[display.id] = router.arrangementDrag(of: display.id, main: main) }
+            }
+        }
+        dragInputs = inputs
+        if mirrored != displaysMirrored { displaysMirrored = mirrored }
+        if available != arrangementAvailable { arrangementAvailable = available }
+        if found != drags { drags = found }
+        // A candidate never outlives the arrangement it was planned for.
+        if !available { cancelArrangement() }
+    }
+
+    init(arranger: DisplayArranger, rehearsal: Bool) {
+        self.arranger = arranger
+        self.rehearsal = rehearsal
+        // Never nil: the name is neither this app's own domain nor the global one.
+        arrangementStore = rehearsal ? UserDefaults(suiteName: "local.screenbridge.app.rehearsal")! : .standard
         let stored = UserDefaults.standard.data(forKey: "configuration")
         // Settings this version cannot interpret are kept aside, not overwritten.
         if let stored, !BridgeConfiguration.readable(stored) {
@@ -71,6 +248,17 @@ final class Model: ObservableObject {
         // First run with own hot corners: start from what System Settings has.
         if config.corners == nil { config.corners = HotCornerSupport.imported() }
         reloadDisplays(initial: true)
+        // A write that was cut short (a crash, a forced quit): when the arrangement it set
+        // out for is there, store the calibration that goes with it. Nothing is written
+        // to the system. The configuration is not being watched yet, so save it here.
+        if let data = arrangementStore.data(forKey: "arrangement.journal") {
+            if !rehearsal, let journal = try? JSONDecoder().decode(ArrangementJournal.self, from: data),
+               journal.outcome(after: arranger.read()) == .applied {
+                config = journal.completing(config, screens: nodes)
+                saveAndApply()
+            }
+            arrangementStore.removeObject(forKey: "arrangement.journal")
+        }
         sizeRereads = 5
         engine.onFailure = { [weak self] message in
             self?.pause(message: message)
@@ -217,7 +405,15 @@ final class Model: ObservableObject {
             || fresh.map(\.sizeTrusted) != displays.map(\.sizeTrusted) { reloadDisplays() }
     }
     func reloadDisplays(initial: Bool = false) {
-        displays = Display.all()
+        // A write is settling: what it causes is read once, when it is over.
+        guard !arranging else { return }
+        let fresh = Display.all()
+        // Displays came, went or moved: a move planned for the old arrangement is off.
+        // (The notification also comes for a changed Dock, color profile or HDR
+        // headroom: those cancel nothing.)
+        let rearranged = fresh.map(\.id) != displays.map(\.id) || fresh.map(\.bounds) != displays.map(\.bounds)
+        displays = fresh
+        if rearranged { cancelArrangement() }
         for display in displays {
             if let saved = config.sizes[display.id], saved.width == 0 {
                 config.sizes[display.id] = PhysicalSize(width: saved.height * display.size.width / display.size.height,
@@ -242,6 +438,7 @@ final class Model: ObservableObject {
     }
     func saveAndApply() {
         if let data = try? JSONEncoder().encode(config) { UserDefaults.standard.set(data, forKey: "configuration") }
+        refreshArrangement()
         refreshGuides()
         refreshCornerZones()
         releaseStaleScreenSaverHold()
@@ -311,7 +508,7 @@ final class Model: ObservableObject {
         actual.correctCursor = correctionActive
         guides.show(router: ScreenRouter(screens: nodes, configuration: actual), displays: displays, main: main.id)
     }
-    func pause(message: String = "已暂停 · 系统排列保持不变") {
+    func pause(message: String = "已暂停") {
         waitingForDisplays = false
         engine.stop(); enabled = false; status = message
         ScreenSaverHold.shared.release()
