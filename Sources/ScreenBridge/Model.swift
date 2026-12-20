@@ -195,10 +195,24 @@ final class Model: ObservableObject {
         if candidate != plan { candidate = plan; refreshGuides() }
     }
     func cancelArrangement() { preview(nil) }
+    /// A step still waiting its half second is made now. True: there was one. Whatever
+    /// the user does next (a press in the picture, another display's row) starts from it.
+    @discardableResult func commitPendingStep() -> Bool {
+        guard pendingStep != nil, let candidate else { return false }
+        apply(candidate)
+        return true
+    }
+    /// A step waiting on another display is made before anything is done to this one.
+    /// False: that write is settling, and this request is dropped like any other meanwhile.
+    private func settled(before screen: String) -> Bool {
+        if candidate?.drag.screen != screen { commitPendingStep() }
+        return !arranging
+    }
     /// One arrow key or stepper click: shown at once, committed once the steps stop.
     func step(_ drag: ArrangementDrag, by millimeters: Double) {
         guard !arranging else { return }
         guard arrangementAvailable else { return cancelArrangement() }
+        guard settled(before: drag.screen) else { return }
         preview(router.plan(drag, to: position(of: drag) + millimeters))
         let timer = Timer(timeInterval: 0.5, repeats: false) { [weak self] _ in
             guard let self else { return }
@@ -213,6 +227,7 @@ final class Model: ObservableObject {
     func apply(_ plan: ArrangementPlan) {
         guard !arranging else { return }
         guard arrangementAvailable else { return cancelArrangement() }
+        guard settled(before: plan.drag.screen) else { return }
         pendingStep?.invalidate(); pendingStep = nil
         if arrangementNotice != nil { arrangementNotice = nil }
         guard !plan.changesNothing else { return cancelArrangement() }

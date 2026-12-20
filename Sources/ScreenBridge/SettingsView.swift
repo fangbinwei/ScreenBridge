@@ -68,7 +68,7 @@ struct CrossingPane: View {
     /// The seam whose last typed offset was refused.
     @State private var refused: String?
     /// The seam whose last typed position lay beyond what the arrangement allows.
-    @State private var clamped: String?
+    @State private var clamped: (link: String, position: Double)?
     @State private var restoreAsked = false
     /// This pane is the selected one (it stays so while its window is closed).
     @State private var shown = false
@@ -188,6 +188,7 @@ struct CrossingPane: View {
                                             previewDiagram: model.previewRouter?.diagram(from: main),
                                             busy: model.arranging, hinting: model.needsArrangementHint,
                                             onPreview: model.preview, onApply: model.apply, onCancel: model.cancelArrangement,
+                                            onCommitStep: model.commitPendingStep,
                                             onStep: model.step)
                         // What the last move came to when not as asked, and what kind of build this is.
                         if let notice = model.arrangementNotice {
@@ -323,7 +324,8 @@ struct CrossingPane: View {
             // A field that only lost focus changes nothing.
             guard typed.isFinite, !BridgeConfiguration.sameAsShown(typed, center) else { return }
             let plan = model.router.plan(drag, to: drag.position(centerOffset: typed))
-            clamped = plan.clamped ? link.id : nil
+            // Said for as long as the display stays where that stopped it.
+            clamped = plan.clamped ? (link.id, plan.position) : nil
             model.apply(plan)
         })
         let toCenter = model.router.plan(drag, to: drag.snapPosition(.center))
@@ -345,14 +347,14 @@ struct CrossingPane: View {
             .disabled(model.arranging)
         } label: {
             Text("\(model.displayName(drag.screen)) 相对 \(parent)")
-            if clamped == link.id {
+            let place = centered ? "中心对齐" : "中心比 \(parent) \(drag.vertical ? (center > 0 ? "靠右" : "靠左") : (center > 0 ? "低" : "高")) \(abs(center).formatted(.number.precision(.fractionLength(0...1)))) mm"
+            if let clamped, clamped.link == link.id, abs(model.position(of: drag) - clamped.position) < 0.05 {
                 Text("已到能摆的边界").foregroundStyle(.orange)
             } else if estimated {
-                Text("屏幕尺寸是估算的，位置可能不准").foregroundStyle(.orange)
-            } else if centered {
-                Text("中心对齐")
+                // The position still says which way; the mark says how far to trust it.
+                Text("\(place) · 尺寸是估算的").foregroundStyle(.orange)
             } else {
-                Text("中心比 \(parent) \(drag.vertical ? (center > 0 ? "靠右" : "靠左") : (center > 0 ? "低" : "高")) \(abs(center).formatted(.number.precision(.fractionLength(0...1)))) mm")
+                Text(place)
             }
         }
         .onHover { inside in

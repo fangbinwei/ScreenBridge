@@ -13,6 +13,8 @@ struct DiagramLayout {
     let scale: CGFloat
     let origin: CGPoint
     let bounds: CGRect
+    /// The picture's own size.
+    let size: CGSize
 
     init?(_ diagram: CrossingDiagram, in size: CGSize) {
         let bounds = diagram.bounds
@@ -22,6 +24,7 @@ struct DiagramLayout {
         origin = CGPoint(x: (size.width - bounds.width * scale) / 2,
                          y: Self.inset + (height - bounds.height * scale) / 2)
         self.bounds = bounds
+        self.size = size
     }
     func point(_ mm: CGPoint) -> CGPoint {
         CGPoint(x: origin.x + (mm.x - bounds.minX) * scale, y: origin.y + (mm.y - bounds.minY) * scale)
@@ -153,8 +156,15 @@ struct DiagramPainter {
             guard let frame = frames[screen] else { return }
             let label = context.resolve(text(string, color: .white, weight: .semibold))
             let extent = label.measure(in: CGSize(width: 200, height: 40))
-            let box = CGRect(x: frame.midX - extent.width / 2 - 5, y: frame.midY - extent.height / 2 - 2,
-                             width: extent.width + 10, height: extent.height + 4)
+            // A display dragged far reaches past the picture (the layout stays as it was
+            // at the press): the words go on the part still in view, and stay in view.
+            let view = CGRect(origin: .zero, size: layout.size).insetBy(dx: 4, dy: 4)
+            let seen = frame.intersection(view)
+            let middle = seen.isNull ? CGPoint(x: frame.midX, y: frame.midY) : CGPoint(x: seen.midX, y: seen.midY)
+            let width = extent.width + 10, height = extent.height + 4
+            let box = CGRect(x: min(max(middle.x - width / 2, view.minX), max(view.maxX - width, view.minX)),
+                             y: min(max(middle.y - height / 2, view.minY), max(view.maxY - height, view.minY)),
+                             width: width, height: height)
             context.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(.accentColor))
             context.draw(label, at: CGPoint(x: box.midX, y: box.midY), anchor: .center)
         }

@@ -39,6 +39,8 @@ struct CrossingDiagramView: View {
     let onPreview: (ArrangementPlan?) -> Void
     let onApply: (ArrangementPlan) -> Void
     let onCancel: () -> Void
+    /// Makes a step that is still waiting to be committed. True: there was one.
+    let onCommitStep: () -> Bool
     /// One arrow key or VoiceOver adjustment, in millimeters along the display's seam.
     let onStep: (ArrangementDrag, Double) -> Void
     /// The demonstration pointer once it has been moved; nil until then (the "drag me"
@@ -186,6 +188,10 @@ struct CrossingDiagramView: View {
                             pictureSize = proxy.size
                             // A write is settling: this press does nothing, to its end.
                             guard !busy else { interrupted = dragStart; return }
+                            // A step still waiting (arrow keys, a stepper) is made first, so
+                            // it is neither lost nor written under a drag; the press that
+                            // made it do so does nothing more.
+                            guard !onCommitStep() else { interrupted = dragStart; return }
                             let grabbed = display(at: value.startLocation, in: proxy.size)
                             // A press elsewhere lets go of the selected display.
                             if selected != grabbed?.drag.screen { selected = nil }
@@ -213,7 +219,7 @@ struct CrossingDiagramView: View {
                         walk(by: CGSize(width: value.location.x - from.x, height: value.location.y - from.y), in: proxy.size)
                         lastDrag = value.location
                     }
-                    .onEnded { _ in release() })
+                    .onEnded { value in release(at: value.location) })
                 .onContinuousHover(coordinateSpace: .local) { phase in
                     pictureSize = proxy.size
                     switch phase {
@@ -241,7 +247,7 @@ struct CrossingDiagramView: View {
                 }
             }
             // Switching panes leaves nothing half made: no move, no step waiting to be applied.
-            .onDisappear { endDrag(); endMove(); hover = nil; selected = nil; show(.none); onCancel() }
+            .onDisappear { hover = nil; endDrag(); endMove(); selected = nil; show(.none); onCancel() }
             // A drag can stop without ending: the window closed under it (the pane
             // outlives its window), another app came forward, the last neighbor was
             // unplugged. Each must give the real pointer back.
@@ -267,7 +273,9 @@ struct CrossingDiagramView: View {
                 if let selected, (try? now[selected]?.get()) == nil { self.selected = nil }
                 updateHand()
             }
-            .onChange(of: busy) { _ in updateHand() }
+            // A write began under a drag (nothing here starts one, but nothing may go on
+            // through one either): the drag is over.
+            .onChange(of: busy) { settling in if settling && (dragging || moving != nil) { interrupt() } else { updateHand() } }
             // The keys go elsewhere: nothing stays selected for them.
             .onChange(of: focused) { has in if !has { selected = nil } }
             .modifier(PictureKeys(focused: $focused, enabled: !diagram.seams.isEmpty) { key, shift in press(key, shift: shift) })
@@ -298,6 +306,9 @@ struct CrossingDiagramView: View {
     }
     /// The gesture is over: it ended (`release` deals with that) or was cancelled.
     private func endPress() {
+        // Still dragging: the gesture's own end has not come, or never will. Where the
+        // pointer is now is not known; `release` says, when it comes.
+        if dragging || moving != nil { hover = nil }
         endDrag()
         interrupted = nil
         // A display still being dragged once the gesture's own end has had its turn:
@@ -309,8 +320,11 @@ struct CrossingDiagramView: View {
             onCancel()
         }
     }
-    /// The button came up.
-    private func release() {
+    /// The button came up, at this spot in the picture's own space.
+    private func release(at location: CGPoint) {
+        // No hover is reported while the button is down, and none follows when it comes
+        // up outside the picture: where it came up is where the pointer is.
+        hover = CGRect(origin: .zero, size: pictureSize).contains(location) ? location : nil
         endDrag()
         interrupted = nil
         guard let move = moving else { return }
@@ -403,6 +417,8 @@ struct CrossingDiagramView: View {
     }
     /// An arrow key or ESC with the picture focused. True: the key was used.
     private func press(_ key: PictureKey, shift: Bool) -> Bool {
+        // A display is in the hand: the keys wait.
+        guard moving == nil else { return true }
         guard let selected, case .success(let drag)? = drags[selected] else {
             // Nothing selected: the arrows walk the demonstration pointer, 1% of its display.
             switch key {
