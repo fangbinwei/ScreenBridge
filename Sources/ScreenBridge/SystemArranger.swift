@@ -29,21 +29,23 @@ final class SystemArranger: DisplayArranger {
     func read() -> [ArrangedDisplay] { readArrangement() }
 
     /// Moves displays in one transaction that the system keeps (as dragging them in
-    /// System Settings does). The main display is never moved: it stays at the origin.
+    /// System Settings does). The main display is never moved: it stays at the origin,
+    /// and no other display is sent there.
     func write(_ origins: [String: CGPoint]) -> Bool {
-        let online = onlineDisplays()
-        var targets: [(number: CGDirectDisplayID, origin: CGPoint)] = []
-        for (id, origin) in origins {
-            guard let number = online.first(where: { $0.id == id })?.number, CGDisplayIsMain(number) == 0 else { return false }
-            targets.append((number, origin))
-        }
         // Nothing to move: no transaction, so the system has nothing to react to.
-        guard !targets.isEmpty else { return false }
+        guard let points = ArrangementOrigins.whole(origins), !points.isEmpty else { return false }
+        let online = onlineDisplays()
+        // Moving a mirrored display's origin can take the mirror set apart.
+        guard !online.contains(where: { CGDisplayIsInMirrorSet($0.number) != 0 }) else { return false }
+        var targets: [(number: CGDirectDisplayID, x: Int32, y: Int32)] = []
+        for (id, point) in points {
+            guard let number = online.first(where: { $0.id == id })?.number, CGDisplayIsMain(number) == 0 else { return false }
+            targets.append((number, point.x, point.y))
+        }
         var config: CGDisplayConfigRef?
         guard CGBeginDisplayConfiguration(&config) == .success else { return false }
         for target in targets {
-            guard CGConfigureDisplayOrigin(config, target.number, Int32(target.origin.x.rounded()),
-                                           Int32(target.origin.y.rounded())) == .success else {
+            guard CGConfigureDisplayOrigin(config, target.number, target.x, target.y) == .success else {
                 CGCancelDisplayConfiguration(config)
                 return false
             }

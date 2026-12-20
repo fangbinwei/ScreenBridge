@@ -30,6 +30,23 @@ public protocol DisplayArranger: AnyObject {
     func write(_ origins: [String: CGPoint]) -> Bool
 }
 
+public enum ArrangementOrigins {
+    /// Farther from the main display than any arrangement of real displays reaches.
+    static let reach = 100_000.0
+    /// The origins as the whole points the system takes; nil when one of them must not
+    /// be written: not a number, out of reach, or (0, 0). That is the main display's
+    /// own place, and a display put there becomes the main display.
+    public static func whole(_ origins: [String: CGPoint]) -> [String: (x: Int32, y: Int32)]? {
+        var result: [String: (x: Int32, y: Int32)] = [:]
+        for (id, origin) in origins {
+            let x = origin.x.rounded(), y = origin.y.rounded()
+            guard x.isFinite, y.isFinite, abs(x) <= reach, abs(y) <= reach, !(x == 0 && y == 0) else { return nil }
+            result[id] = (Int32(x), Int32(y))
+        }
+        return result
+    }
+}
+
 /// The calibration of some seams: those in `links`, of which the ones without a pair
 /// have none.
 public struct Calibrations: Codable, Equatable {
@@ -142,7 +159,8 @@ public struct ArrangementJournal: Codable, Equatable {
 }
 
 /// One write and the wait for it to settle. `begin` once, then `poll` at intervals until
-/// it answers; `finish` when patience runs out.
+/// it answers. Each write, the rollback too, is given `patience` polls to settle; then
+/// the arrangement is judged as it stands.
 public final class ArrangementTransaction {
     private let journal: ArrangementJournal
     private let arranger: DisplayArranger
@@ -151,10 +169,14 @@ public final class ArrangementTransaction {
     private var last: [ArrangedDisplay]?
     private var repeats = 0
     private var rollingBack = false
+    /// Polls since the last write.
+    private var waited = 0
+    private let patience: Int
 
-    public init(journal: ArrangementJournal, arranger: DisplayArranger) {
+    public init(journal: ArrangementJournal, arranger: DisplayArranger, patience: Int = 40) {
         self.journal = journal
         self.arranger = arranger
+        self.patience = patience
     }
 
     /// False: the arrangement is not the baseline any more, or the system refused.
@@ -171,10 +193,11 @@ public final class ArrangementTransaction {
     /// Nil while the arrangement is still settling.
     public func poll() -> ArrangementResult? {
         let now = arranger.read()
+        waited += 1
         if now == last { repeats += 1 } else { last = now; repeats = 1 }
         // Nothing has moved since the write: the system may not have started.
-        guard repeats >= (now == beforeWrite ? 10 : 3) else { return nil }
-        if rollingBack { return now == journal.baseline ? .rolledBack : .broken }
+        guard repeats >= (now == beforeWrite ? 10 : 3) else { return waited >= patience ? verdict(on: now) : nil }
+        if rollingBack { return verdict(on: now) }
         let result = journal.outcome(after: now)
         // Displays left apart are put back once, when they are still the displays the
         // baseline is about.
@@ -186,12 +209,14 @@ public final class ArrangementTransaction {
         beforeWrite = now
         last = nil
         repeats = 0
+        waited = 0
         return nil
     }
 
-    /// Out of patience: reads once more and judges that. Writes nothing.
-    public func finish() -> ArrangementResult {
-        let now = arranger.read()
+    /// Reads once more and judges that, settled or not. Writes nothing.
+    public func finish() -> ArrangementResult { verdict(on: arranger.read()) }
+
+    private func verdict(on now: [ArrangedDisplay]) -> ArrangementResult {
         if rollingBack { return now == journal.baseline ? .rolledBack : .broken }
         return journal.outcome(after: now)
     }

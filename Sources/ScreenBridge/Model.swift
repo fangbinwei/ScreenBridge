@@ -252,12 +252,10 @@ final class Model: ObservableObject {
         engine.passthrough = true
         let transaction = ArrangementTransaction(journal: journal, arranger: arranger)
         guard transaction.begin() else { return finish(.refused) }
-        var polls = 0
+        // The transaction runs out of patience by itself: 4 seconds for the write, and
+        // as long again for a rollback.
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            polls += 1
-            if let result = transaction.poll() { self.finish(result) }
-            else if polls >= 40 { self.finish(transaction.finish()) }
+            if let result = transaction.poll() { self?.finish(result) }
         }
         RunLoop.main.add(timer, forMode: .common)
         settleTimer = timer

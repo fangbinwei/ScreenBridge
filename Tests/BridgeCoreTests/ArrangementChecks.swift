@@ -427,6 +427,83 @@ func runArrangementChecks() -> Int {
             expect(fake.writes.count == 2, "finishing writes nothing")
         }
     }
+    check("Only whole, reachable origins away from the main display's own go to the system") {
+        let whole = ArrangementOrigins.whole(["dell": CGPoint(x: 2048, y: -357.4), "mac": CGPoint(x: -1512.5, y: 446)])
+        expect(whole?["dell"]?.x == 2048 && whole?["dell"]?.y == -357, "rounded to whole points, got \(String(describing: whole?["dell"]))")
+        expect(whole?["mac"]?.x == -1513 && whole?["mac"]?.y == 446, "got \(String(describing: whole?["mac"]))")
+        expect(ArrangementOrigins.whole([:])?.isEmpty == true, "nothing asked, nothing refused")
+        for (bad, why) in [(CGPoint(x: Double.nan, y: 0), "not a number"), (CGPoint(x: 0, y: Double.infinity), "infinite"),
+                           (CGPoint(x: 1e9, y: 0), "out of reach"), (CGPoint(x: 0, y: -1e9), "out of reach upwards"),
+                           (CGPoint(x: 0, y: 0), "the main display's own place"),
+                           (CGPoint(x: 0.4, y: -0.4), "rounds to the main display's own place")] {
+            expect(ArrangementOrigins.whole(["dell": CGPoint(x: 2048, y: -357), "mac": bad]) == nil, why)
+        }
+    }
+    check("Out of patience, a write that never settles is judged as it stands") {
+        let (transaction, fake) = makeTransaction()
+        let here = placed(deskNow, ["dell": CGPoint(x: 2048, y: -380)]), there = placed(deskNow, ["dell": CGPoint(x: 2048, y: -379)])
+        fake.react = { _, _ in (0..<60).map { $0 % 2 == 0 ? here : there } }
+        expect(transaction.begin(), "begins")
+        expect(polls(transaction, 40) == nils(39) + [.different], "forty polls, then an answer without a settled arrangement")
+        expect(fake.writes.count == 1, "judging writes nothing")
+    }
+    check("A rollback gets as long as the write had") {
+        let (transaction, fake) = makeTransaction()
+        let here = placed(deskNow, ["dell": CGPoint(x: 2048, y: -380)]), there = placed(deskNow, ["dell": CGPoint(x: 2048, y: -379)])
+        fake.react = { origins, displays in
+            fake.writes.count == 1 ? (0..<34).map { $0 % 2 == 0 ? here : there } + [apart]
+                                   : (0..<10).map { $0 % 2 == 0 ? here : there } + [placed(displays, origins)]
+        }
+        expect(transaction.begin(), "begins")
+        // Apart at poll 37, three polls before the write's patience ends; the rollback
+        // then needs thirteen more.
+        expect(polls(transaction, 50) == nils(49) + [.rolledBack], "the rollback is not cut short by the time the write took")
+        expect(fake.writes.count == 2, "one rollback")
+    }
+    check("Displays that changed while a write settles are left as they are") {
+        var mode = placed(deskNow, deskPlan.origins); mode[0].mode = "other"
+        var mirrored = apart; mirrored[0].mirrored = true
+        for (after, why) in [(apart.filter { $0.id != "mac" }, "a display was unplugged"), (mode, "a mode changed"),
+                             (mirrored, "mirroring began")] {
+            let (transaction, fake) = makeTransaction()
+            fake.react = { _, _ in [after] }
+            expect(transaction.begin(), "begins")
+            expect(polls(transaction, 3) == [nil, nil, .broken], "\(why): not what was planned for")
+            expect(fake.writes.count == 1, "\(why): nothing is written over it, got \(fake.writes.count) writes")
+        }
+    }
+    check("A display left of or above the main one lands where the picture has it") {
+        // Each is its seam's first display: the seam's own numbers run the other way.
+        for (fixture, screen, main, link, by) in [(desk, "mac", "main", "h:mac:main", 10.0), (stack, "top", "bottom", "v:top:bottom", -15.0)] {
+            let router = on(fixture)
+            guard let found = drag(router, screen, main: main) else { continue }
+            let plan = router.plan(found, to: router.position(of: found) + by)
+            expect(found.link == link && plan.shift != 0, "\(screen) moves whole points along \(found.link), got \(plan.shift)")
+            let fake = FakeArranger(arranged(fixture, main: main))
+            let journal = ArrangementJournal(baseline: fake.read(), planned: plan.origins, seam: .init(link: found.link, origin: plan.seamOrigin))
+            let transaction = ArrangementTransaction(journal: journal, arranger: fake)
+            expect(transaction.begin() && polls(transaction, 3).last == .applied, "\(screen): written and landed")
+            let screens = nodes(fake.read(), like: fixture)
+            let landed = ScreenRouter(screens: screens, configuration: journal.completing(BridgeConfiguration(), screens: screens))
+            guard let again = drag(landed, screen, main: main) else { continue }
+            XCTAssertEqual(landed.position(of: again), plan.position, accuracy: 1e-9)
+            XCTAssertEqual(landed.position(of: again), router.position(of: found) + by, accuracy: 1e-9)
+        }
+    }
+    check("Preview lines on a stacked display are measured from its left edge") {
+        let router = on(stack)
+        guard let bottom = drag(router, "bottom", main: "top") else { return }
+        let plan = router.plan(bottom, to: router.position(of: bottom) + 20)
+        expect(plan.shift != 0, "the move takes whole points, got \(plan.shift)")
+        let moved = router.applying(plan)
+        let global = moved.guides(from: "top")["bottom"] ?? [], local = moved.localGuides(from: "top")["bottom"] ?? []
+        expect(local.count == global.count && !local.isEmpty, "the lines reach the display below, got \(local.count) of \(global.count)")
+        for (mark, there) in zip(local, global) {
+            expect(mark.vertical, "lines across a horizontal seam stand upright")
+            expect((0..<1400).contains(mark.position), "line \(mark.index) is on the display: \(mark.position)")
+            XCTAssertEqual(mark.position, there.position - (100 + Double(plan.shift)), accuracy: 1e-9)
+        }
+    }
     check("A plan made for another arrangement is not written") {
         let fake = FakeArranger(placed(deskNow, ["dell": CGPoint(x: 2048, y: -374)]))
         let transaction = ArrangementTransaction(journal: deskJournal, arranger: fake)
