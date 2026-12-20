@@ -343,11 +343,11 @@ struct CrossingDiagramView: View {
     /// press moves nothing, and no move is left half made or waiting to be applied.
     private func interrupt() {
         if dragging || moving != nil { interrupted = dragStart }
-        endDrag()
-        endMove()
         // The window may be gone from under the pointer without a word: no hand is
         // left on the cursor, and none comes back until the pointer moves over the picture.
         hover = nil
+        endDrag()
+        endMove()
         show(.none)
         onCancel()
     }

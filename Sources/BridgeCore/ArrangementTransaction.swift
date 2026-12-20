@@ -195,8 +195,10 @@ public final class ArrangementTransaction {
         let now = arranger.read()
         waited += 1
         if now == last { repeats += 1 } else { last = now; repeats = 1 }
-        // Nothing has moved since the write: the system may not have started.
-        guard repeats >= (now == beforeWrite ? 10 : 3) else { return waited >= patience ? verdict(on: now) : nil }
+        // Nothing has moved since the write: the system may not have started. Out of
+        // patience, the arrangement is judged as it stands, and put back like a settled
+        // one if it leaves displays apart.
+        guard repeats >= (now == beforeWrite ? 10 : 3) || waited >= patience else { return nil }
         if rollingBack { return verdict(on: now) }
         let result = journal.outcome(after: now)
         // Displays left apart are put back once, when they are still the displays the

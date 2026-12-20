@@ -447,6 +447,17 @@ func runArrangementChecks() -> Int {
         expect(polls(transaction, 40) == nils(39) + [.different], "forty polls, then an answer without a settled arrangement")
         expect(fake.writes.count == 1, "judging writes nothing")
     }
+    check("Out of patience with displays left apart, they are still put back") {
+        let (transaction, fake) = makeTransaction()
+        let far = placed(deskNow, ["dell": CGPoint(x: 2048, y: 3001)])
+        // Never two reads alike, and never whole: no settled answer comes.
+        fake.react = { origins, displays in
+            fake.writes.count == 1 ? (0..<60).map { $0 % 2 == 0 ? apart : far } : [placed(displays, origins)]
+        }
+        expect(transaction.begin(), "begins")
+        expect(polls(transaction, 43) == nils(42) + [.rolledBack], "rolled back when patience ends, then three reads at the baseline")
+        expect(fake.writes.count == 2, "one rollback, got \(fake.writes.count) writes")
+    }
     check("A rollback gets as long as the write had") {
         let (transaction, fake) = makeTransaction()
         let here = placed(deskNow, ["dell": CGPoint(x: 2048, y: -380)]), there = placed(deskNow, ["dell": CGPoint(x: 2048, y: -379)])

@@ -195,12 +195,14 @@ final class Model: ObservableObject {
         if candidate != plan { candidate = plan; refreshGuides() }
     }
     func cancelArrangement() { preview(nil) }
-    /// A step still waiting its half second is made now. True: there was one. Whatever
-    /// the user does next (a press in the picture, another display's row) starts from it.
+    /// A step still waiting its half second is made now: whatever the user does next (a
+    /// press in the picture, another display's row) starts from it. True: there was one
+    /// to make. One that came to nothing (against the boundary, or there and back) is
+    /// only dropped, and all is as it was.
     @discardableResult func commitPendingStep() -> Bool {
         guard pendingStep != nil, let candidate else { return false }
         apply(candidate)
-        return true
+        return !candidate.changesNothing
     }
     /// A step waiting on another display is made before anything is done to this one.
     /// False: that write is settling, and this request is dropped like any other meanwhile.
