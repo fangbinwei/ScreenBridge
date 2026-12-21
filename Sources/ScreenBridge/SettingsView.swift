@@ -69,6 +69,7 @@ struct CrossingPane: View {
     @State private var refused: String?
     /// The seam whose last typed position lay beyond what the arrangement allows.
     @State private var clamped: (link: String, position: Double)?
+    @State private var fieldRevision: [String: Int] = [:]
     @State private var restoreAsked = false
     /// This pane is the selected one (it stays so while its window is closed).
     @State private var shown = false
@@ -109,19 +110,31 @@ struct CrossingPane: View {
                 notes.append("\(display.name) 同时挨着几块屏，摆放请在系统设置的「排列」里调整。")
             }
         }
-        for link in links {
+        // Keep one row per existing short edge throughout a drag. A newly short
+        // edge borrows the instruction line below, so the window never resizes.
+        for link in links where link.shortEdge {
             guard let drag = dragsByLink[link.id] else { continue }
-            let moved = model.candidate.flatMap { $0.drag.link == link.id ? $0.shortEdge : nil }
-            if moved ?? (link.sharedEnd - link.sharedStart < 100) {
-                notes.append("\(model.displayName(drag.screen)) 和 \(model.displayName(drag.parent)) 挨着的部分很短，很多高度过不去。")
+            if let plan = model.candidate, plan.drag.link == link.id, !plan.shortEdge {
+                notes.append("预览中，\(model.displayName(drag.screen)) 和 \(model.displayName(drag.parent)) 相接的边缘已加长。")
+            } else {
+                notes.append(shortEdgeMessage(drag))
             }
         }
         if model.displaysMirrored { notes.append("正在镜像显示，摆放功能已停用。") }
         return notes
     }
-    /// On screen: selected, and its window open.
+    private func shortEdgeMessage(_ drag: ArrangementDrag) -> String {
+        "\(model.displayName(drag.screen)) 和 \(model.displayName(drag.parent)) 相接的边缘很短，指针可能不容易跨过去。"
+    }
+    private var newShortEdge: ArrangementDrag? {
+        guard let plan = model.candidate, plan.shortEdge,
+              let link = links.first(where: { $0.id == plan.drag.link }),
+              !link.shortEdge else { return nil }
+        return plan.drag
+    }
+    /// Only the foreground settings pane counts as seen.
     private var onScreen: Bool {
-        shown && NSApp.windows.contains { $0.isVisible && $0.contentViewController is SettingsTabs }
+        shown && NSApp.windows.contains { $0.isKeyWindow && $0.contentViewController is SettingsTabs }
     }
     private var links: [ScreenLink] {
         model.links.sorted {
@@ -199,7 +212,9 @@ struct CrossingPane: View {
                         }
                         if !links.isEmpty {
                             ForEach(arrangementNotes, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
-                            if let arrangeSentence {
+                            if let drag = newShortEdge {
+                                Text(shortEdgeMessage(drag)).font(.caption).foregroundStyle(.orange)
+                            } else if let arrangeSentence {
                                 Text(model.rehearsal ? "拖动旁边的屏幕预览位置，松手后回到原位。" : arrangeSentence)
                                     .font(.caption).foregroundStyle(.secondary)
                             } else {
@@ -250,7 +265,14 @@ struct CrossingPane: View {
                     // A display that can be dragged: where it is. One that cannot (a loop):
                     // its seam's offset, as before.
                     ForEach(links) { link in
-                        if let drag = dragsByLink[link.id] { positionRow(drag, link: link) } else { offsetRow(link, main: main) }
+                        if !link.first.size.valid || !link.second.size.valid {
+                            Text("\(model.displayName(link.first.id)) 与 \(model.displayName(link.second.id))：请先填写有效的屏幕尺寸，再调整位置。")
+                                .foregroundStyle(.orange)
+                        } else if let drag = dragsByLink[link.id] {
+                            positionRow(drag, link: link)
+                        } else {
+                            offsetRow(link, main: main)
+                        }
                     }
                     if !model.config.correctCursor && links.contains(where: {
                         dragsByLink[$0.id] == nil && model.calibration(for: $0.id).offset != 0
@@ -265,7 +287,7 @@ struct CrossingPane: View {
                         Label("有显示器的尺寸读不准，请填它是几寸。", systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.orange)
                     }
-                    ForEach(sizeDisplays) { display in sizeRows(display) }
+                    ForEach(sizeDisplays) { display in sizeRows(display).disabled(model.arranging) }
                     Text("填屏幕对角线的英寸数，就是买屏幕时说的几寸。画面没铺满屏幕时，填画面本身的对角线。")
                         .font(.caption).foregroundStyle(.secondary)
                 } header: {
@@ -286,7 +308,7 @@ struct CrossingPane: View {
         .onDisappear { model.sizesRequested = false; shown = false }
         // Shown for these displays: they are not new any more. The pane outlives its
         // window and stays selected while it is closed, so appearing is not enough.
-        .onAppear { shown = true; model.markArrangementSeen() }
+        .onAppear { shown = true; if onScreen { model.markArrangementSeen() } }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
             if shown, (note.object as? NSWindow)?.contentViewController is SettingsTabs { model.markArrangementSeen() }
         }
@@ -327,6 +349,8 @@ struct CrossingPane: View {
             let plan = model.router.plan(drag, to: drag.position(centerOffset: typed))
             // Said for as long as the display stays where that stopped it.
             clamped = plan.clamped ? (link.id, plan.position) : nil
+            // At the limit there is no change in the bound value to reformat the field.
+            if plan.clamped && plan.changesNothing { fieldRevision[link.id, default: 0] += 1 }
             model.apply(plan)
         })
         let toCenter = model.router.plan(drag, to: drag.snapPosition(.center))
@@ -337,6 +361,7 @@ struct CrossingPane: View {
                     .textFieldStyle(.roundedBorder).labelsHidden()
                     .frame(width: 64).multilineTextAlignment(.trailing)
                     .focused($editing, equals: link.id)
+                    .id(fieldRevision[link.id] ?? 0)
                     .help(drag.vertical ? "正数：这块屏的中心更靠右" : "正数：这块屏的中心更低")
                 Stepper("位置", onIncrement: { clamped = nil; model.step(drag, by: 1) },
                         onDecrement: { clamped = nil; model.step(drag, by: -1) }).labelsHidden()

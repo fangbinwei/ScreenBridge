@@ -53,14 +53,16 @@ final class Model: ObservableObject {
     /// The user's own choice from the 启用/暂停 button, kept across launches.
     /// Automatic pauses (failure, lost permission, unusable displays) leave it as is.
     private var wantsEnabled: Bool {
-        get { UserDefaults.standard.bool(forKey: "resumeOnLaunch") }
-        set { UserDefaults.standard.set(newValue, forKey: "resumeOnLaunch") }
+        get { defaults.bool(forKey: "resumeOnLaunch") }
+        set { defaults.set(newValue, forKey: "resumeOnLaunch") }
     }
 
     // MARK: Arranging displays to match the desk
 
     /// Reads the system's display arrangement, and changes it.
     private let arranger: DisplayArranger
+    private let defaults: UserDefaults
+    private let readDisplays: () -> [Display]
     /// Nothing reaches the system and nothing is saved: letting go of a display only
     /// shows what would happen.
     let rehearsal: Bool
@@ -154,10 +156,13 @@ final class Model: ObservableObject {
         }
         commit(original.journal(from: now), as: .restore)
     }
+    private func recordConfirmation(_ system: [ArrangedDisplay]) {
+        let signature = ArrangementSet.signature(system)
+        if !signature.isEmpty { confirmed.insert(signature) }
+    }
     /// 「已经一样了」: these displays need no arranging.
     func confirmArrangement() {
-        let signature = ArrangementSet.signature(arranger.read())
-        if !signature.isEmpty { confirmed.insert(signature) }
+        recordConfirmation(arranger.read())
         refreshArrangement()
         stateChanged?()
     }
@@ -184,6 +189,12 @@ final class Model: ObservableObject {
         if let candidate, candidate.drag.screen == drag.screen { return candidate.position }
         return router.position(of: drag)
     }
+    /// Manual size edits reach config one run-loop turn before its change observer.
+    /// Check both the current drag and the scale it was computed with.
+    private func isCurrent(_ drag: ArrangementDrag) -> Bool {
+        arrangementAvailable && drags[drag.screen] == .success(drag)
+            && dragInputs?.sizes == displays.map { size(for: $0) }
+    }
     /// Show a move without making it (nil: show none). Clearing always works.
     func preview(_ plan: ArrangementPlan?) {
         guard !arranging else { return }
@@ -192,7 +203,7 @@ final class Model: ObservableObject {
             if candidate != nil { candidate = nil; refreshGuides() }
             return
         }
-        guard arrangementAvailable else { return cancelArrangement() }
+        guard isCurrent(plan.drag) else { return cancelArrangement() }
         if arrangementNotice != nil { arrangementNotice = nil }
         if candidate != plan { candidate = plan; refreshGuides() }
     }
@@ -215,7 +226,7 @@ final class Model: ObservableObject {
     /// One arrow key or stepper click: shown at once, committed once the steps stop.
     func step(_ drag: ArrangementDrag, by millimeters: Double) {
         guard !arranging else { return }
-        guard arrangementAvailable else { return cancelArrangement() }
+        guard isCurrent(drag) else { return cancelArrangement() }
         guard settled(before: drag.screen) else { return }
         preview(router.plan(drag, to: position(of: drag) + millimeters))
         let timer = Timer(timeInterval: 0.5, repeats: false) { [weak self] _ in
@@ -230,7 +241,7 @@ final class Model: ObservableObject {
     /// seam's offset.
     func apply(_ plan: ArrangementPlan) {
         guard !arranging else { return }
-        guard arrangementAvailable else { return cancelArrangement() }
+        guard isCurrent(plan.drag) else { return cancelArrangement() }
         guard settled(before: plan.drag.screen) else { return }
         pendingStep?.invalidate(); pendingStep = nil
         if arrangementNotice != nil { arrangementNotice = nil }
@@ -287,7 +298,7 @@ final class Model: ObservableObject {
         arrangementStore.removeObject(forKey: "arrangement.journal")
         arranging = false
         candidate = nil
-        displays = Display.all()
+        displays = readDisplays()
         switch result {
         case .applied: config = journal.completing(config, screens: nodes)
         case .refused:
@@ -304,7 +315,7 @@ final class Model: ObservableObject {
         case .applied:
             undo.wrote(system)
             // Arranged by hand: these displays need no hint any more.
-            if kind == .move, !ArrangementSet.signature(system).isEmpty { confirmed.insert(ArrangementSet.signature(system)) }
+            if kind == .move { recordConfirmation(system) }
         case .different:
             // The app did change the arrangement, and undo is the way back.
             undo.wrote(system)
@@ -337,12 +348,12 @@ final class Model: ObservableObject {
                 for display in displays { found[display.id] = router.arrangementDrag(of: display.id, main: main) }
             }
         }
+        // A change in physical size alone invalidates the pending millimeter offset.
+        if inputs != dragInputs || !available { cancelArrangement() }
         dragInputs = inputs
         if mirrored != displaysMirrored { displaysMirrored = mirrored }
         if available != arrangementAvailable { arrangementAvailable = available }
         if found != drags { drags = found }
-        // A candidate never outlives the arrangement it was planned for.
-        if !available { cancelArrangement() }
 
         let now = snapshot(of: system)
         let signature = ArrangementSet.signature(system)
@@ -361,26 +372,30 @@ final class Model: ObservableObject {
         if new != hasNewDisplays { hasNewDisplays = new }
     }
 
-    init(arranger: DisplayArranger, rehearsal: Bool) {
+    init(arranger: DisplayArranger, rehearsal: Bool, defaults: UserDefaults = .standard,
+         readDisplays: @escaping () -> [Display] = Display.all) {
+        self.defaults = defaults
+        self.readDisplays = readDisplays
+        showMenuBarIcon = defaults.object(forKey: "showMenuBarIcon") as? Bool ?? true
         self.arranger = arranger
         self.rehearsal = rehearsal
         // Never nil: the name is neither this app's own domain nor the global one.
-        arrangementStore = rehearsal ? UserDefaults(suiteName: "local.screenbridge.app.rehearsal")! : .standard
+        arrangementStore = rehearsal ? UserDefaults(suiteName: "local.screenbridge.app.rehearsal")! : defaults
         originals = arrangementStore.data(forKey: "arrangement.original")
             .flatMap { try? JSONDecoder().decode([String: ArrangementSnapshot].self, from: $0) } ?? [:]
         confirmed = Set(arrangementStore.stringArray(forKey: "arrangement.confirmed") ?? [])
         seen = Set(arrangementStore.stringArray(forKey: "arrangement.seen") ?? [])
-        let stored = UserDefaults.standard.data(forKey: "configuration")
+        let stored = defaults.data(forKey: "configuration")
         // Settings this version cannot interpret are kept aside, not overwritten.
         if let stored, !BridgeConfiguration.readable(stored) {
-            UserDefaults.standard.set(stored, forKey: "configuration.unreadable")
+            defaults.set(stored, forKey: "configuration.unreadable")
         }
         config = BridgeConfiguration.load(stored)
         // A new installation corrects positions from the start, unless a display's size
         // is only macOS's rough estimate with the wrong shape: then correcting could land
         // worse than not, so it stays off until the size is filled in.
         if stored == nil {
-            let found = Display.all()
+            let found = readDisplays()
             config.correctCursor = !found.isEmpty && found.allSatisfy(\.sizeTrusted)
         }
         // First run with own hot corners: start from what System Settings has.
@@ -390,9 +405,11 @@ final class Model: ObservableObject {
         // out for is there, store the calibration that goes with it. Nothing is written
         // to the system. The configuration is not being watched yet, so save it here.
         if let data = arrangementStore.data(forKey: "arrangement.journal") {
+            let system = arranger.read()
             if !rehearsal, let journal = try? JSONDecoder().decode(ArrangementJournal.self, from: data),
-               journal.outcome(after: arranger.read()) == .applied {
+               journal.outcome(after: system) == .applied {
                 config = journal.completing(config, screens: nodes)
+                if journal.seam != nil { recordConfirmation(system) }
                 saveAndApply()
             }
             arrangementStore.removeObject(forKey: "arrangement.journal")
@@ -430,6 +447,13 @@ final class Model: ObservableObject {
         configChanges = $config.dropFirst().removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.saveAndApply() }
+    }
+
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        permissionTimer?.invalidate()
+        pendingStep?.invalidate()
+        settleTimer?.invalidate()
     }
 
     /// Turn protection back on as the user last left it: at launch, or once the
@@ -494,8 +518,8 @@ final class Model: ObservableObject {
     func displayName(_ id: String) -> String { displays.first { $0.id == id }?.name ?? "显示器" }
     /// The menu bar icon is optional (HIG: people decide); without it, opening the app
     /// from Applications, Spotlight or the Dock shows settings.
-    @Published var showMenuBarIcon = UserDefaults.standard.object(forKey: "showMenuBarIcon") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(showMenuBarIcon, forKey: "showMenuBarIcon"); stateChanged?() }
+    @Published var showMenuBarIcon: Bool {
+        didSet { defaults.set(showMenuBarIcon, forKey: "showMenuBarIcon"); stateChanged?() }
     }
     var cornerDefaults: Bool {
         let defaults = BridgeConfiguration()
@@ -537,7 +561,7 @@ final class Model: ObservableObject {
         guard sizeRereads > 0 else { return }
         sizeRereads -= 1
         guard displays.contains(where: { !$0.sizeFromEDID }) else { sizeRereads = 0; return }
-        let fresh = Display.all()
+        let fresh = readDisplays()
         // Where a size comes from counts too: EDID can confirm the very number guessed.
         if fresh.map(\.id) != displays.map(\.id) || fresh.map(\.size) != displays.map(\.size)
             || fresh.map(\.sizeTrusted) != displays.map(\.sizeTrusted) { reloadDisplays() }
@@ -545,7 +569,7 @@ final class Model: ObservableObject {
     func reloadDisplays(initial: Bool = false) {
         // A write is settling: what it causes is read once, when it is over.
         guard !arranging else { return }
-        let fresh = Display.all()
+        let fresh = readDisplays()
         // Displays came, went or moved: a move planned for the old arrangement is off.
         // (The notification also comes for a changed Dock, color profile or HDR
         // headroom: those cancel nothing.)
@@ -582,7 +606,7 @@ final class Model: ObservableObject {
         saveAndApply()
     }
     func saveAndApply() {
-        if let data = try? JSONEncoder().encode(config) { UserDefaults.standard.set(data, forKey: "configuration") }
+        if let data = try? JSONEncoder().encode(config) { defaults.set(data, forKey: "configuration") }
         refreshArrangement()
         refreshGuides()
         refreshCornerZones()

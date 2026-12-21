@@ -237,6 +237,43 @@ func runArrangementChecks() -> Int {
         let plan = router.plan(short, to: router.position(of: short) - 5)
         expect(!plan.clamped && plan.shift < 0 && plan.shortEdge, "got shift \(plan.shift), short \(plan.shortEdge)")
     }
+    check("Starting on a narrow seam never permits a second narrow seam at the far end") {
+        // Both directions on either axis, including a child above its parent.
+        for (x, y, direction) in [(2048, 1148, -1), (2048, -1916, 1), (2044, 1152, -1),
+                                  (-1076, 1152, 1), (2044, -1920, -1), (-1076, -1920, 1)] {
+            let router = on([main, node("s", Double(x), Double(y), 1080, 1920, 336, 597)])
+            guard let narrow = drag(router, "s", main: "main") else { return }
+            let plan = router.plan(narrow, to: Double(direction) * 5000)
+            let edge = router.applying(plan).links.first
+            expect(plan.clamped && edge.map { $0.sharedEnd - $0.sharedStart } == 8,
+                   "at (\(x), \(y)) the opposite limit must retain eight points")
+            expect(router.plan(narrow, to: Double(-direction) * 5000).changesNothing,
+                   "do not shorten the original seam")
+        }
+    }
+    check("A display with an invalid physical size cannot be arranged using the diagram fallback") {
+        for size in [20.0, 4000.0, .infinity] {
+            let bad = node("s", 2048, 0, 1080, 1920, 336, size)
+            for correct in [true, false] {
+                let router = on([main, bad], correct: correct)
+                let seam = router.diagram(from: "main").seams.first
+                expect(seam != nil && seam?.anchorFirst.y == seam?.anchorSecond.y, "placeholder stays at the shared midpoint")
+                expect(refusal(router, "s", main: "main") == .invalidSize, "reject invalid child")
+                expect(refusal(router, "main", main: "s") == .invalidSize, "reject invalid parent")
+            }
+        }
+    }
+    check("Dragging back to the exact starting point keeps a true snap without making a move") {
+        let router = on(desk)
+        guard let dell = drag(router, "dell", main: "main") else { return }
+        let center = router.position(of: dell)
+        let back = router.plan(dell, to: center, snapping: true)
+        expect(back.snap == .center && back.changesNothing, "the centered label stays visible")
+        expect(router.plan(dell, to: center).snap == nil, "no label when snapping is off")
+        let near = on(desk, pairs: [dell.link: PairCalibration(offset: 1)])
+        let unchanged = near.plan(dell, to: near.position(of: dell), snapping: true)
+        expect(unchanged.snap == nil && unchanged.changesNothing, "never move an existing offset on a click")
+    }
     check("An old offset is left alone until the display is moved") {
         let offset = on(desk, pairs: ["h:main:dell": PairCalibration(offset: 12)])
         if let dell = drag(offset, "dell", main: "main") {

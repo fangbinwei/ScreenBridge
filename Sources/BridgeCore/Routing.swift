@@ -190,11 +190,11 @@ public struct ScreenLink: Identifiable {
         // "auto" follows System Settings > Displays > Arrange: the middle of the edge the
         // two displays share there is taken to be at the same physical height, so moving
         // a display in the arrangement moves the landing; physical scale still applies.
-        default: base = arrangementBase
+        default: base = arrangementBase(firstLength: firstLength, secondLength: secondLength)
         }
         return base + calibration.offset
     }
-    private var arrangementBase: Double {
+    func arrangementBase(firstLength: Double, secondLength: Double) -> Double {
         let middle = (sharedStart + sharedEnd) / 2
         return (middle - firstStart) / firstSpan * firstLength - (middle - secondStart) / secondSpan * secondLength
     }

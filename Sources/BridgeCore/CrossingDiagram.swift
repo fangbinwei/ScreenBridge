@@ -128,6 +128,12 @@ extension ScreenRouter {
         }
         /// The second display's position along the seam, relative to the first's, in mm.
         func shift(_ link: ScreenLink) -> Double {
+            // Position placeholder boxes at the same scale used to draw them.
+            if !link.first.size.valid || !link.second.size.valid {
+                let a = size(link.first), b = size(link.second)
+                return link.arrangementBase(firstLength: link.vertical ? a.width : a.height,
+                                            secondLength: link.vertical ? b.width : b.height)
+            }
             let origin = link.secondOrigin(calibration: configuration.pairs[link.id] ?? .init(), branching: branching(link))
             return origin.isFinite ? origin : 0
         }

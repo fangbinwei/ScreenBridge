@@ -19,6 +19,8 @@ public enum ArrangementRefusal: Error, Equatable {
     case detached
     /// Held from two sides: cutting its seam with its parent does not free it.
     case loop
+    /// The diagram can draw a placeholder but it has no usable millimeter scale.
+    case invalidSize
 }
 
 public struct ArrangementDrag: Equatable {
@@ -70,12 +72,10 @@ extension ScreenRouter {
             }
         }
         guard !branch.contains(main) else { return .failure(.loop) }
+        guard seam.first.size.valid, seam.second.size.valid else { return .failure(.invalidSize) }
 
         let before = Set(links.map(\.id))
-        // On a Retina/rotated pair Quartz rounded four shared points to corner
-        // contact, but kept eight. Don't trap an existing narrower seam there.
-        let minimumShared = min(8, seam.sharedEnd - seam.sharedStart)
-        func legal(_ shift: Int) -> Bool {
+        func legal(_ shift: Int, minimumShared: inout Double) -> Bool {
             let moved = moving(branch, by: shift, vertical: seam.vertical)
             let now = Topology.links(moved)
             let ids = Set(now.map(\.id))
@@ -100,14 +100,22 @@ extension ScreenRouter {
                         && !ids.contains(ScreenLink.key(a.id, b.id, vertical: true)) { return false }
                 }
             }
+            // A pre-existing narrow seam may grow one point at a time. Once it
+            // reaches eight points, keep eight even at the opposite extreme.
+            minimumShared = min(8, dragged.sharedEnd - dragged.sharedStart)
             return true
         }
         // The arrangement as it is is never refused; each way it grows while the next
         // point is still legal.
         let limit = Int((seam.firstSpan + seam.secondSpan).rounded(.up))
-        var lower = 0, upper = 0
-        while lower > -limit && legal(lower - 1) { lower -= 1 }
-        while upper < limit && legal(upper + 1) { upper += 1 }
+        func extent(_ direction: Int) -> Int {
+            var shift = 0
+            // Quartz snapped a four-point seam to a corner, but kept eight.
+            var required = min(8, seam.sharedEnd - seam.sharedStart)
+            while abs(shift) < limit && legal(shift + direction, minimumShared: &required) { shift += direction }
+            return shift
+        }
+        let lower = extent(-1), upper = extent(1)
         let parentFirst = seam.first.id == placed.parent
         return .success(ArrangementDrag(screen: screen, parent: placed.parent, link: seam.id, vertical: seam.vertical,
                                         branch: branch.sorted(), range: lower...upper,
@@ -138,6 +146,10 @@ extension ScreenRouter {
 }
 
 // MARK: - The plan: where a display goes, in whole points and a remainder
+
+extension ScreenLink {
+    public var shortEdge: Bool { sharedEnd - sharedStart < 100 }
+}
 
 /// Tops (left edges) level, centers level, bottoms (right edges) level.
 public enum ArrangementSnap: Equatable { case start, center, end }
@@ -216,16 +228,21 @@ extension ScreenRouter {
         func unchanged(snap: ArrangementSnap? = nil, clamped: Bool = false) -> ArrangementPlan {
             ArrangementPlan(drag: drag, shift: 0, position: now, offset: configuration.pairs[drag.link]?.offset ?? 0,
                             snap: snap, clamped: clamped,
-                            shortEdge: seam(of: drag, shift: 0).map { $0.sharedEnd - $0.sharedStart < 100 } ?? false,
+                            shortEdge: seam(of: drag, shift: 0)?.shortEdge ?? false,
                             changesNothing: true, origins: [:])
         }
-        guard now.isFinite, target.isFinite, abs(target - now) >= 0.005 else { return unchanged() }
+        guard now.isFinite, target.isFinite else { return unchanged() }
+        let snaps: [ArrangementSnap] = [.center, .start, .end]
+        guard abs(target - now) >= 0.005 else {
+            // A click must not magnetize an existing near miss.
+            return unchanged(snap: snapping ? snaps.first { abs(drag.snapPosition($0) - now) < 0.005 } : nil)
+        }
         var wish = target
         var snap: ArrangementSnap?
         if snapping {
             // Center first: it wins a tie.
             var nearest = 3.0
-            for candidate in [ArrangementSnap.center, .start, .end] {
+            for candidate in snaps {
                 let distance = abs(drag.snapPosition(candidate) - target)
                 if distance < nearest || (distance == nearest && snap == nil) { nearest = distance; snap = candidate }
             }
@@ -266,7 +283,7 @@ extension ScreenRouter {
         }
         return ArrangementPlan(drag: drag, shift: shift, position: wish, offset: drag.sign * (wish - reach(drag, shift: shift)),
                                snap: snap, clamped: clamped,
-                               shortEdge: seam(of: drag, shift: shift).map { $0.sharedEnd - $0.sharedStart < 100 } ?? false,
+                               shortEdge: seam(of: drag, shift: shift)?.shortEdge ?? false,
                                changesNothing: false, origins: origins)
     }
 

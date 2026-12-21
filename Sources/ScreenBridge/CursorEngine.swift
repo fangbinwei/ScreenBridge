@@ -7,6 +7,11 @@ import PointerTransport
 final class CursorEngine {
     private var session: CursorSession?
     private var generation = UUID()
+    // A synchronous refusal can end passthrough before a queued action runs.
+    private(set) var cornerEpoch: UInt64 = 0
+    func acceptsCorner(from epoch: UInt64) -> Bool {
+        !passthrough && epoch == cornerEpoch
+    }
     var onFailure: ((String) -> Void)?
     /// System Settings' hot corners as the model last read them, so the engine and the
     /// settings window always describe the same state. Set before `router`.
@@ -27,7 +32,8 @@ final class CursorEngine {
     var passthrough = false {
         didSet {
             guard passthrough != oldValue else { return }
-            session?.passthrough(passthrough)
+            if passthrough { cornerEpoch &+= 1 }
+            session?.passthrough(passthrough, epoch: cornerEpoch)
         }
     }
 
@@ -36,9 +42,10 @@ final class CursorEngine {
         guard let router else { return false }
         let token = generation
         let corners = HotCornerSupport.read(screens: router.screens, configuration: router.configuration, system: systemCorners)
-        let next = CursorSession(router: router, corners: corners, passthrough: passthrough, activateCorner: { [weak self] target, bounds in
+        let next = CursorSession(router: router, corners: corners, passthrough: passthrough, epoch: cornerEpoch,
+                                 activateCorner: { [weak self] target, bounds, epoch in
             DispatchQueue.main.async {
-                guard let self, self.generation == token, !self.passthrough else { return }
+                guard let self, self.generation == token, self.acceptsCorner(from: epoch) else { return }
                 CornerActions.perform(target, in: bounds)
             }
         }) { [weak self] message in
@@ -63,7 +70,7 @@ private final class CursorSession {
     // Replaced only on the run-loop thread (see update).
     private var router: ScreenRouter
     private let failure: (String) -> Void
-    private let activateCorner: (HotCornerTarget, CGRect) -> Void
+    private let activateCorner: (HotCornerTarget, CGRect, UInt64) -> Void
     private var cornerSupport: HotCornerSupport
     private var hotCorners: HotCornerGate
     private var cornerBarrier: CornerBarrier
@@ -77,6 +84,7 @@ private final class CursorSession {
     private var pendingPlacement: (point: CGPoint, time: UInt64)?
     /// Every event passes untouched: the display arrangement is being changed.
     private var passing: Bool
+    private var cornerEpoch: UInt64
     private var continuity = PointerContinuity()
     private let eventClock: PointerEventClock = {
         var timebase = mach_timebase_info_data_t()
@@ -100,10 +108,11 @@ private final class CursorSession {
 
     /// `passthrough` is the starting state: the tap is enabled before `start()` returns,
     /// so a session started during a display write must never route an event.
-    init(router: ScreenRouter, corners: HotCornerSupport, passthrough: Bool,
-         activateCorner: @escaping (HotCornerTarget, CGRect) -> Void, failure: @escaping (String) -> Void) {
+    init(router: ScreenRouter, corners: HotCornerSupport, passthrough: Bool, epoch: UInt64,
+         activateCorner: @escaping (HotCornerTarget, CGRect, UInt64) -> Void, failure: @escaping (String) -> Void) {
         self.router = router
         self.passing = passthrough
+        self.cornerEpoch = epoch
         self.cornerSupport = corners
         self.hotCorners = HotCornerGate(bounds: corners.bounds, targets: corners.targets,
                                     radius: max(router.configuration.corner, router.configuration.trigger),
@@ -183,12 +192,13 @@ private final class CursorSession {
 
     /// Stop routing (true) or take it up again (false) on the event thread. Waits for
     /// the switch, half a second at most, so the caller knows no placement is under way.
-    func passthrough(_ on: Bool) {
+    func passthrough(_ on: Bool, epoch: UInt64) {
         let switched = DispatchSemaphore(value: 0)
         lifecycle.lock()
         guard let loop, !stopping else { lifecycle.unlock(); return }
         CFRunLoopPerformBlock(loop, CFRunLoopMode.commonModes.rawValue) { [self] in
             passing = on
+            cornerEpoch = epoch
             pendingPlacement = nil
             // A held corner must not pull the pointer back once the write is over. The
             // latches of corners that fired stay, so a resting pointer does not fire again.
@@ -391,7 +401,7 @@ private final class CursorSession {
             // Only a covered corner needs the barrier; an exposed one has no neighbor
             // to slide onto, and the edge beside it is an ordinary crossing.
             if cornerSupport.layout.covered.contains(corner) { cornerBarrier.arm(corner) }
-            activateCorner(target, cornerSupport.bounds)
+            activateCorner(target, cornerSupport.bounds, cornerEpoch)
         }
         // Event coordinates and WindowServer's visible pointer are separate.
         // Synchronize the relative-input origin only when the pointer is kept on

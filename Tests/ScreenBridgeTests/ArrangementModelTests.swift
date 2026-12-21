@@ -1,0 +1,144 @@
+import XCTest
+import BridgeCore
+@testable import ScreenBridge
+
+/// Never writes to Quartz or uses the application's preferences.
+private final class Desk: DisplayArranger {
+    var displays = [
+        Display(id: "main", number: 0, name: "Main", bounds: CGRect(x: 0, y: 0, width: 2000, height: 1100),
+                size: PhysicalSize(width: 595, height: 335)),
+        Display(id: "right", number: 0, name: "Right", bounds: CGRect(x: 2000, y: -357, width: 1080, height: 1920),
+                size: PhysicalSize(width: 320, height: 570))
+    ]
+    func updateRight(y: CGFloat = -357, height: Double = 570) {
+        let right = displays[1]
+        var bounds = right.bounds
+        bounds.origin.y = y
+        displays[1] = Display(id: right.id, number: right.number, name: right.name, bounds: bounds,
+                              size: PhysicalSize(width: right.size.width, height: height))
+    }
+
+    var writes = 0
+    func read() -> [ArrangedDisplay] {
+        displays.map { ArrangedDisplay(id: $0.id, bounds: $0.bounds, main: $0.id == "main", mode: "test") }
+    }
+    func write(_ origins: [String: CGPoint]) -> Bool {
+        writes += 1
+        return false
+    }
+}
+
+final class ArrangementModelTests: XCTestCase {
+    private let desk = Desk()
+    private let suite = "ScreenBridgeTests." + UUID().uuidString
+    private lazy var settings = UserDefaults(suiteName: suite)!
+
+    override func tearDown() {
+        settings.removePersistentDomain(forName: suite)
+        super.tearDown()
+    }
+
+    private func model() -> Model {
+        Model(arranger: desk, rehearsal: false, defaults: settings, readDisplays: { [desk] in desk.displays })
+    }
+
+    func testLateDisplaySizeCancelsPendingStep() throws {
+        let model = model()
+        let drag = try XCTUnwrap(model.drags["right"]).get()
+        model.step(drag, by: 1)
+        XCTAssertNotNil(model.candidate)
+        desk.updateRight(height: 597)
+        model.reloadDisplays()
+        XCTAssertNil(model.candidate)
+        XCTAssertFalse(model.commitPendingStep())
+        XCTAssertEqual(desk.writes, 0)
+        XCTAssertNil(model.config.pairs[drag.link])
+    }
+
+    func testManualSizeEditBeforeNextRunLoopCannotCommitOldPlan() throws {
+        let model = model()
+        let drag = try XCTUnwrap(model.drags["right"]).get()
+        model.step(drag, by: 1)
+        let plan = try XCTUnwrap(model.candidate)
+        model.config.sizes["right"] = PhysicalSize(width: 336, height: 597)
+        model.apply(plan)
+        XCTAssertEqual(desk.writes, 0)
+        XCTAssertNil(model.candidate)
+        model.saveAndApply()
+        model.apply(plan)
+        XCTAssertEqual(desk.writes, 0)
+    }
+
+    func testUnchangedRefreshPreservesPendingStep() throws {
+        let model = model()
+        let drag = try XCTUnwrap(model.drags["right"]).get()
+        model.step(drag, by: 1)
+        model.reloadDisplays()
+        XCTAssertTrue(model.commitPendingStep())
+        XCTAssertEqual(desk.writes, 1)
+    }
+
+    func testRecoveredFirstMoveSuppressesHintWithoutRewritingDisplays() throws {
+        let before = desk.read()
+        desk.updateRight(y: -347)
+        let journal = ArrangementJournal(baseline: before, planned: ["right": desk.displays[1].bounds.origin],
+                                         seam: .init(link: "h:main:right", origin: -117))
+        settings.set(try JSONEncoder().encode(journal), forKey: "arrangement.journal")
+        let recovered = model()
+        XCTAssertNotNil(recovered.config.pairs["h:main:right"])
+        XCTAssertFalse(recovered.needsArrangementHint)
+        XCTAssertFalse(model().hasNewDisplays)
+        XCTAssertNil(settings.object(forKey: "arrangement.journal"))
+        XCTAssertEqual(desk.writes, 0)
+    }
+
+    func testUnappliedJournalStillOffersArrangement() throws {
+        let journal = ArrangementJournal(baseline: desk.read(), planned: ["right": CGPoint(x: 2000, y: -347)],
+                                         seam: .init(link: "h:main:right", origin: -117))
+        settings.set(try JSONEncoder().encode(journal), forKey: "arrangement.journal")
+        let recovered = model()
+        XCTAssertTrue(recovered.hasNewDisplays)
+        XCTAssertNil(recovered.config.pairs["h:main:right"])
+        XCTAssertNil(settings.object(forKey: "arrangement.journal"))
+        XCTAssertEqual(desk.writes, 0)
+    }
+
+    func testInvalidSizeRequiresCorrectionBeforeArranging() throws {
+        desk.updateRight(height: 4000)
+        let model = model()
+        XCTAssertEqual(model.drags["right"], .failure(.invalidSize))
+        model.setDiagonal(27, display: desk.displays[1])
+        model.saveAndApply()
+        let drag = try XCTUnwrap(model.drags["right"]).get()
+        model.step(drag, by: 1)
+        XCTAssertNotNil(model.candidate)
+        model.config.sizes.removeValue(forKey: "right")
+        model.saveAndApply()
+        XCTAssertNil(model.candidate)
+        XCTAssertEqual(model.drags["right"], .failure(.invalidSize))
+        XCTAssertEqual(desk.writes, 0)
+    }
+
+    func testOverLimitEntryAtBoundaryDoesNotWrite() throws {
+        desk.updateRight(y: 1092)
+        let model = model()
+        let drag = try XCTUnwrap(model.drags["right"]).get()
+        let plan = model.router.plan(drag, to: drag.position(centerOffset: 9999))
+        XCTAssertTrue(plan.clamped && plan.changesNothing && plan.shortEdge)
+        XCTAssertEqual(plan.position, model.position(of: drag))
+        model.apply(plan)
+        XCTAssertEqual(desk.writes, 0)
+        XCTAssertNil(model.config.pairs[drag.link])
+    }
+
+    func testSynchronousRefusalDiscardsAlreadyQueuedCorners() {
+        let engine = CursorEngine()
+        let before = engine.cornerEpoch
+        XCTAssertTrue(engine.acceptsCorner(from: before))
+        engine.passthrough = true
+        XCTAssertFalse(engine.acceptsCorner(from: engine.cornerEpoch))
+        engine.passthrough = false
+        XCTAssertFalse(engine.acceptsCorner(from: before))
+        XCTAssertTrue(engine.acceptsCorner(from: engine.cornerEpoch))
+    }
+}
