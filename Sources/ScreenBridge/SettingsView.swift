@@ -349,7 +349,7 @@ struct CrossingPane: View {
             Text("3. 中间对齐、越往两头偏得越多：屏幕尺寸不准，填这块屏是几寸。")
             Button("手动填写屏幕尺寸…") { model.sizesRequested = true; helpShown = false }
             Divider()
-            Text("● 黑点标出两屏相接边缘的中点。默认校正时，指针离黑点多远，跨屏后就尽量离另一侧黑点同样远。")
+            Text("默认校正以两屏在系统排列中相接那段边的中点为基准点，按实际尺寸换算指针落点。无需手动调整基准点。")
             Text("图是按设置推算的，以屏幕上的对齐线为准。").foregroundStyle(.secondary)
         }
         .font(.callout)

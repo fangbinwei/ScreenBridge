@@ -162,17 +162,11 @@ struct DiagramPainter {
             occupied.append(box)
             layer.draw(value, at: label, anchor: trailing ? .trailing : .leading)
         }
-        // Base points, and a seam that disagrees with the rest of a loop.
-        for seam in diagram.seams {
-            for anchor in [seam.anchorFirst, seam.anchorSecond] {
-                let center = layout.point(anchor)
-                context.fill(Path(ellipseIn: CGRect(x: center.x - 3, y: center.y - 3, width: 6, height: 6)), with: .color(.primary))
-            }
-            if seam.conflicting {
-                let a = layout.point(seam.anchorFirst), b = layout.point(seam.anchorSecond)
-                context.draw(text("这条缝的校准与其他缝不一致", color: .orange, weight: .semibold),
-                             at: CGPoint(x: (a.x + b.x) / 2, y: min(a.y, b.y) - 10), anchor: .center)
-            }
+        // Flag a seam that disagrees with the rest of a loop.
+        for seam in diagram.seams where seam.conflicting {
+            let a = layout.point(seam.anchorFirst), b = layout.point(seam.anchorSecond)
+            context.draw(text("这条缝的校准与其他缝不一致", color: .orange, weight: .semibold),
+                         at: CGPoint(x: (a.x + b.x) / 2, y: min(a.y, b.y) - 10), anchor: .center)
         }
         // Words on the displays, on plates so the lines under them do not get in the way.
         func plate(_ string: String, on screen: String) {
@@ -223,8 +217,7 @@ struct DiagramPainter {
             var path = Path()
             path.move(to: here); path.addLine(to: exit)
             let stroke = StrokeStyle(lineWidth: 1, dash: [2, 3])
-            /// The landing is drawn a little inside the neighbor, clear of the seam and
-            /// the base point on it; the path enters at the true height first.
+            /// The landing is drawn a little inside the neighbor, clear of the seam; the path enters at the true height first.
             func inside(_ entry: CGPoint) -> CGPoint {
                 let depth: CGFloat = 16
                 switch edge {
