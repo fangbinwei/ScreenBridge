@@ -46,6 +46,8 @@ struct CrossingDiagramView<Editor: View>: View {
     /// Shown after pressing a display, independent of which one has the keyboard.
     let editor: (ArrangementDrag) -> Editor
     @State private var revealed: Set<String> = []
+    /// A step moves the screen, never the button under the pointer.
+    @State private var pinnedEditor: (link: String, center: CGPoint)?
     /// The demonstration pointer once it has been moved; nil until then (the "drag me"
     /// hint shows), and ignored when its display is gone or was rearranged.
     @State private var walked: DiagramPointer?
@@ -257,7 +259,7 @@ struct CrossingDiagramView<Editor: View>: View {
                 }
             }
             // Switching panes leaves nothing half made: no move, no step waiting to be applied.
-            .onDisappear { hover = nil; endDrag(); endMove(); selected = nil; show(.none); onCancel() }
+            .onDisappear { pinnedEditor = nil; hover = nil; endDrag(); endMove(); selected = nil; show(.none); onCancel() }
             // A drag can stop without ending: the window closed under it (the pane
             // outlives its window), another app came forward, the last neighbor was
             // unplugged. Each must give the real pointer back.
@@ -265,6 +267,7 @@ struct CrossingDiagramView<Editor: View>: View {
             // A titled window: the settings window, not a popover closing on the very click that starts a drag.
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
                 if (note.object as? NSWindow)?.contentViewController is SettingsTabs {
+                    pinnedEditor = nil
                     revealed.removeAll()
                     _ = onCommitStep()
                     interrupt()
@@ -284,6 +287,7 @@ struct CrossingDiagramView<Editor: View>: View {
             .onChange(of: drags) { now in
                 if let move = moving, now[move.drag.screen] != .success(move.drag) { interrupt() }
                 revealed.formIntersection(draggable.map(\.link))
+                if let pinnedEditor, !revealed.contains(pinnedEditor.link) { self.pinnedEditor = nil }
                 // The selected display cannot be moved any more.
                 if let selected, (try? now[selected]?.get()) == nil { self.selected = nil }
                 updateHand()
@@ -301,11 +305,20 @@ struct CrossingDiagramView<Editor: View>: View {
                 GeometryReader { proxy in
                     if let layout = DiagramLayout(diagram, in: CGSize(width: proxy.size.width, height: DiagramLayout.height)) {
                         let shown = draggable.filter { revealed.contains($0.link) }
-                        let picture = candidate == nil ? diagram : previewDiagram ?? diagram
+                        // Follow a drag live, but keep step targets at their committed
+                        // positions throughout a burst (including keyboard / VoiceOver).
+                        let picture = moving != nil || busy ? previewDiagram ?? diagram : diagram
                         let centers = layout.editorCenters(in: picture, for: shown.map(\.screen))
                         ForEach(shown, id: \.link) { drag in
                             if let center = centers[drag.screen] {
-                                editor(drag).position(center)
+                                let fixed = pinnedEditor.flatMap { $0.link == drag.link ? $0.center : nil }
+                                editor(drag)
+                                    .contentShape(Rectangle())
+                                    .onHover { inside in
+                                        if inside { pinnedEditor = (drag.link, center) }
+                                        else if pinnedEditor?.link == drag.link { pinnedEditor = nil }
+                                    }
+                                    .position(fixed ?? center)
                             }
                         }
                     }
@@ -385,6 +398,7 @@ struct CrossingDiagramView<Editor: View>: View {
         // The window may be gone from under the pointer without a word: no hand is
         // left on the cursor, and none comes back until the pointer moves over the picture.
         hover = nil
+        pinnedEditor = nil
         endDrag()
         endMove()
         show(.none)
@@ -405,6 +419,7 @@ struct CrossingDiagramView<Editor: View>: View {
         return nil
     }
     private func beginMove(_ drag: ArrangementDrag, scale: CGFloat, at start: CGPoint) {
+        pinnedEditor = nil
         revealed.insert(drag.link)
         moving = DisplayMove(drag: drag, scale: scale, start: start, from: router.position(of: drag))
         // ESC puts the display back. The picture need not have the keyboard for that.

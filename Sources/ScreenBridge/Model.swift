@@ -73,7 +73,7 @@ final class Model: ObservableObject {
     private let arrangementStore: UserDefaults
     /// The move being dragged or stepped, or settling in the system; nil otherwise.
     @Published private(set) var candidate: ArrangementPlan?
-    /// A write is settling: the picture and the rows take no input.
+    /// While a write settles only relative steps can be collected for the next move.
     @Published private(set) var arranging = false
     /// What the last write came to, when not what was asked for.
     @Published private(set) var arrangementNotice: String?
@@ -84,6 +84,10 @@ final class Model: ObservableObject {
     @Published private(set) var displaysMirrored = false
     /// Commits the candidate half a second after the last arrow key or stepper click.
     private var pendingStep: Timer?
+    private static let stepDelay: TimeInterval = 0.5
+    /// The current system write is immutable. Keep the next burst's displayed
+    /// target, then plan it again from the actual arrangement read back from macOS.
+    @Published private var queuedStep: (plan: ArrangementPlan, deadline: TimeInterval)?
     /// All that `drags` depend on. Working them out walks every point a display could
     /// move, too much for every settings change (a slider being dragged).
     private struct DragInputs: Equatable {
@@ -169,10 +173,12 @@ final class Model: ObservableObject {
         guard let candidate else { return nil }
         var shown = config
         shown.correctCursor = true
-        return ScreenRouter(screens: nodes, configuration: shown).applying(candidate)
+        let preview = queuedStep?.plan.drag.link == candidate.drag.link ? queuedStep?.plan : nil
+        return ScreenRouter(screens: nodes, configuration: shown).applying(preview ?? candidate)
     }
     /// Where the display is shown: the candidate's position while it is the one moving.
     func position(of drag: ArrangementDrag) -> Double {
+        if let queuedStep, queuedStep.plan.drag.link == drag.link { return queuedStep.plan.position }
         if let candidate, candidate.drag.screen == drag.screen { return candidate.position }
         return router.position(of: drag)
     }
@@ -210,16 +216,31 @@ final class Model: ObservableObject {
         if candidate?.drag.screen != screen { commitPendingStep() }
         return !arranging
     }
-    /// One arrow key or stepper click: shown at once, committed once the steps stop.
+    func canStep(_ drag: ArrangementDrag) -> Bool {
+        guard arranging else { return true }
+        guard settling?.kind == .move, settling?.before != nil else { return false }
+        return queuedStep == nil || queuedStep?.plan.drag.link == drag.link
+    }
+
+    /// Preview every click. Only the system write waits for a pause in input.
     func step(_ drag: ArrangementDrag, by millimeters: Double) {
-        guard !arranging else { return }
         guard isCurrent(drag) else { return cancelArrangement() }
-        guard settled(before: drag.screen) else { return }
-        preview(router.plan(drag, to: position(of: drag) + millimeters))
-        let timer = Timer(timeInterval: 0.5, repeats: false) { [weak self] _ in
-            guard let self else { return }
-            self.pendingStep = nil
-            if let candidate = self.candidate { self.apply(candidate) }
+        if !arranging && candidate?.drag.screen != drag.screen { commitPendingStep() }
+        guard canStep(drag) else { return }
+        let plan = router.plan(drag, to: position(of: drag) + millimeters)
+        if arranging {
+            queuedStep = (plan, ProcessInfo.processInfo.systemUptime + Self.stepDelay)
+            refreshGuides()
+        } else {
+            scheduleStep(plan, after: Self.stepDelay)
+        }
+    }
+
+    private func scheduleStep(_ plan: ArrangementPlan, after delay: TimeInterval) {
+        guard delay > 0 else { return apply(plan) }
+        preview(plan)
+        let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+            self?.commitPendingStep()
         }
         RunLoop.main.add(timer, forMode: .common)
         pendingStep = timer
@@ -277,6 +298,8 @@ final class Model: ObservableObject {
     /// The only way out of a commit.
     private func finish(_ result: ArrangementResult) {
         guard let (journal, kind, before) = settling else { return }
+        let next = queuedStep
+        if next != nil { queuedStep = nil }
         settling = nil
         settleTimer?.invalidate(); settleTimer = nil
         arrangementStore.removeObject(forKey: "arrangement.journal")
@@ -308,6 +331,22 @@ final class Model: ObservableObject {
         // One publish of the final geometry and offsets to the engine, then routing again.
         reloadDisplays()
         engine.passthrough = false
+
+        // Never replay a stale set of Quartz origins, or continue a failed write.
+        guard let next, result == .applied else { return }
+        let previous = next.plan.drag
+        guard case .success(let drag)? = drags[previous.screen], drag.link == previous.link,
+              drag.parentLength == previous.parentLength, drag.childLength == previous.childLength,
+              drag.branch == previous.branch else { return }
+        let plan = router.plan(drag, to: next.plan.position)
+        if before == nil {
+            // The window closed with clicks outstanding. Accept those clicks without
+            // adding history to the next window, even if it has already reopened.
+            apply(plan)
+            resetArrangementHistory()
+        } else {
+            scheduleStep(plan, after: next.deadline - ProcessInfo.processInfo.systemUptime)
+        }
     }
     /// Who can be dragged, from one reading of the system's arrangement. While a write
     /// settles the answer stays as it was, like `displays`; `finish` asks again.

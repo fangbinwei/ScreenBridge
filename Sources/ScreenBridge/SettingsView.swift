@@ -366,16 +366,17 @@ struct CrossingPane: View {
                 model.apply(plan)
             }
             .accessibilityLabel(title)
+            .disabled(model.arranging)
             Stepper(title, onIncrement: { clamped = nil; model.step(drag, by: 1) },
                     onDecrement: { clamped = nil; model.step(drag, by: -1) })
                 .labelsHidden().controlSize(.regular).frame(width: 14)
+                .disabled(!model.canStep(drag))
             Text("mm").foregroundStyle(.secondary)
         }
         .formStyle(.automatic)
         .controlSize(.small)
         .font(.caption.monospacedDigit())
         .frame(width: DiagramLayout.editorWidth, height: DiagramLayout.editorHeight)
-        .disabled(model.arranging)
         .help(boundary ? "已到能摆的边界" : "\(title)\(estimate ? "（尺寸是估算的）" : "")，\(sign)，0 表示中心对齐")
         .onHover { inside in
             if inside { hovered = drag.link } else if hovered == drag.link { hovered = nil }

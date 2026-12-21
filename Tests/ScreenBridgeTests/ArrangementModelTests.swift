@@ -245,6 +245,96 @@ final class ArrangementModelTests: XCTestCase {
         XCTAssertEqual(desk.writes, 0)
     }
 
+    func testBurstPreviewsEveryClickButWritesAndUndoesOnce() throws {
+        desk.acceptWrites = true
+        let current = model()
+        let start = desk.read()
+        let drag = try XCTUnwrap(current.drags["right"]).get()
+        let position = current.position(of: drag)
+        for _ in 0..<10 { current.step(drag, by: 1) }
+        XCTAssertEqual(current.position(of: drag), position + 10, accuracy: 0.001)
+        XCTAssertEqual(desk.writes, 0)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        settle(current)
+        XCTAssertEqual(desk.writes, 1)
+        current.undoArrangement()
+        settle(current)
+        XCTAssertEqual(desk.read(), start)
+        XCTAssertFalse(current.canUndoArrangement)
+    }
+
+    func testClicksDuringWriteAreNotLostOrWrittenConcurrently() throws {
+        desk.acceptWrites = true
+        let current = model()
+        let drag = try XCTUnwrap(current.drags["right"]).get()
+        let position = current.position(of: drag)
+        current.step(drag, by: 1)
+        XCTAssertTrue(current.commitPendingStep())
+        XCTAssertTrue(current.arranging)
+        for delta in [1.0, 1.0, -1.0, 1.0] { current.step(drag, by: delta) }
+        XCTAssertEqual(current.position(of: drag), position + 3, accuracy: 0.001)
+        XCTAssertEqual(desk.writes, 1)
+        settle(current)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        settle(current)
+        let fresh = try XCTUnwrap(current.drags["right"]).get()
+        XCTAssertEqual(current.position(of: fresh), position + 3, accuracy: 0.001)
+        XCTAssertEqual(desk.writes, 2)
+    }
+
+    func testCloseDuringWriteAcceptsQueuedClicksWithoutNewHistory() throws {
+        desk.acceptWrites = true
+        let current = model()
+        let drag = try XCTUnwrap(current.drags["right"]).get()
+        let position = current.position(of: drag)
+        current.step(drag, by: 1)
+        XCTAssertTrue(current.commitPendingStep())
+        current.step(drag, by: 1)
+        current.settingsClosed()
+        current.settingsOpened()
+        settle(current)
+        let fresh = try XCTUnwrap(current.drags["right"]).get()
+        XCTAssertEqual(current.position(of: fresh), position + 2, accuracy: 0.001)
+        XCTAssertEqual(desk.writes, 2)
+        XCTAssertFalse(current.canUndoArrangement)
+        XCTAssertFalse(current.canRestoreOpeningArrangement)
+    }
+
+    func testSizeChangeDuringWriteDropsQueuedClicks() throws {
+        desk.acceptWrites = true
+        let current = model()
+        let drag = try XCTUnwrap(current.drags["right"]).get()
+        current.step(drag, by: 1)
+        XCTAssertTrue(current.commitPendingStep())
+        current.step(drag, by: 2)
+        desk.updateRight(y: desk.displays[1].bounds.minY, height: 597)
+        settle(current)
+        XCTAssertFalse(current.commitPendingStep())
+        XCTAssertNil(current.candidate)
+        XCTAssertEqual(desk.writes, 1)
+    }
+
+    func testSwitchingSteppersKeepsFirstClickOnSecondScreen() throws {
+        desk.acceptWrites = true
+        desk.displays.append(Display(id: "left", number: 0, name: "Left",
+                                     bounds: CGRect(x: -1512, y: 446, width: 1512, height: 982),
+                                     size: PhysicalSize(width: 301, height: 196)))
+        let current = model()
+        let right = try XCTUnwrap(current.drags["right"]).get()
+        let left = try XCTUnwrap(current.drags["left"]).get()
+        let position = current.position(of: left)
+        current.step(right, by: 1)
+        current.step(left, by: -1)
+        XCTAssertEqual(current.position(of: left), position - 1, accuracy: 0.001)
+        XCTAssertEqual(desk.writes, 1)
+        settle(current)
+        current.commitPendingStep()
+        settle(current)
+        let fresh = try XCTUnwrap(current.drags["left"]).get()
+        XCTAssertEqual(current.position(of: fresh), position - 1, accuracy: 0.001)
+        XCTAssertEqual(desk.writes, 2)
+    }
+
     func testUnchangedRefreshPreservesPendingStep() throws {
         let model = model()
         let drag = try XCTUnwrap(model.drags["right"]).get()
