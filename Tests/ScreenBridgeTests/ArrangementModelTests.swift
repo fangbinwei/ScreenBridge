@@ -64,16 +64,16 @@ final class ArrangementModelTests: XCTestCase {
         settle(model)
     }
 
-    func testUndoStepsAcrossWindowReopenAndRefusal() throws {
+    func testUndoStepsWithinWindowAndRefusal() throws {
         let model = model()
         desk.acceptWrites = true
+        model.settingsOpened()
         let start = desk.read()
         try move(model, by: 12)
         let first = desk.read(), pairs = model.config.pairs
         XCTAssertNotEqual(first, start)
         try move(model, by: 16)
         XCTAssertNotEqual(first, desk.read())
-        model.settingsOpened()
         desk.acceptWrites = false
         model.undoArrangement()
         XCTAssertTrue(model.canUndoArrangement)
@@ -87,28 +87,69 @@ final class ArrangementModelTests: XCTestCase {
         settle(model)
         XCTAssertEqual(desk.read(), start)
         XCTAssertFalse(model.canUndoArrangement)
-        XCTAssertFalse(model.hasOriginalArrangement)
+        XCTAssertFalse(model.canRestoreOpeningArrangement)
     }
 
-    func testRestoreIsOneUndoableActionAndOriginalSurvivesRelaunch() throws {
+    func testRestoreReturnsToThisOpeningAndCanBeUndone() throws {
         desk.acceptWrites = true
+        let current = model()
+        current.settingsOpened()
+        try move(current, by: 15)
+        let accepted = desk.read(), acceptedPairs = current.config.pairs
+        XCTAssertTrue(current.canRestoreOpeningArrangement)
+        current.settingsClosed()
+        XCTAssertFalse(current.canUndoArrangement)
+        XCTAssertFalse(current.canRestoreOpeningArrangement)
+
+        current.settingsOpened()
+        XCTAssertFalse(current.canUndoArrangement)
+        XCTAssertFalse(current.canRestoreOpeningArrangement)
+        XCTAssertFalse(model().canRestoreOpeningArrangement)
+        try move(current, by: 6)
+        try move(current, by: 10)
+        let latest = desk.read(), latestPairs = current.config.pairs
+        current.restoreOpeningArrangement()
+        settle(current)
+        XCTAssertEqual(desk.read(), accepted)
+        XCTAssertEqual(current.config.pairs, acceptedPairs)
+        XCTAssertFalse(current.canRestoreOpeningArrangement)
+        XCTAssertTrue(current.canUndoArrangement)
+        current.undoArrangement()
+        settle(current)
+        XCTAssertEqual(desk.read(), latest)
+        XCTAssertEqual(current.config.pairs, latestPairs)
+        XCTAssertTrue(current.canRestoreOpeningArrangement)
+        XCTAssertTrue(current.canUndoArrangement)
+    }
+
+    func testCloseCommitsPendingStepWithoutCarryingHistoryIntoReopenedWindow() throws {
+        desk.acceptWrites = true
+        let current = model()
+        current.settingsOpened()
         let start = desk.read()
-        try move(model(), by: 15)
-        let reopened = model()
-        XCTAssertFalse(reopened.canUndoArrangement)
-        XCTAssertTrue(reopened.hasOriginalArrangement)
-        let beforeRestore = desk.read(), pairs = reopened.config.pairs
-        reopened.restoreOriginalArrangement()
-        settle(reopened)
-        XCTAssertEqual(desk.read(), start)
-        XCTAssertFalse(reopened.hasOriginalArrangement)
-        XCTAssertTrue(reopened.canUndoArrangement)
-        reopened.undoArrangement()
-        settle(reopened)
-        XCTAssertEqual(desk.read(), beforeRestore)
-        XCTAssertEqual(reopened.config.pairs, pairs)
-        XCTAssertTrue(reopened.hasOriginalArrangement)
-        XCTAssertFalse(reopened.canUndoArrangement)
+        let drag = try XCTUnwrap(current.drags["right"]).get()
+        current.step(drag, by: 1)
+        current.settingsClosed()
+        XCTAssertTrue(current.arranging)
+        current.settingsOpened()
+        settle(current)
+        XCTAssertNotEqual(desk.read(), start)
+        XCTAssertEqual(desk.writes, 1)
+        XCTAssertFalse(current.canUndoArrangement)
+        XCTAssertFalse(current.canRestoreOpeningArrangement)
+    }
+
+    func testOldSavedOriginalIsIgnoredOnOpen() throws {
+        let original = ArrangementSnapshot(displays: desk.read(), calibrations: Calibrations(links: [], pairs: [:]))
+        desk.updateRight(y: -250)
+        let data = try JSONEncoder().encode([ArrangementSet.signature(desk.read()): original])
+        settings.set(data, forKey: "arrangement.original")
+        let current = model()
+        current.settingsOpened()
+        XCTAssertFalse(current.canUndoArrangement)
+        XCTAssertFalse(current.canRestoreOpeningArrangement)
+        current.restoreOpeningArrangement()
+        XCTAssertEqual(desk.writes, 0)
     }
 
     func testUndoCancelsUncommittedStepsBeforeRevertingAnOffset() throws {
@@ -136,6 +177,7 @@ final class ArrangementModelTests: XCTestCase {
         XCTAssertTrue(model.canUndoArrangement)
         desk.updateRight(y: -250)
         model.reloadDisplays()
+        XCTAssertFalse(model.canRestoreOpeningArrangement)
         XCTAssertFalse(model.canUndoArrangement)
         model.undoArrangement()
         XCTAssertEqual(desk.writes, 0)

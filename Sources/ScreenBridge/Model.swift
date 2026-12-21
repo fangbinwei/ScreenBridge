@@ -91,27 +91,16 @@ final class Model: ObservableObject {
     }
     private var dragInputs: DragInputs?
     /// The write under way, from `commit` to `finish`.
-    private var settling: (journal: ArrangementJournal, kind: ArrangementKind, before: ArrangementSnapshot)?
+    private var settling: (journal: ArrangementJournal, kind: ArrangementKind, before: ArrangementSnapshot?)?
     private var settleTimer: Timer?
 
     @Published private var hasUndoStep = false
     private var hasPendingMove: Bool { pendingStep != nil && candidate?.changesNothing == false }
     var canUndoArrangement: Bool { hasUndoStep || hasPendingMove }
-    /// There is a first arrangement to go back to for these displays, other than what
-    /// is there now.
-    @Published private(set) var hasOriginalArrangement = false
+    @Published private(set) var canRestoreOpeningArrangement = false
     /// These displays can be arranged and nobody has said they are: show the hint.
     @Published private(set) var needsArrangementHint = false
     private var undo = ArrangementUndo()
-    /// The arrangement and calibration before this app first changed them, by display
-    /// set (`ArrangementSet.signature`): another mode or main display keeps its own.
-    private var originals: [String: ArrangementSnapshot] = [:] {
-        didSet {
-            guard originals != oldValue else { return }
-            if originals.isEmpty { arrangementStore.removeObject(forKey: "arrangement.original") }
-            else if let data = try? JSONEncoder().encode(originals) { arrangementStore.set(data, forKey: "arrangement.original") }
-        }
-    }
     /// Display sets the user has arranged, or said are already right.
     private var confirmed: Set<String> = [] {
         didSet { if confirmed != oldValue { arrangementStore.set(confirmed.sorted(), forKey: "arrangement.confirmed") } }
@@ -122,12 +111,24 @@ final class Model: ObservableObject {
         return ArrangementSnapshot(displays: system,
                                    calibrations: Calibrations(links: ids, pairs: config.pairs.filter { ids.contains($0.key) }))
     }
-    /// Opening the window keeps the steps made during this run.
+    /// History belongs to a single opening of the settings window. A write
+    /// already sent to macOS must finish without repopulating the next session.
+    private func resetArrangementHistory() {
+        undo = ArrangementUndo()
+        settling?.before = nil
+        hasUndoStep = false
+        canRestoreOpeningArrangement = false
+    }
     func settingsOpened() {
-        guard !arranging else { return }
-        // A notice describes an attempt in the previous settings session.
-        if arrangementNotice != nil { arrangementNotice = nil }
+        resetArrangementHistory()
+        arrangementNotice = nil
         refreshArrangement()
+    }
+    func settingsClosed() {
+        // Keep completed clicks, but never commit an unfinished drag.
+        commitPendingStep()
+        cancelArrangement()
+        resetArrangementHistory()
     }
     /// A group of arrow/stepper presses is one step, even before its timer fires.
     func undoArrangement() {
@@ -141,13 +142,13 @@ final class Model: ObservableObject {
         }
         commit(before.journal(from: now), as: .undo)
     }
-    /// 恢复最初的排列: back to before this app first changed anything. The view asks first.
-    func restoreOriginalArrangement() {
+    /// Return to the beginning of this session, after confirmation.
+    func restoreOpeningArrangement() {
         guard !arranging else { return }
         cancelArrangement()
         if arrangementNotice != nil { arrangementNotice = nil }
         let now = arranger.read()
-        guard matchesDisplays(now), let original = originals[ArrangementSet.signature(now)], original.restorable(onto: now) else {
+        guard matchesDisplays(now), let original = undo.openingTarget(for: snapshot(of: now)) else {
             return refreshArrangement()
         }
         commit(original.journal(from: now), as: .restore)
@@ -253,10 +254,6 @@ final class Model: ObservableObject {
     private func commit(_ journal: ArrangementJournal, as kind: ArrangementKind) {
         let before = snapshot(of: journal.baseline)
         settling = (journal, kind, before)
-        // The first change to these displays, of any kind (an offset alone too): keep
-        // what was there, to go back to.
-        let signature = ArrangementSet.signature(journal.baseline)
-        if !signature.isEmpty, originals[signature] == nil { originals[signature] = before }
         // Under a point: only the offset changes, nothing goes to the system. A rehearsal
         // does not store the offset either.
         guard journal.moves else { return finish(rehearsal ? .refused : .applied) }
@@ -295,20 +292,18 @@ final class Model: ObservableObject {
         case .broken: arrangementNotice = "排列被系统改动了，请到系统设置的「排列」里检查。"
         }
         let system = arranger.read()
-        switch result {
-        case .applied where kind == .undo:
-            undo.didUndo(to: snapshot(of: system))
-        case .applied:
-            undo.record(from: before, to: snapshot(of: system))
-            // Arranged by hand: these displays need no hint any more.
-            if kind == .move { recordConfirmation(system) }
-        case .different:
-            // The app did change the arrangement, and undo is the way back.
-            undo.record(from: before, to: snapshot(of: system))
-        case .broken:
-            undo = ArrangementUndo()
-        case .refused, .rolledBack:
-            break
+        if result == .applied && kind == .move { recordConfirmation(system) }
+        if let before {
+            switch result {
+            case .applied where kind == .undo:
+                undo.didUndo(to: snapshot(of: system))
+            case .applied, .different:
+                undo.record(from: before, to: snapshot(of: system))
+            case .broken:
+                undo = ArrangementUndo()
+            case .refused, .rolledBack:
+                break
+            }
         }
         // One publish of the final geometry and offsets to the engine, then routing again.
         reloadDisplays()
@@ -343,18 +338,15 @@ final class Model: ObservableObject {
 
         let now = snapshot(of: system)
         let signature = ArrangementSet.signature(system)
-        // Nothing to go back to (the first write was refused, or everything was put
-        // back): dropped, and taken afresh before the next change.
-        if let original = originals[signature], original.same(as: now) { originals[signature] = nil }
         // A rearrangement outside the app invalidates the whole chain.
         undo.invalidateIfChanged(now)
         let undoable = matchesDisplays(system) && undo.target(for: now) != nil
-        let original = originals[signature] != nil
+        let restorable = matchesDisplays(system) && undo.openingTarget(for: now) != nil
         let hint = !signature.isEmpty && !confirmed.contains(signature) && drags.values.contains {
             if case .success = $0 { return true } else { return false }
         }
         if undoable != hasUndoStep { hasUndoStep = undoable }
-        if original != hasOriginalArrangement { hasOriginalArrangement = original }
+        if restorable != canRestoreOpeningArrangement { canRestoreOpeningArrangement = restorable }
         if hint != needsArrangementHint { needsArrangementHint = hint }
     }
 
@@ -367,8 +359,6 @@ final class Model: ObservableObject {
         self.rehearsal = rehearsal
         // Never nil: the name is neither this app's own domain nor the global one.
         arrangementStore = rehearsal ? UserDefaults(suiteName: "local.screenbridge.app.rehearsal")! : defaults
-        originals = arrangementStore.data(forKey: "arrangement.original")
-            .flatMap { try? JSONDecoder().decode([String: ArrangementSnapshot].self, from: $0) } ?? [:]
         confirmed = Set(arrangementStore.stringArray(forKey: "arrangement.confirmed") ?? [])
         let stored = defaults.data(forKey: "configuration")
         // Settings this version cannot interpret are kept aside, not overwritten.

@@ -253,16 +253,16 @@ struct CrossingPane: View {
                         .help("撤销上一步")
                         .disabled(!model.canUndoArrangement || model.arranging)
                         Button { restoreAsked = true } label: {
-                            Label("恢复最初排列", systemImage: "clock.arrow.circlepath").labelStyle(.iconOnly)
+                            Label("恢复到打开设置时", systemImage: "clock.arrow.circlepath").labelStyle(.iconOnly)
                         }
-                        .help("恢复最初排列")
-                        .disabled(!model.hasOriginalArrangement || model.arranging)
+                        .help("恢复到打开设置时")
+                        .disabled(!model.canRestoreOpeningArrangement || model.arranging)
                         Spacer()
                         Button("如何校准…") { helpShown = true }
                             .popover(isPresented: $helpShown, arrowEdge: .bottom) { calibrationHelp }
                     }
-                    .confirmationDialog("恢复最初排列？将还原这组屏幕首次使用 ScreenBridge 调整前的位置和校准。", isPresented: $restoreAsked) {
-                        Button("恢复") { model.restoreOriginalArrangement() }
+                    .confirmationDialog("恢复到本次打开设置时的屏幕排列和校准？", isPresented: $restoreAsked) {
+                        Button("恢复") { model.restoreOpeningArrangement() }
                         Button("取消", role: .cancel) {}
                     }
                     Toggle("在屏幕上显示对齐线", isOn: $model.showGuides).toggleStyle(.switch)

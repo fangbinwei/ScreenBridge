@@ -113,17 +113,26 @@ struct CrossingDiagramView: View {
     private func edgeName(_ edge: ScreenEdge) -> String {
         switch edge { case .left: "往左"; case .right: "往右"; case .top: "往上"; case .bottom: "往下" }
     }
-    /// What cannot be drawn as a landing, in words under the picture.
-    private var notes: [String] {
-        previews.compactMap { edge, preview in
+    /// Combine directions with the same outcome so every preview fits one row.
+    private var pointerNote: String {
+        guard candidate == nil else { return "" }
+        var nearest: [String] = [], system: [String] = []
+        for (edge, preview) in previews {
             switch preview {
-            // Only leaving the main display takes the push.
-            case .nearestEnd: pointer.screen == main ? "\(edgeName(edge))：超出邻屏范围，多推一下后从空心点进入。"
-                                                     : "\(edgeName(edge))：超出邻屏范围，从空心点进入。"
-            case .leftToSystem: "\(edgeName(edge))：超出邻屏范围，由 macOS 决定是过去还是停在边缘。"
-            default: nil
+            case .nearestEnd: nearest.append(edgeName(edge))
+            case .leftToSystem: system.append(edgeName(edge))
+            default: break
             }
         }
+        var messages: [String] = []
+        if !nearest.isEmpty {
+            let push = pointer.screen == main ? "多推一下后" : ""
+            messages.append("\(nearest.joined(separator: "、"))超出邻屏范围，\(push)从空心点进入。")
+        }
+        if !system.isEmpty {
+            messages.append("\(system.joined(separator: "、"))超出邻屏范围，由 macOS 决定能否跨屏。")
+        }
+        return messages.joined(separator: " ")
     }
 
     var body: some View {
@@ -250,7 +259,10 @@ struct CrossingDiagramView: View {
             .onChange(of: pressed) { down in if !down { endPress() } }
             // A titled window: the settings window, not a popover closing on the very click that starts a drag.
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
-                if (note.object as? NSWindow)?.styleMask.contains(.titled) == true { interrupt() }
+                if (note.object as? NSWindow)?.contentViewController is SettingsTabs {
+                    _ = onCommitStep()
+                    interrupt()
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in interrupt() }
             // Displays plugged, unplugged or rearranged: a pointer left on a display
@@ -275,7 +287,14 @@ struct CrossingDiagramView: View {
             // The keys go elsewhere: nothing stays selected for them.
             .onChange(of: focused) { has in if !has { selected = nil } }
             .modifier(PictureKeys(focused: $focused, enabled: !diagram.seams.isEmpty) { key, shift in press(key, shift: shift) })
-            ForEach(notes, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+            // Keep the controls below stationary as the pointer crosses an edge.
+            if !diagram.seams.isEmpty {
+                Text("跨屏").hidden().frame(maxWidth: .infinity)
+                    .overlay(alignment: .leading) {
+                        Text(pointerNote).lineLimit(1).foregroundStyle(.secondary)
+                    }
+                    .font(.caption)
+            }
         }
     }
 

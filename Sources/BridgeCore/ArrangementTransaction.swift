@@ -272,10 +272,20 @@ public struct ArrangementUndo {
         expected = after
     }
 
+    /// The first step's pre-change state is the starting layout for this
+    /// settings window. An external change also starts a new history.
+    public func openingTarget(for now: ArrangementSnapshot) -> ArrangementSnapshot? {
+        target(history.first, for: now)
+    }
+
     public func target(for now: ArrangementSnapshot) -> ArrangementSnapshot? {
-        guard let expected, expected.same(as: now), let last = history.last,
-              last.restorable(onto: now.displays), !last.same(as: now) else { return nil }
-        return last
+        target(history.last, for: now)
+    }
+
+    private func target(_ saved: ArrangementSnapshot?, for now: ArrangementSnapshot) -> ArrangementSnapshot? {
+        guard let expected, expected.same(as: now), let saved,
+              saved.restorable(onto: now.displays), !saved.same(as: now) else { return nil }
+        return saved
     }
 
     public mutating func didUndo(to now: ArrangementSnapshot) {

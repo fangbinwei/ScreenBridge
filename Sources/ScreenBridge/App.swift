@@ -144,8 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.model.showCornerZones = false
                 self?.model.sizesRequested = false
                 self?.model.showsFineAdjustments = false
-                // The pane outlives its window: a move left half made goes with it.
-                self?.model.cancelArrangement()
+                self?.model.settingsClosed()
                 self?.leaveForeground()
             }
         }
