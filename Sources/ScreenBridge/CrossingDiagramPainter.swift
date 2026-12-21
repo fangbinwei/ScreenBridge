@@ -85,12 +85,20 @@ struct DiagramPainter {
             while label.count > 4, context.resolve(text(label, color: .secondary)).measure(in: CGSize(width: 1000, height: 40)).width > room {
                 label = String(label.dropLast(2).trimmingCharacters(in: .whitespaces)) + "…"
             }
-            context.draw(text(label, color: .secondary), at: CGPoint(x: frame.midX, y: frame.maxY + 9), anchor: .center)
+            // The preview keeps its original scale. Move both lines together to the
+            // top of the display when dragging its lower edge out of the canvas.
+            let space = DiagramLayout.labelSpace
+            let top = frame.maxY + space <= layout.size.height ? frame.maxY : frame.minY - space
+            let half = min(room / 2, layout.size.width / 2)
+            let x = min(max(frame.midX, half), layout.size.width - half)
+            let y = max(0, min(top, layout.size.height - space))
+            context.draw(text(label, color: .secondary), at: CGPoint(x: x, y: y + 9), anchor: .center)
             let size = "\(Int(screen.frame.width.rounded()))×\(Int(screen.frame.height.rounded())) mm"
-            context.draw(text(size, color: .secondary), at: CGPoint(x: frame.midX, y: frame.maxY + 21), anchor: .center)
+            context.draw(text(size, color: .secondary), at: CGPoint(x: x, y: y + 21), anchor: .center)
         }
         let conflicting = Set(diagram.seams.filter(\.conflicting).map(\.id))
         // Guide lines, their connectors across each seam, and how far off level they land.
+        var numberFrames: [CGRect] = []
         for line in diagram.lines {
             guard let frame = frames[line.screen], let screen = diagram.screens.first(where: { $0.id == line.screen }) else { continue }
             let color = AlignmentGuides.colors[line.index % AlignmentGuides.colors.count]
@@ -109,6 +117,11 @@ struct DiagramPainter {
             guard let seam = line.seam else {
                 // Where the line starts: its number.
                 let label = line.vertical ? CGPoint(x: at + 6, y: frame.midY) : CGPoint(x: frame.midX, y: at - 6)
+                // At the limit several guides can share a single pixel. Keep the
+                // lines, but only draw numbers with room to read them.
+                let box = CGRect(x: label.x - 5, y: label.y - 7, width: 10, height: 14)
+                guard !numberFrames.contains(where: { $0.intersects(box) }) else { continue }
+                numberFrames.append(box)
                 layer.draw(text("\(line.index + 1)", color: color, weight: .bold), at: label, anchor: .center)
                 continue
             }

@@ -126,6 +126,8 @@ final class Model: ObservableObject {
     /// The settings window is opening: 撤销本次摆放 goes back to how things are now.
     func settingsOpened() {
         guard !arranging else { return }
+        // A notice describes an attempt in the previous settings session.
+        if arrangementNotice != nil { arrangementNotice = nil }
         undo.rebase(snapshot(of: arranger.read()))
         refreshArrangement()
     }
@@ -288,7 +290,8 @@ final class Model: ObservableObject {
         displays = Display.all()
         switch result {
         case .applied: config = journal.completing(config, screens: nodes)
-        case .refused: arrangementNotice = "系统没有接受这次调整，排列没有变。"
+        case .refused:
+            if !rehearsal { arrangementNotice = "系统没有接受这次调整，排列没有变。" }
         case .different: arrangementNotice = "系统把屏幕放到了别的位置，图上显示的是实际排列。"
         case .rolledBack: arrangementNotice = "这次调整会让屏幕不再挨着，已恢复原来的排列。"
         case .broken: arrangementNotice = "排列被系统改动了，请到系统设置的「排列」里检查。"

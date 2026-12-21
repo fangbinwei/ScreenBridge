@@ -17,6 +17,7 @@ struct GuideCanvas: View {
     let lines: [GuideLine]
     var body: some View {
         Canvas { context, size in
+            var badges: [CGRect] = []
             for line in lines {
                 var path = Path()
                 if line.vertical {
@@ -34,7 +35,13 @@ struct GuideCanvas: View {
                 // alone is not enough.
                 let length = line.vertical ? size.height : size.width
                 for along in [16, length - 16] {
-                    let label = line.vertical ? CGPoint(x: line.position + 12, y: along) : CGPoint(x: along, y: line.position - 12)
+                    // A very short seam crowds the guides against the corner.
+                    let label = line.vertical
+                        ? CGPoint(x: min(line.position + 12, size.width - 12), y: along)
+                        : CGPoint(x: along, y: max(line.position - 12, 12))
+                    let box = CGRect(x: label.x - 12, y: label.y - 12, width: 24, height: 24)
+                    guard !badges.contains(where: { $0.intersects(box) }) else { continue }
+                    badges.append(box)
                     Overlay.badge("\(line.id + 1)", color: line.color, at: label, in: &context)
                 }
             }

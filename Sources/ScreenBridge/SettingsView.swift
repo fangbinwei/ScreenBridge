@@ -200,7 +200,8 @@ struct CrossingPane: View {
                         if !links.isEmpty {
                             ForEach(arrangementNotes, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
                             if let arrangeSentence {
-                                Text(arrangeSentence).font(.caption).foregroundStyle(.secondary)
+                                Text(model.rehearsal ? "拖动旁边的屏幕预览位置，松手后回到原位。" : arrangeSentence)
+                                    .font(.caption).foregroundStyle(.secondary)
                             } else {
                                 Text(model.enabled ? "拖动箭头看落点，可以拖过屏缝；线在屏缝两侧对齐，表示能直着过去。"
                                                    : "已暂停：图是预览，实际指针和屏幕上的对齐线按系统排列。")

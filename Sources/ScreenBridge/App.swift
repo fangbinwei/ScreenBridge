@@ -58,9 +58,10 @@ struct Display: Identifiable {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var item: NSStatusItem!
     private var window: NSWindow!
-    /// A rehearsal whatever the launch arguments: until the owner's go-ahead no build
-    /// can change the display arrangement.
-    private let model = Model(arranger: RefusingArranger(), rehearsal: true)
+    private let model: Model = {
+        let rehearsal = CommandLine.arguments.contains("--dry-arrange")
+        return Model(arranger: rehearsal ? RefusingArranger() : SystemArranger(), rehearsal: rehearsal)
+    }()
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         NSApp.mainMenu = mainMenu()
