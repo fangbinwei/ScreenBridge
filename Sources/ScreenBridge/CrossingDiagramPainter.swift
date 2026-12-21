@@ -6,6 +6,8 @@ import BridgeCore
 struct DiagramLayout {
     static let height: CGFloat = 290
     static let labelSpace: CGFloat = 30
+    static let editorHeight: CGFloat = 24
+    static let editorWidth: CGFloat = 116
     static let inset: CGFloat = 12
     /// Points per millimeter at most, so one small display does not fill the pane.
     static let maximumScale: CGFloat = 1.2
@@ -31,6 +33,43 @@ struct DiagramLayout {
     }
     func rect(_ mm: CGRect) -> CGRect {
         CGRect(origin: point(mm.origin), size: CGSize(width: mm.width * scale, height: mm.height * scale))
+    }
+    /// A field follows the name of its display, including during a drag. If another
+    /// display is underneath, try the sides and then the clear strip below the canvas.
+    func editorCenters(in picture: CrossingDiagram, for screens: [String]) -> [String: CGPoint] {
+        guard !screens.isEmpty else { return [:] }
+        let frames = Dictionary(uniqueKeysWithValues: picture.screens.map { ($0.id, rect($0.frame)) })
+        let w = Self.editorWidth, h = Self.editorHeight
+        let area = CGRect(x: 0, y: 0, width: size.width, height: size.height + h)
+        var occupied = frames.values.map { frame in
+            let labelAbove = frame.maxY + Self.labelSpace > size.height
+            return CGRect(x: frame.minX, y: labelAbove ? frame.minY - Self.labelSpace : frame.minY,
+                          width: frame.width, height: frame.height + Self.labelSpace)
+                .intersection(CGRect(origin: .zero, size: size))
+        }
+        var centers: [String: CGPoint] = [:]
+        for id in screens {
+            guard let frame = frames[id] else { continue }
+            let x = min(max(frame.midX - w / 2, 0), size.width - w)
+            let y = min(max(frame.midY - h / 2, 0), size.height - h)
+            let options = [
+                CGRect(x: x, y: min(frame.maxY + Self.labelSpace, size.height), width: w, height: h),
+                CGRect(x: frame.maxX + 8, y: y, width: w, height: h),
+                CGRect(x: frame.minX - w - 8, y: y, width: w, height: h),
+                CGRect(x: x, y: frame.minY - h - 4, width: w, height: h)
+            ]
+            func available(_ box: CGRect) -> Bool {
+                area.contains(box) && !occupied.contains { $0.intersects(box) }
+            }
+            // In a dense layout, use the closest free space in the bottom strip.
+            let box = options.first(where: available) ?? stride(from: CGFloat.zero, through: size.width - w, by: 4)
+                .lazy.map { CGRect(x: $0, y: size.height, width: w, height: h) }
+                .filter(available).min { abs($0.minX - x) < abs($1.minX - x) }
+                ?? CGRect(x: x, y: size.height, width: w, height: h)
+            occupied.append(box)
+            centers[id] = CGPoint(x: box.midX, y: box.midY)
+        }
+        return centers
     }
 }
 

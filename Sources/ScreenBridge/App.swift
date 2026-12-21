@@ -143,7 +143,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.model.showGuides = false
                 self?.model.showCornerZones = false
                 self?.model.sizesRequested = false
-                self?.model.showsFineAdjustments = false
+                self?.model.showsOffsetCalibration = false
                 self?.model.settingsClosed()
                 self?.leaveForeground()
             }

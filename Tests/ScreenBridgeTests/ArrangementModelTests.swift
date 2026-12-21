@@ -183,7 +183,7 @@ final class ArrangementModelTests: XCTestCase {
         XCTAssertEqual(desk.writes, 0)
     }
 
-    func testFineAdjustmentsStartCollapsedAndCorrectionRespectsSavedChoice() {
+    func testOffsetCalibrationStartsClosedAndCorrectionRespectsSavedChoice() {
         // Use the actual pixel aspect ratio for a trustworthy size reading.
         let main = desk.displays[0]
         desk.displays[0] = Display(id: main.id, number: main.number, name: main.name, bounds: main.bounds,
@@ -191,12 +191,12 @@ final class ArrangementModelTests: XCTestCase {
         let current = model()
         XCTAssertTrue(current.displays.allSatisfy(\.sizeTrusted))
         XCTAssertTrue(current.config.correctCursor)
-        XCTAssertFalse(current.showsFineAdjustments)
-        current.showsFineAdjustments = true
+        XCTAssertFalse(current.showsOffsetCalibration)
+        current.showsOffsetCalibration = true
         current.config.correctCursor = false
         current.saveAndApply()
         let reopened = model()
-        XCTAssertFalse(reopened.showsFineAdjustments)
+        XCTAssertFalse(reopened.showsOffsetCalibration)
         XCTAssertFalse(reopened.config.correctCursor)
         XCTAssertEqual(desk.writes, 0)
     }

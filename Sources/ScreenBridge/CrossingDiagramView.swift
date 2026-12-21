@@ -14,8 +14,7 @@ import BridgeCore
 ///
 /// Everything drawn comes from BridgeCore (`CrossingDiagram`, `pointerPreview`,
 /// `ArrangementPlan`), the same code the engine and the on-screen guides use.
-struct CrossingDiagramView: View {
-    static let headerInset: CGFloat = 12
+struct CrossingDiagramView<Editor: View>: View {
     let diagram: CrossingDiagram
     let router: ScreenRouter
     let main: String
@@ -44,6 +43,9 @@ struct CrossingDiagramView: View {
     let onCommitStep: () -> Bool
     /// One arrow key or VoiceOver adjustment, in millimeters along the display's seam.
     let onStep: (ArrangementDrag, Double) -> Void
+    /// Shown after pressing a display, independent of which one has the keyboard.
+    let editor: (ArrangementDrag) -> Editor
+    @State private var revealed: Set<String> = []
     /// The demonstration pointer once it has been moved; nil until then (the "drag me"
     /// hint shows), and ignored when its display is gone or was rearranged.
     @State private var walked: DiagramPointer?
@@ -173,7 +175,9 @@ struct CrossingDiagramView: View {
                         Rectangle()
                             .accessibilityLabel("\(name(drag.screen)) 相对 \(name(drag.parent))")
                             .accessibilityValue(positionText(drag))
+                            .accessibilityAction(named: "输入位置") { revealed.insert(drag.link) }
                             .accessibilityAdjustableAction { direction in
+                                revealed.insert(drag.link)
                                 switch direction {
                                 case .increment: onStep(drag, 1)
                                 case .decrement: onStep(drag, -1)
@@ -240,8 +244,6 @@ struct CrossingDiagramView: View {
                 }
             }
             .frame(height: DiagramLayout.height)
-            // Keep the badge and fine adjustment button clear of tall displays.
-            .padding(.top, diagram.seams.isEmpty ? 0 : Self.headerInset)
             .overlay(alignment: .topLeading) {
                 if !diagram.seams.isEmpty {
                     // While a display is moved the picture and the lines on the screens show
@@ -263,6 +265,7 @@ struct CrossingDiagramView: View {
             // A titled window: the settings window, not a popover closing on the very click that starts a drag.
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
                 if (note.object as? NSWindow)?.contentViewController is SettingsTabs {
+                    revealed.removeAll()
                     _ = onCommitStep()
                     interrupt()
                 }
@@ -280,6 +283,7 @@ struct CrossingDiagramView: View {
             }
             .onChange(of: drags) { now in
                 if let move = moving, now[move.drag.screen] != .success(move.drag) { interrupt() }
+                revealed.formIntersection(draggable.map(\.link))
                 // The selected display cannot be moved any more.
                 if let selected, (try? now[selected]?.get()) == nil { self.selected = nil }
                 updateHand()
@@ -290,6 +294,23 @@ struct CrossingDiagramView: View {
             // The keys go elsewhere: nothing stays selected for them.
             .onChange(of: focused) { has in if !has { selected = nil } }
             .modifier(PictureKeys(focused: $focused, enabled: !diagram.seams.isEmpty) { key, shift in press(key, shift: shift) })
+            // The editors are siblings of the gesture surface and its arrow key handler.
+            // Reserve their space even when none has been revealed yet.
+            .padding(.bottom, diagram.seams.isEmpty ? 0 : DiagramLayout.editorHeight)
+            .overlay {
+                GeometryReader { proxy in
+                    if let layout = DiagramLayout(diagram, in: CGSize(width: proxy.size.width, height: DiagramLayout.height)) {
+                        let shown = draggable.filter { revealed.contains($0.link) }
+                        let picture = candidate == nil ? diagram : previewDiagram ?? diagram
+                        let centers = layout.editorCenters(in: picture, for: shown.map(\.screen))
+                        ForEach(shown, id: \.link) { drag in
+                            if let center = centers[drag.screen] {
+                                editor(drag).position(center)
+                            }
+                        }
+                    }
+                }
+            }
             // Keep the controls below stationary as the pointer crosses an edge.
             if !diagram.seams.isEmpty {
                 Text("跨屏").hidden().frame(maxWidth: .infinity)
@@ -384,6 +405,7 @@ struct CrossingDiagramView: View {
         return nil
     }
     private func beginMove(_ drag: ArrangementDrag, scale: CGFloat, at start: CGPoint) {
+        revealed.insert(drag.link)
         moving = DisplayMove(drag: drag, scale: scale, start: start, from: router.position(of: drag))
         // ESC puts the display back. The picture need not have the keyboard for that.
         escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in

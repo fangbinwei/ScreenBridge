@@ -86,20 +86,18 @@ private struct PositionField: View {
         let formatted = center.formatted(.number.locale(locale).grouping(.never).precision(.fractionLength(0...1)))
         TextField("位置", text: Binding(get: { draft.text ?? formatted }, set: { draft.text = $0 }))
             .textFieldStyle(.roundedBorder).labelsHidden()
-            .frame(width: 64).multilineTextAlignment(.trailing)
+            .frame(width: 54).multilineTextAlignment(.trailing)
             .focused(focus, equals: drag.link)
             .onSubmit { finish() }
             .onChange(of: focus.wrappedValue) { if $0 != drag.link { finish() } }
             .onChange(of: drag) { _ in draft.text = nil }
-            // A popover can disappear before focus changes reach its fields.
-            .onDisappear { finish() }
+            .onDisappear { draft.text = nil }
             .onExitCommand { draft.text = nil; focus.wrappedValue = nil }
             .help(drag.vertical ? "正数：这块屏的中心更靠右" : "正数：这块屏的中心更低")
     }
 }
 
-/// Drag displays in the diagram. 精细调整 reveals the position of each
-/// neighbor, or the calibration offset for a seam that cannot be dragged.
+/// Drag a display or edit its position directly on the diagram.
 struct CrossingPane: View {
     @ObservedObject var model: Model
     @State private var helpShown = false
@@ -119,6 +117,9 @@ struct CrossingPane: View {
     }
     private var adjustableLinks: [ScreenLink] {
         links.filter { $0.first.size.valid && $0.second.size.valid }
+    }
+    private var offsetLinks: [ScreenLink] {
+        adjustableLinks.filter { dragsByLink[$0.id] == nil }
     }
     /// What the picture cannot say by itself, one line each.
     private var arrangementNotes: [String] {
@@ -176,7 +177,7 @@ struct CrossingPane: View {
     /// The window follows the pane: as tall as its rows need, never taller than the screen.
     private var height: CGFloat {
         var rows: CGFloat = links.isEmpty ? 390 : 574
-        if !links.isEmpty { rows += CrossingDiagramView.headerInset }
+        if !links.isEmpty { rows += DiagramLayout.editorHeight }
         // The lines above and under the picture.
         if model.needsArrangementHint && !links.isEmpty { rows += 30 }
         if model.arrangementNotice != nil { rows += 22 }
@@ -208,18 +209,7 @@ struct CrossingPane: View {
                                             busy: model.arranging, hinting: model.needsArrangementHint,
                                             onPreview: model.preview, onApply: model.apply, onCancel: model.cancelArrangement,
                                             onCommitStep: model.commitPendingStep,
-                                            onStep: model.step)
-                        .overlay(alignment: .topTrailing) {
-                            if !adjustableLinks.isEmpty {
-                                Button { model.showsFineAdjustments.toggle() } label: {
-                                    Label("精细调整", systemImage: "slider.horizontal.3")
-                                }
-                                .controlSize(.small)
-                                .popover(isPresented: $model.showsFineAdjustments, arrowEdge: .trailing) {
-                                    fineAdjustments(main: main)
-                                }
-                            }
-                        }
+                                            onStep: model.step, editor: positionEditor)
                         // What the last move came to when not as asked, and what kind of build this is.
                         if let notice = model.arrangementNotice {
                             Text(notice).font(.caption).foregroundStyle(.orange)
@@ -233,7 +223,7 @@ struct CrossingPane: View {
                                 Text(shortEdgeMessage(drag)).font(.caption).foregroundStyle(.orange)
                             } else if !dragsByLink.isEmpty {
                                 Text(model.rehearsal ? "拖动图中的屏幕预览位置，松手后回到原位。"
-                                     : "拖动图中的屏幕，让两侧同号的对齐线连成直线。松手会更改系统排列。")
+                                     : "拖动屏幕，让同号的对齐线连成直线。松手会更改系统排列。点一下屏幕可输入毫米数。")
                                     .font(.caption).foregroundStyle(.secondary)
                             } else {
                                 Text(model.enabled ? "拖动箭头看落点，可以拖过屏缝；线在屏缝两侧对齐，表示能直着过去。"
@@ -265,6 +255,12 @@ struct CrossingPane: View {
                         .help("恢复到打开设置时")
                         .disabled(!model.canRestoreOpeningArrangement || model.arranging)
                         Spacer()
+                        if let main = model.mainID, !offsetLinks.isEmpty {
+                            Button("偏移校准…") { model.showsOffsetCalibration.toggle() }
+                                .popover(isPresented: $model.showsOffsetCalibration) {
+                                    offsetCalibration(main: main)
+                                }
+                        }
                         Button("如何校准…") { helpShown = true }
                             .popover(isPresented: $helpShown, arrowEdge: .bottom) { calibrationHelp }
                     }
@@ -309,7 +305,7 @@ struct CrossingPane: View {
         // in the window's own close handler: the pane outlives its window).
         .onDisappear {
             model.sizesRequested = false
-            model.showsFineAdjustments = false
+            model.showsOffsetCalibration = false
         }
         .formStyle(.grouped)
         .frame(width: 720, height: height)
@@ -320,7 +316,7 @@ struct CrossingPane: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("如何校准").font(.headline)
             Text("1. 在图里把旁边的屏幕拖到和桌上一样的位置。拖的时候屏幕上会出现对齐线，隔着屏缝看同号的线连直了再松手。")
-            Text("2. 之后想再核对，打开「在屏幕上显示对齐线」。各条线朝同一边错开得差不多：再拖一点，或点图右上角的「精细调整」，每次调 1 mm。")
+            Text("2. 之后想再核对，打开「在屏幕上显示对齐线」。各条线朝同一边错开得差不多：再拖一点，或点一下图里的屏幕，直接改下方的毫米数。正数表示中心更低（上下排列时更靠右），0 表示中心对齐。")
             Text("3. 中间对齐、越往两头偏得越多：屏幕尺寸不准，填这块屏是几寸。")
             Button("手动填写屏幕尺寸…") { model.sizesRequested = true; helpShown = false }
             Divider()
@@ -333,19 +329,13 @@ struct CrossingPane: View {
         .padding(16)
     }
 
-    private func fineAdjustments(main: String) -> some View {
+    private func offsetCalibration(main: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(adjustableLinks) { link in
-                if link.id != adjustableLinks.first?.id { Divider() }
-                if let drag = dragsByLink[link.id] {
-                    positionRow(drag, link: link)
-                } else {
-                    offsetRow(link, main: main)
-                }
+            ForEach(offsetLinks) { link in
+                if link.id != offsetLinks.first?.id { Divider() }
+                offsetRow(link, main: main)
             }
-            if !model.config.correctCursor && adjustableLinks.contains(where: {
-                dragsByLink[$0.id] == nil && model.calibration(for: $0.id).offset != 0
-            }) {
+            if !model.config.correctCursor && offsetLinks.contains(where: { model.calibration(for: $0.id).offset != 0 }) {
                 Text("校正关闭，偏移已保存，开启后生效。").font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -357,40 +347,38 @@ struct CrossingPane: View {
     /// One display that can be dragged: where it is against its parent, as the distance
     /// between their centers, positive = lower (further right for stacked displays).
     /// Typing and stepping do what dragging it there does.
-    @ViewBuilder private func positionRow(_ drag: ArrangementDrag, link: ScreenLink) -> some View {
-        let parent = model.displayName(drag.parent)
-        // "+ 0" turns a negative zero into zero, which a field would show as "-0".
+    private func positionEditor(_ drag: ArrangementDrag) -> some View {
         let center = drag.centerOffset(at: model.position(of: drag)) + 0
-        let centered = abs(center) < 0.05
-        let estimated = model.displays.contains { ($0.id == drag.screen || $0.id == drag.parent) && unreliable($0) }
-        LabeledContent {
-            HStack(spacing: 6) {
-                Spacer(minLength: 0)
-                PositionField(center: center, drag: drag, focus: $editing) { typed in
-                    let plan = model.router.plan(drag, to: drag.position(centerOffset: typed))
-                    clamped = plan.clamped ? (link.id, plan.position) : nil
-                    model.apply(plan)
-                }
-                Stepper("位置", onIncrement: { clamped = nil; model.step(drag, by: 1) },
-                        onDecrement: { clamped = nil; model.step(drag, by: -1) }).labelsHidden()
-                Text("mm").foregroundStyle(.secondary)
+        let active = model.candidate?.drag.link == drag.link || editing == drag.link
+        let boundary = clamped.map { $0.link == drag.link && abs(model.position(of: drag) - $0.position) < 0.05 } ?? false
+        let title = "\(model.displayName(drag.screen)) 相对 \(model.displayName(drag.parent))"
+        let direction = drag.vertical ? (center < 0 ? "arrow.left" : "arrow.right") : (center < 0 ? "arrow.up" : "arrow.down")
+        let sign = drag.vertical ? "正数向右，负数向左" : "正数向下，负数向上"
+        let estimate = model.displays.contains { ($0.id == drag.screen || $0.id == drag.parent) && unreliable($0) }
+        return HStack(spacing: 3) {
+            Image(systemName: boundary ? "exclamationmark.triangle" : abs(center) < 0.05 ? "equal" : direction)
+                .frame(width: 12)
+                .foregroundColor(boundary || estimate ? .orange : active ? .accentColor : .secondary)
+                .accessibilityHidden(true)
+            PositionField(center: center, drag: drag, focus: $editing) { typed in
+                let plan = model.router.plan(drag, to: drag.position(centerOffset: typed))
+                clamped = plan.clamped ? (drag.link, plan.position) : nil
+                model.apply(plan)
             }
-            // A write is settling.
-            .disabled(model.arranging)
-        } label: {
-            Text("\(model.displayName(drag.screen)) 相对 \(parent)")
-            let place = centered ? "中心对齐" : "中心比 \(parent) \(drag.vertical ? (center > 0 ? "靠右" : "靠左") : (center > 0 ? "低" : "高")) \(abs(center).formatted(.number.precision(.fractionLength(0...1)))) mm"
-            if let clamped, clamped.link == link.id, abs(model.position(of: drag) - clamped.position) < 0.05 {
-                Text("已到能摆的边界").foregroundStyle(.orange)
-            } else if estimated {
-                // The position still says which way; the mark says how far to trust it.
-                Text("\(place) · 尺寸是估算的").foregroundStyle(.orange)
-            } else {
-                Text(place)
-            }
+            .accessibilityLabel(title)
+            Stepper(title, onIncrement: { clamped = nil; model.step(drag, by: 1) },
+                    onDecrement: { clamped = nil; model.step(drag, by: -1) })
+                .labelsHidden().controlSize(.regular).frame(width: 14)
+            Text("mm").foregroundStyle(.secondary)
         }
+        .formStyle(.automatic)
+        .controlSize(.small)
+        .font(.caption.monospacedDigit())
+        .frame(width: DiagramLayout.editorWidth, height: DiagramLayout.editorHeight)
+        .disabled(model.arranging)
+        .help(boundary ? "已到能摆的边界" : "\(title)\(estimate ? "（尺寸是估算的）" : "")，\(sign)，0 表示中心对齐")
         .onHover { inside in
-            if inside { hovered = link.id } else if hovered == link.id { hovered = nil }
+            if inside { hovered = drag.link } else if hovered == drag.link { hovered = nil }
         }
     }
 
