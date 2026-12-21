@@ -91,11 +91,12 @@ final class Model: ObservableObject {
     }
     private var dragInputs: DragInputs?
     /// The write under way, from `commit` to `finish`.
-    private var settling: (journal: ArrangementJournal, kind: ArrangementKind)?
+    private var settling: (journal: ArrangementJournal, kind: ArrangementKind, before: ArrangementSnapshot)?
     private var settleTimer: Timer?
 
-    /// 撤销本次摆放 would change something, and what this app left is still there.
-    @Published private(set) var canUndoArrangement = false
+    @Published private var hasUndoStep = false
+    private var hasPendingMove: Bool { pendingStep != nil && candidate?.changesNothing == false }
+    var canUndoArrangement: Bool { hasUndoStep || hasPendingMove }
     /// There is a first arrangement to go back to for these displays, other than what
     /// is there now.
     @Published private(set) var hasOriginalArrangement = false
@@ -121,22 +122,21 @@ final class Model: ObservableObject {
         return ArrangementSnapshot(displays: system,
                                    calibrations: Calibrations(links: ids, pairs: config.pairs.filter { ids.contains($0.key) }))
     }
-    /// The settings window is opening: 撤销本次摆放 goes back to how things are now.
+    /// Opening the window keeps the steps made during this run.
     func settingsOpened() {
         guard !arranging else { return }
         // A notice describes an attempt in the previous settings session.
         if arrangementNotice != nil { arrangementNotice = nil }
-        undo.rebase(snapshot(of: arranger.read()))
         refreshArrangement()
     }
-    /// 撤销本次摆放: back to how things were when the window opened.
+    /// A group of arrow/stepper presses is one step, even before its timer fires.
     func undoArrangement() {
         guard !arranging else { return }
-        // A pending step must not fire after this.
+        if hasPendingMove { return cancelArrangement() }
         cancelArrangement()
         if arrangementNotice != nil { arrangementNotice = nil }
         let now = arranger.read()
-        guard let before = undo.snapshot, undo.available(now: snapshot(of: now)), before.restorable(onto: now) else {
+        guard matchesDisplays(now), let before = undo.target(for: snapshot(of: now)) else {
             return refreshArrangement()
         }
         commit(before.journal(from: now), as: .undo)
@@ -147,7 +147,7 @@ final class Model: ObservableObject {
         cancelArrangement()
         if arrangementNotice != nil { arrangementNotice = nil }
         let now = arranger.read()
-        guard let original = originals[ArrangementSet.signature(now)], original.restorable(onto: now) else {
+        guard matchesDisplays(now), let original = originals[ArrangementSet.signature(now)], original.restorable(onto: now) else {
             return refreshArrangement()
         }
         commit(original.journal(from: now), as: .restore)
@@ -251,11 +251,12 @@ final class Model: ObservableObject {
             == Dictionary(displays.map { ($0.id, $0.bounds) }, uniquingKeysWith: { first, _ in first })
     }
     private func commit(_ journal: ArrangementJournal, as kind: ArrangementKind) {
-        settling = (journal, kind)
+        let before = snapshot(of: journal.baseline)
+        settling = (journal, kind, before)
         // The first change to these displays, of any kind (an offset alone too): keep
         // what was there, to go back to.
         let signature = ArrangementSet.signature(journal.baseline)
-        if !signature.isEmpty, originals[signature] == nil { originals[signature] = snapshot(of: journal.baseline) }
+        if !signature.isEmpty, originals[signature] == nil { originals[signature] = before }
         // Under a point: only the offset changes, nothing goes to the system. A rehearsal
         // does not store the offset either.
         guard journal.moves else { return finish(rehearsal ? .refused : .applied) }
@@ -278,7 +279,7 @@ final class Model: ObservableObject {
     }
     /// The only way out of a commit.
     private func finish(_ result: ArrangementResult) {
-        guard let (journal, kind) = settling else { return }
+        guard let (journal, kind, before) = settling else { return }
         settling = nil
         settleTimer?.invalidate(); settleTimer = nil
         arrangementStore.removeObject(forKey: "arrangement.journal")
@@ -296,17 +297,16 @@ final class Model: ObservableObject {
         let system = arranger.read()
         switch result {
         case .applied where kind == .undo:
-            // Undone: this is the new starting point.
-            undo.rebase(snapshot(of: system))
+            undo.didUndo(to: snapshot(of: system))
         case .applied:
-            undo.wrote(system)
+            undo.record(from: before, to: snapshot(of: system))
             // Arranged by hand: these displays need no hint any more.
             if kind == .move { recordConfirmation(system) }
         case .different:
             // The app did change the arrangement, and undo is the way back.
-            undo.wrote(system)
+            undo.record(from: before, to: snapshot(of: system))
         case .broken:
-            undo.rebase(snapshot(of: system))
+            undo = ArrangementUndo()
         case .refused, .rolledBack:
             break
         }
@@ -346,12 +346,14 @@ final class Model: ObservableObject {
         // Nothing to go back to (the first write was refused, or everything was put
         // back): dropped, and taken afresh before the next change.
         if let original = originals[signature], original.same(as: now) { originals[signature] = nil }
-        let undoable = undo.available(now: now)
+        // A rearrangement outside the app invalidates the whole chain.
+        undo.invalidateIfChanged(now)
+        let undoable = matchesDisplays(system) && undo.target(for: now) != nil
         let original = originals[signature] != nil
         let hint = !signature.isEmpty && !confirmed.contains(signature) && drags.values.contains {
             if case .success = $0 { return true } else { return false }
         }
-        if undoable != canUndoArrangement { canUndoArrangement = undoable }
+        if undoable != hasUndoStep { hasUndoStep = undoable }
         if original != hasOriginalArrangement { hasOriginalArrangement = original }
         if hint != needsArrangementHint { needsArrangementHint = hint }
     }
@@ -568,13 +570,6 @@ final class Model: ObservableObject {
         // Older alignment modes become an automatic offset once their displays are here.
         let converted = config.convertingAlignments(for: links)
         if converted != config { config = converted }
-        // Changed from outside: undo starts over from here, unless what is there is still
-        // what this app left. And it never jumps back past a change of mode or displays.
-        let system = arranger.read()
-        let now = snapshot(of: system)
-        if (rearranged && !undo.available(now: now)) || undo.snapshot.map({ !$0.restorable(onto: system) }) == true {
-            undo.rebase(now)
-        }
         guard !initial && (enabled || waitingForDisplays) else { return saveAndApply() }
         guard AXIsProcessTrusted() else {
             pause(message: "辅助功能权限已撤销，已暂停。")

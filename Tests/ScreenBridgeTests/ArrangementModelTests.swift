@@ -19,12 +19,20 @@ private final class Desk: DisplayArranger {
     }
 
     var writes = 0
+    var acceptWrites = false
     func read() -> [ArrangedDisplay] {
         displays.map { ArrangedDisplay(id: $0.id, bounds: $0.bounds, main: $0.id == "main", mode: "test") }
     }
     func write(_ origins: [String: CGPoint]) -> Bool {
         writes += 1
-        return false
+        guard acceptWrites else { return false }
+        for i in displays.indices {
+            let d = displays[i]
+            guard let origin = origins[d.id] else { continue }
+            displays[i] = Display(id: d.id, number: d.number, name: d.name,
+                                  bounds: CGRect(origin: origin, size: d.bounds.size), size: d.size)
+        }
+        return true
     }
 }
 
@@ -40,6 +48,97 @@ final class ArrangementModelTests: XCTestCase {
 
     private func model() -> Model {
         Model(arranger: desk, rehearsal: false, defaults: settings, readDisplays: { [desk] in desk.displays })
+    }
+
+    private func settle(_ model: Model, line: UInt = #line) {
+        let deadline = Date().addingTimeInterval(2)
+        while model.arranging, Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        XCTAssertFalse(model.arranging, "transaction did not settle", line: line)
+    }
+
+    private func move(_ model: Model, by delta: Double) throws {
+        let drag = try XCTUnwrap(model.drags["right"]).get()
+        model.apply(model.router.plan(drag, to: model.position(of: drag) + delta))
+        settle(model)
+    }
+
+    func testUndoStepsAcrossWindowReopenAndRefusal() throws {
+        let model = model()
+        desk.acceptWrites = true
+        let start = desk.read()
+        try move(model, by: 12)
+        let first = desk.read(), pairs = model.config.pairs
+        XCTAssertNotEqual(first, start)
+        try move(model, by: 16)
+        XCTAssertNotEqual(first, desk.read())
+        model.settingsOpened()
+        desk.acceptWrites = false
+        model.undoArrangement()
+        XCTAssertTrue(model.canUndoArrangement)
+        desk.acceptWrites = true
+        model.undoArrangement()
+        settle(model)
+        XCTAssertEqual(desk.read(), first)
+        XCTAssertEqual(model.config.pairs, pairs)
+        XCTAssertTrue(model.canUndoArrangement)
+        model.undoArrangement()
+        settle(model)
+        XCTAssertEqual(desk.read(), start)
+        XCTAssertFalse(model.canUndoArrangement)
+        XCTAssertFalse(model.hasOriginalArrangement)
+    }
+
+    func testRestoreIsOneUndoableActionAndOriginalSurvivesRelaunch() throws {
+        desk.acceptWrites = true
+        let start = desk.read()
+        try move(model(), by: 15)
+        let reopened = model()
+        XCTAssertFalse(reopened.canUndoArrangement)
+        XCTAssertTrue(reopened.hasOriginalArrangement)
+        let beforeRestore = desk.read(), pairs = reopened.config.pairs
+        reopened.restoreOriginalArrangement()
+        settle(reopened)
+        XCTAssertEqual(desk.read(), start)
+        XCTAssertFalse(reopened.hasOriginalArrangement)
+        XCTAssertTrue(reopened.canUndoArrangement)
+        reopened.undoArrangement()
+        settle(reopened)
+        XCTAssertEqual(desk.read(), beforeRestore)
+        XCTAssertEqual(reopened.config.pairs, pairs)
+        XCTAssertTrue(reopened.hasOriginalArrangement)
+        XCTAssertFalse(reopened.canUndoArrangement)
+    }
+
+    func testUndoCancelsUncommittedStepsBeforeRevertingAnOffset() throws {
+        let model = model()
+        try move(model, by: 0.01)
+        let fine = model.config.pairs
+        XCTAssertFalse(fine.isEmpty)
+        let drag = try XCTUnwrap(model.drags["right"]).get()
+        model.step(drag, by: 1)
+        model.step(drag, by: 1)
+        model.undoArrangement()
+        XCTAssertFalse(model.commitPendingStep())
+        XCTAssertEqual(model.config.pairs, fine)
+        XCTAssertTrue(model.canUndoArrangement)
+        model.undoArrangement()
+        XCTAssertTrue(model.config.pairs.isEmpty)
+        XCTAssertFalse(model.canUndoArrangement)
+        XCTAssertEqual(desk.writes, 0)
+    }
+
+    func testExternalRearrangementInvalidatesAllSteps() throws {
+        let model = model()
+        try move(model, by: 0.01)
+        try move(model, by: 0.02)
+        XCTAssertTrue(model.canUndoArrangement)
+        desk.updateRight(y: -250)
+        model.reloadDisplays()
+        XCTAssertFalse(model.canUndoArrangement)
+        model.undoArrangement()
+        XCTAssertEqual(desk.writes, 0)
     }
 
     func testFineAdjustmentsStartCollapsedAndCorrectionRespectsSavedChoice() {

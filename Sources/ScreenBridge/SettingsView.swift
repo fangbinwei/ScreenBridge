@@ -176,7 +176,7 @@ struct CrossingPane: View {
     private var height: CGFloat {
         var rows: CGFloat = links.isEmpty ? 390 : 574
         if !adjustableLinks.isEmpty {
-            rows += 46
+            rows += 54
             if model.showsFineAdjustments {
                 for link in adjustableLinks { rows += dragsByLink[link.id] == nil ? 34 : 40 }
             }
@@ -247,25 +247,21 @@ struct CrossingPane: View {
                     }
                 } else {
                     HStack {
-                        Button("撤销本次摆放") { model.undoArrangement() }
-                            .help("还原到这次打开设置时的排列和校准，一次撤销这期间的所有摆放。")
-                            .disabled(!model.canUndoArrangement || model.arranging)
-                        // Offered only when it would change something.
-                        if model.hasOriginalArrangement {
-                            Menu {
-                                Button("恢复最初的排列…") { restoreAsked = true }
-                            } label: {
-                                Image(systemName: "ellipsis.circle")
-                            }
-                            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                            .disabled(model.arranging)
-                            .accessibilityLabel("更多摆放选项")
+                        Button(action: model.undoArrangement) {
+                            Label("撤销上一步", systemImage: "arrow.uturn.backward").labelStyle(.iconOnly)
                         }
+                        .help("撤销上一步")
+                        .disabled(!model.canUndoArrangement || model.arranging)
+                        Button { restoreAsked = true } label: {
+                            Label("恢复最初排列", systemImage: "clock.arrow.circlepath").labelStyle(.iconOnly)
+                        }
+                        .help("恢复最初排列")
+                        .disabled(!model.hasOriginalArrangement || model.arranging)
                         Spacer()
                         Button("如何校准…") { helpShown = true }
                             .popover(isPresented: $helpShown, arrowEdge: .bottom) { calibrationHelp }
                     }
-                    .confirmationDialog("恢复 ScreenBridge 第一次调整之前的排列？会覆盖现在的排列。", isPresented: $restoreAsked) {
+                    .confirmationDialog("恢复最初排列？将还原这组屏幕首次使用 ScreenBridge 调整前的位置和校准。", isPresented: $restoreAsked) {
                         Button("恢复") { model.restoreOriginalArrangement() }
                         Button("取消", role: .cancel) {}
                     }

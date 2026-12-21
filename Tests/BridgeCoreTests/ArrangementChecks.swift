@@ -617,26 +617,35 @@ func runArrangementChecks() -> Int {
     func snapshot(_ displays: [ArrangedDisplay], _ pairs: [String: PairCalibration] = [:]) -> ArrangementSnapshot {
         ArrangementSnapshot(displays: displays, calibrations: Calibrations(links: ["h:mac:main", "h:main:dell"], pairs: pairs))
     }
-    check("Undo is void once something else changed the arrangement") {
+    check("Undo keeps one snapshot per step and drops the chain on external changes") {
         var undo = ArrangementUndo()
-        let moved = placed(deskNow, deskPlan.origins)
-        expect(!undo.available(now: snapshot(moved)), "nothing to go back to yet")
-        undo.rebase(snapshot(deskNow))
-        expect(!undo.available(now: snapshot(moved)), "this app has changed nothing")
-        undo.wrote(moved)
-        expect(undo.available(now: snapshot(moved)), "this app's own change can be undone")
+        let start = snapshot(deskNow)
+        let moved = snapshot(placed(deskNow, deskPlan.origins))
+        let fine = snapshot(moved.displays, ["h:main:dell": PairCalibration(offset: 0.05)])
+        undo.record(from: start, to: moved)
+        undo.record(from: moved, to: fine)
+        expect(undo.target(for: fine) == moved, "the latest adjustment comes off first")
+        undo.didUndo(to: moved)
+        expect(undo.target(for: moved) == start, "the previous step is still there")
         var outside = deskPlan.origins
         outside["dell"]?.y += 1
-        expect(!undo.available(now: snapshot(placed(deskNow, outside))), "a change from outside is not this app's to undo")
-        undo.rebase(snapshot(moved))
-        expect(!undo.available(now: snapshot(moved)), "a new starting point")
+        let changed = snapshot(placed(deskNow, outside))
+        expect(undo.target(for: changed) == nil, "never overwrite an external change")
+        undo.invalidateIfChanged(changed)
+        expect(undo.target(for: moved) == nil, "old steps cannot reappear")
     }
-    check("Nothing to undo after moving there and back") {
+    check("No-ops add no history, but moving back by hand is a step") {
         var undo = ArrangementUndo()
-        undo.rebase(snapshot(deskNow))
-        undo.wrote(deskNow)
-        expect(!undo.available(now: snapshot(deskNow)), "it is where it started")
-        expect(undo.available(now: snapshot(deskNow, ["h:main:dell": PairCalibration(offset: 0.5)])), "an offset-only change can be undone")
+        let start = snapshot(deskNow)
+        let moved = snapshot(placed(deskNow, deskPlan.origins))
+        undo.record(from: start, to: start)
+        expect(undo.target(for: start) == nil, "no move")
+        undo.record(from: start, to: moved)
+        undo.record(from: moved, to: start)
+        expect(undo.target(for: start) == moved, "undo the last manual move")
+        undo.didUndo(to: moved)
+        undo.didUndo(to: start)
+        expect(undo.target(for: start) == nil, "nothing left")
     }
     check("No calibration and an automatic one without offset are the same") {
         let plain = snapshot(deskNow)

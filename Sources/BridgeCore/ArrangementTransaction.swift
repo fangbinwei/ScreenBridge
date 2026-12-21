@@ -253,22 +253,36 @@ public struct ArrangementSnapshot: Codable, Equatable {
     }
 }
 
-/// What "undo this arrangement" goes back to, and whether it still may.
+/// Previous arrangements in commit order. Only pop a step after a successful
+/// undo. The read-back includes calibration, even for moves smaller than a point.
 public struct ArrangementUndo {
+    private var history: [ArrangementSnapshot] = []
+    private var expected: ArrangementSnapshot?
     public init() {}
-    public private(set) var snapshot: ArrangementSnapshot?
-    private var written: [ArrangedDisplay]?
-    /// The window opened, or the arrangement changed from outside: a new starting point.
-    public mutating func rebase(_ snapshot: ArrangementSnapshot) {
-        self.snapshot = snapshot
-        written = nil
+
+    public mutating func invalidateIfChanged(_ now: ArrangementSnapshot) {
+        if let expected, !expected.same(as: now) { self = ArrangementUndo() }
     }
-    /// This app changed the arrangement or a calibration, and this is what is there now.
-    public mutating func wrote(_ now: [ArrangedDisplay]) { written = now }
-    /// This app's own change is still what is there, and going back would change something.
-    public func available(now: ArrangementSnapshot) -> Bool {
-        guard let snapshot, let written else { return false }
-        return now.displays == written && !now.same(as: snapshot)
+
+    public mutating func record(from before: ArrangementSnapshot, to after: ArrangementSnapshot) {
+        invalidateIfChanged(before)
+        guard before.restorable(onto: after.displays) else { self = ArrangementUndo(); return }
+        guard !before.same(as: after) else { return }
+        history.append(before)
+        expected = after
+    }
+
+    public func target(for now: ArrangementSnapshot) -> ArrangementSnapshot? {
+        guard let expected, expected.same(as: now), let last = history.last,
+              last.restorable(onto: now.displays), !last.same(as: now) else { return nil }
+        return last
+    }
+
+    public mutating func didUndo(to now: ArrangementSnapshot) {
+        _ = history.popLast()
+        // Quartz may round a move onto an earlier step.
+        while history.last?.same(as: now) == true { history.removeLast() }
+        expected = history.isEmpty ? nil : now
     }
 }
 

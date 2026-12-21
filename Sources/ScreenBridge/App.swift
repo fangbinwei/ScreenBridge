@@ -129,8 +129,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return main
     }
     @objc func showSettings() {
-        // 撤销本次摆放 goes back to how things were when the window opened. The Dock icon,
-        // ⌘, and the menu come here with the window already open: that is not an opening.
+        // Bringing an existing settings window forward keeps its notices.
         if window?.isVisible != true { model.settingsOpened() }
         if window == nil {
             // HIG › Settings › macOS: toolbar panes, the title names the pane, the last
