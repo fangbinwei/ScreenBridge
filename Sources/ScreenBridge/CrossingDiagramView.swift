@@ -15,6 +15,7 @@ import BridgeCore
 /// Everything drawn comes from BridgeCore (`CrossingDiagram`, `pointerPreview`,
 /// `ArrangementPlan`), the same code the engine and the on-screen guides use.
 struct CrossingDiagramView: View {
+    static let headerInset: CGFloat = 12
     let diagram: CrossingDiagram
     let router: ScreenRouter
     let main: String
@@ -239,6 +240,8 @@ struct CrossingDiagramView: View {
                 }
             }
             .frame(height: DiagramLayout.height)
+            // Keep the badge and fine adjustment button clear of tall displays.
+            .padding(.top, diagram.seams.isEmpty ? 0 : Self.headerInset)
             .overlay(alignment: .topLeading) {
                 if !diagram.seams.isEmpty {
                     // While a display is moved the picture and the lines on the screens show

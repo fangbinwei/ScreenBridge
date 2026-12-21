@@ -91,7 +91,8 @@ private struct PositionField: View {
             .onSubmit { finish() }
             .onChange(of: focus.wrappedValue) { if $0 != drag.link { finish() } }
             .onChange(of: drag) { _ in draft.text = nil }
-            .onDisappear { draft.text = nil }
+            // A popover can disappear before focus changes reach its fields.
+            .onDisappear { finish() }
             .onExitCommand { draft.text = nil; focus.wrappedValue = nil }
             .help(drag.vertical ? "正数：这块屏的中心更靠右" : "正数：这块屏的中心更低")
     }
@@ -175,12 +176,7 @@ struct CrossingPane: View {
     /// The window follows the pane: as tall as its rows need, never taller than the screen.
     private var height: CGFloat {
         var rows: CGFloat = links.isEmpty ? 390 : 574
-        if !adjustableLinks.isEmpty {
-            rows += 54
-            if model.showsFineAdjustments {
-                for link in adjustableLinks { rows += dragsByLink[link.id] == nil ? 34 : 40 }
-            }
-        }
+        if !links.isEmpty { rows += CrossingDiagramView.headerInset }
         // The lines above and under the picture.
         if model.needsArrangementHint && !links.isEmpty { rows += 30 }
         if model.arrangementNotice != nil { rows += 22 }
@@ -213,6 +209,17 @@ struct CrossingPane: View {
                                             onPreview: model.preview, onApply: model.apply, onCancel: model.cancelArrangement,
                                             onCommitStep: model.commitPendingStep,
                                             onStep: model.step)
+                        .overlay(alignment: .topTrailing) {
+                            if !adjustableLinks.isEmpty {
+                                Button { model.showsFineAdjustments.toggle() } label: {
+                                    Label("精细调整", systemImage: "slider.horizontal.3")
+                                }
+                                .controlSize(.small)
+                                .popover(isPresented: $model.showsFineAdjustments, arrowEdge: .trailing) {
+                                    fineAdjustments(main: main)
+                                }
+                            }
+                        }
                         // What the last move came to when not as asked, and what kind of build this is.
                         if let notice = model.arrangementNotice {
                             Text(notice).font(.caption).foregroundStyle(.orange)
@@ -276,32 +283,6 @@ struct CrossingPane: View {
                     }.toggleStyle(.switch)
                 }
             }
-            if let main = model.mainID, !adjustableLinks.isEmpty {
-                Section {
-                    DisclosureGroup(isExpanded: $model.showsFineAdjustments) {
-                        ForEach(adjustableLinks) { link in
-                            if let drag = dragsByLink[link.id] {
-                                positionRow(drag, link: link)
-                            } else {
-                                offsetRow(link, main: main)
-                            }
-                        }
-                        if !model.config.correctCursor && adjustableLinks.contains(where: {
-                            dragsByLink[$0.id] == nil && model.calibration(for: $0.id).offset != 0
-                        }) {
-                            Text("校正关闭：偏移已保存，开启后生效。").font(.caption).foregroundStyle(.secondary)
-                        }
-                    } label: {
-                        Text("精细调整")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .contentShape(Rectangle())
-                            .onTapGesture { model.showsFineAdjustments.toggle() }
-                    }
-                    .onChange(of: model.showsFineAdjustments) { expanded in
-                        if !expanded { hovered = nil; editing = nil }
-                    }
-                }
-            }
             if !sizeDisplays.isEmpty {
                 Section {
                     if sizeDisplays.contains(where: unreliable) {
@@ -326,7 +307,10 @@ struct CrossingPane: View {
         }
         // Leaving the pane ends a request for the size rows (closing the window does too,
         // in the window's own close handler: the pane outlives its window).
-        .onDisappear { model.sizesRequested = false }
+        .onDisappear {
+            model.sizesRequested = false
+            model.showsFineAdjustments = false
+        }
         .formStyle(.grouped)
         .frame(width: 720, height: height)
     }
@@ -336,7 +320,7 @@ struct CrossingPane: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("如何校准").font(.headline)
             Text("1. 在图里把旁边的屏幕拖到和桌上一样的位置。拖的时候屏幕上会出现对齐线，隔着屏缝看同号的线连直了再松手。")
-            Text("2. 之后想再核对，打开「在屏幕上显示对齐线」。各条线朝同一边错开得差不多：再拖一点，或展开「精细调整」，每次调 1 mm。")
+            Text("2. 之后想再核对，打开「在屏幕上显示对齐线」。各条线朝同一边错开得差不多：再拖一点，或点图右上角的「精细调整」，每次调 1 mm。")
             Text("3. 中间对齐、越往两头偏得越多：屏幕尺寸不准，填这块屏是几寸。")
             Button("手动填写屏幕尺寸…") { model.sizesRequested = true; helpShown = false }
             Divider()
@@ -347,6 +331,27 @@ struct CrossingPane: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(width: 340, alignment: .leading)
         .padding(16)
+    }
+
+    private func fineAdjustments(main: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(adjustableLinks) { link in
+                if link.id != adjustableLinks.first?.id { Divider() }
+                if let drag = dragsByLink[link.id] {
+                    positionRow(drag, link: link)
+                } else {
+                    offsetRow(link, main: main)
+                }
+            }
+            if !model.config.correctCursor && adjustableLinks.contains(where: {
+                dragsByLink[$0.id] == nil && model.calibration(for: $0.id).offset != 0
+            }) {
+                Text("校正关闭，偏移已保存，开启后生效。").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 430, alignment: .leading)
+        .padding(16)
+        .onDisappear { hovered = nil; editing = nil }
     }
 
     /// One display that can be dragged: where it is against its parent, as the distance
@@ -360,6 +365,7 @@ struct CrossingPane: View {
         let estimated = model.displays.contains { ($0.id == drag.screen || $0.id == drag.parent) && unreliable($0) }
         LabeledContent {
             HStack(spacing: 6) {
+                Spacer(minLength: 0)
                 PositionField(center: center, drag: drag, focus: $editing) { typed in
                     let plan = model.router.plan(drag, to: drag.position(centerOffset: typed))
                     clamped = plan.clamped ? (link.id, plan.position) : nil
@@ -403,6 +409,7 @@ struct CrossingPane: View {
         let direction = link.vertical ? (shift > 0 ? "靠右" : "靠左") : (shift > 0 ? "低" : "高")
         LabeledContent {
             HStack(spacing: 6) {
+                Spacer(minLength: 0)
                 // Type the amount directly; the stepper is for fine 1 mm touches.
                 TextField("偏移", value: value, format: .number.precision(.fractionLength(0...1)))
                     .textFieldStyle(.roundedBorder).labelsHidden()
