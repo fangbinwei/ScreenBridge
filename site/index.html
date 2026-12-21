@@ -110,7 +110,6 @@ p { margin: 0 0 12px; }
 .panel { background: var(--sheet); border: 1px solid var(--rule); border-radius: 14px; padding: 16px; display: grid; gap: 8px; align-content: start; }
 .panel svg { width: 100%; height: auto; display: block; }
 .tag { font-size: 14px; font-weight: 600; }
-#ruler { display: block; width: 100%; max-width: 640px; height: auto; }
 
 .features { display: grid; gap: 0 32px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
 .features div { padding: 18px 0; border-top: 1px solid var(--rule); }
@@ -197,16 +196,6 @@ footer { margin-top: 64px; padding-top: 24px; border-top: 1px solid var(--rule);
 
     <section class="block">
       <div class="prose">
-        <h2>同样 100 个点，在每块屏上不一样长</h2>
-        <p>macOS 按「点」衔接相邻的屏幕：鼠标跨屏时，左边屏上的某一行点，会落到右边屏上同一行点。可 100 个点在两块屏上的实际长度可能不同，改缩放设置也会改变这个长度。在系统设置的「排列」里拖动屏幕，能让一个高度对齐，其他位置仍会有偏差，离得越远偏得越多。</p>
-      </div>
-      <div class="sheet">
-        <svg id="ruler" viewBox="0 0 640 170" role="img" aria-label="100 个点的实际长度"></svg>
-      </div>
-    </section>
-
-    <section class="block">
-      <div class="prose">
         <h2>屏幕尺寸自动读取，落点可以微调</h2>
       </div>
       <div class="features">
@@ -262,30 +251,6 @@ var ICON_DATA = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABcc
     return e;
   }
   var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-  // 100 points on each display, at 5 px per mm; names above the bars when narrow.
-  function drawRuler() {
-    var svg = document.getElementById("ruler");
-    svg.textContent = "";
-    var narrow = svg.parentNode.clientWidth < 520;
-    var rows = [["mac", "14 英寸笔记本"], ["main", "27 英寸 5K"], ["dell", "27 英寸 4K"]];
-    var px = narrow ? 6 : 5, x0 = narrow ? 0 : 150, step = narrow ? 64 : 50;
-    svg.setAttribute("viewBox", narrow ? "0 0 340 200" : "0 0 640 170");
-    var labels = [];
-    rows.forEach(function (row, i) {
-      var k = row[0], len = 100 / S[k].ppm, y = (narrow ? 40 : 30) + i * step;
-      labels.push(row[1] + " " + len.toFixed(1) + " 毫米");
-      el("text", { x: 0, y: narrow ? y - 16 : y + 5, fill: css("--ink"), "font-size": 15, "font-family": css("--font-body") }, svg, row[1]);
-      el("rect", { x: x0, y: y - 9, width: len * px, height: 18, rx: 3, fill: css("--blue") }, svg);
-      for (var t = 0; t <= 10; t++) {
-        var tx = x0 + len * px * t / 10;
-        el("line", { x1: tx, y1: y + 9, x2: tx, y2: y + (t % 5 ? 14 : 18), stroke: css("--muted"), "stroke-width": 1 }, svg);
-      }
-      el("text", { x: x0 + len * px + 12, y: y + 5, fill: css("--ink"), "font-size": 14, "font-family": css("--font-mono") }, svg,
-        "100 点 = " + len.toFixed(1) + " mm");
-    });
-    svg.setAttribute("aria-label", "100 个点的实际长度：" + labels.join("，"));
-  }
 
   // The scene: displays to scale, centers level; five lines leave the middle one.
   var K = 0.6, GAP = 34, CY = 215;
@@ -405,13 +370,11 @@ var ICON_DATA = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAYAAABcc
       document.querySelector("figure.sheet").addEventListener(type, function () { touched = true; clearTimeout(timer); });
     });
   }
-  function redraw() { drawRuler(); draw(); }
-  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", redraw);
-  new MutationObserver(redraw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+  new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   var resized;
-  window.addEventListener("resize", function () { clearTimeout(resized); resized = setTimeout(redraw, 120); });
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(redraw);
-  redraw();
+  window.addEventListener("resize", function () { clearTimeout(resized); resized = setTimeout(draw, 120); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(draw);
   announce(draw());
   var icon = document.getElementById("icon");
   if (typeof ICON_DATA !== "undefined") icon.src = ICON_DATA;
