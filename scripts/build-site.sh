@@ -16,9 +16,9 @@ git archive --format=zip --prefix=ScreenBridge/ -o "$out/ScreenBridge-source.zip
 sed -e 's|href="#install">查看安装方式|href="ScreenBridge.zip" download>下载 ScreenBridge|' \
     -e 's|<!-- source-download -->|<a class="button primary" href="ScreenBridge-source.zip" download>下载源码</a>|' \
     site/index.html > "$out/index.html"
-sed -e 's|安装说明</a>|下载 Mac 版</a>|' \
-    -e 's|<!-- LOCAL_DOWNLOADS -->|<a class="btn" href="ScreenBridge.zip" download>下载 ScreenBridge</a><a href="ScreenBridge-source.zip" download>下载源码</a>|' \
-    -e 's|<!-- LOCAL_NOTICE -->|<small>本地测试包使用本机签名，未经 Apple 公证。</small>|' \
+sed -e 's|安装说明</button>|下载 Mac 版</button>|' \
+    -e 's|<!-- LOCAL_DOWNLOADS -->|<a class="btn" href="ScreenBridge.zip" download>下载 ScreenBridge</a><small>本地测试包使用本机签名，未经 Apple 公证。</small>|' \
+    -e 's|<!-- LOCAL_SOURCE -->|<a href="ScreenBridge-source.zip" download>下载源码</a>|' \
     site/playground.html > "$out/playground.html"
 for page in index.html playground.html; do
     for archive in ScreenBridge.zip ScreenBridge-source.zip; do

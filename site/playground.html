@@ -72,17 +72,24 @@ mark{background:linear-gradient(transparent 68%,var(--gold) 68%,var(--gold) 96%,
 .control{gap:12px;flex-wrap:wrap;margin:20px 0 0}
 .control .modes button{font-size:14px;padding:8px 16px}
 .cornerbox{background:#ffefba}
-.get{text-align:center;background:#e7edff;border-block:var(--line);padding:78px 20px}
-.get .btn{padding:13px 24px;font-size:18px}
-.get p{margin:18px auto 0;max-width:39em;color:#444957}
-.get .actions{flex-wrap:wrap}
-.get small{display:block;margin-top:22px;color:#525567}
-.get a:not(.btn){text-decoration:underline;text-underline-offset:5px}
+html:has(dialog[open]){overflow:hidden}
+dialog{background:var(--paper);color:var(--ink);width:min(460px,90vw);max-height:88dvh;padding:clamp(20px,5vw,32px);border:var(--line);border-radius:22px;box-shadow:6px 7px 0 var(--ink)}
+dialog::backdrop{background:#12172966;backdrop-filter:blur(4px)}
+dialog h2{font-size:26px;padding-right:34px}
+dialog .close{position:absolute;top:15px;right:15px;width:40px;height:40px;border-radius:50%;font:26px/1 system-ui}
+dialog .close:hover{background:#0001}
+dialog .btn{margin:22px 0 16px;padding:13px}
+dialog p{margin-top:16px;color:var(--soft);font-size:15px}
+dialog small{display:block;color:var(--soft)}
+dialog a:not(.btn),footer button{text-decoration:underline;text-underline-offset:4px}
+footer button{margin-left:auto;margin-right:clamp(12px,3vw,35px)}
+footer button:hover{color:var(--blue)}
 #offset{width:68px;background:white;border:2px solid var(--ink);border-radius:8px;text-align:center;font:inherit;font-variant-numeric:tabular-nums;padding:5px 0}
-details{max-width:680px;margin:24px auto 0}
+details{border-top:1px solid #17191e33;padding-top:16px;margin-top:20px}
+details a{display:inline-block;margin-top:12px;color:var(--blue)}
 summary{cursor:pointer;font-weight:600}
 code{background:#fff9;padding:2px 6px;border-radius:4px;overflow-wrap:anywhere}
-footer{padding:30px 0;font-size:14px}
+footer{padding:25px 0;font-size:14px;border-top:1px solid #17191e33;flex-wrap:wrap;row-gap:12px}
 footer .brand{font-size:18px}
 footer .brand svg{width:32px;height:32px}
 @media(max-width:860px){
@@ -114,7 +121,8 @@ footer .brand svg{width:32px;height:32px}
  .feedback{font-size:14px;margin-top:5px}
  .feedback:before{width:8px;height:8px}
  .text p{font-size:16px}.pad{padding:13px;border-radius:18px;box-shadow:4px 5px var(--ink)}
- .pad .stats,.reset{font-size:13px}.get{padding:54px 18px}
+ .pad .stats,.reset{font-size:13px}
+ footer{font-size:13px}footer .brand{font-size:15px}footer .brand svg{width:25px}
 }
 @media(min-width:861px) and (max-height:810px){
   header{height:76px}.hero{padding-top:44px}h1{font-size:clamp(54px,9vh,76px)}
@@ -143,7 +151,7 @@ footer .brand svg{width:32px;height:32px}
 <header class="wrap">
 <a class="brand" href="#top"><svg viewBox="0 0 46 40" aria-hidden="true"><use href="#brandmark"/></svg>ScreenBridge</a>
 <nav aria-label="页面导航"><a href="#cross">跨屏体验</a><a href="#arrange">屏幕摆放</a><a href="#corners">触发角</a></nav>
-<a class="btn" href="#get"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#apple"/></svg>安装说明</a>
+<button class="btn" aria-haspopup="dialog" aria-controls="get"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#apple"/></svg>安装说明</button>
 </header>
 <section class="hero" id="cross">
 <h1><span class="first">两块屏幕，</span><span class="tag">就像一块<svg viewBox="-9 -12 70 80" aria-hidden="true"><use href="#pal"/><path d="M-7 9l-10 2M-4-5l-7-9M9-6l3-9" fill="none" stroke="#17191e" stroke-width="4" stroke-linecap="round"/></svg></span><span class="dot">。</span></h1>
@@ -308,7 +316,7 @@ footer .brand svg{width:32px;height:32px}
 <section class="detail" id="corners">
 <div class="text">
 <h2>被挡住的触发角，<br><mark>又能用了。</mark></h2>
-<p>想从主屏右上角打开调度中心，鼠标却跑到隔壁去了？开启保护后，沿着屏幕边缘往上一推，就能碰到角落。</p>
+<p>瞄准主屏右上角，鼠标却滑到了隔壁？开启保护后，指针会停在角上，调度中心就能打开了。</p>
 <div class="control">
 <div class="modes" role="group" aria-label="触发角演示">
 <button aria-pressed="false">系统默认</button><button aria-pressed="true">ScreenBridge</button>
@@ -321,7 +329,7 @@ footer .brand svg{width:32px;height:32px}
 <g stroke="#17191e" stroke-width="3.5" stroke-linejoin="round">
 <rect x="15" y="45" width="320" height="230" rx="14" fill="white"/>
 <rect x="364" y="20" width="182" height="275" rx="14" fill="white"/>
-<rect x="25" y="55" width="300" height="210" rx="6" fill="#a4cafa" stroke-width="2.5"/>
+<path id="main-glass" d="M325 55V259Q325 265 319 265H31Q25 265 25 259V61Q25 55 31 55Z" fill="#a4cafa" stroke-width="2.5"/>
 <rect x="374" y="30" width="162" height="255" rx="6" fill="#ffd1b5" stroke-width="2.5"/>
 </g>
 <g fill="#517add"><path d="M26 223Q115 148 204 219T324 177V259Q324 264 318 264H32Q26 264 26 258Z"/></g>
@@ -331,30 +339,44 @@ footer .brand svg{width:32px;height:32px}
  <g id="w2"><rect width="117" height="83" rx="6"/><path d="M0 15H117"/><circle cx="8" cy="8" r="1.5"/><rect x="9" y="24" width="99" height="51" rx="3" stroke="none" fill="#ffda6a"/><circle cx="45" cy="47" r="12" fill="#ff9165" stroke="none"/></g>
 </g>
 <g id="rail" stroke="#17191e" stroke-width="2.5" fill="#ffcf4c">
- <rect x="324" y="55" width="12" height="88" rx="5"/><path d="M325 74h10m-10 25h10m-10 25h10"/>
- <use href="#spark" transform="translate(320 58) scale(1.4)"/>
+ <rect x="325" y="55" width="11" height="48" rx="3"/><path d="M326 69h9m-9 17h9"/>
 </g>
+<circle cx="325" cy="55" r="11" fill="none" stroke="#17191e" stroke-dasharray="3 3" stroke-width="2"/>
 <path id="corner-path" fill="none" stroke="#17191e" stroke-width="3" stroke-dasharray="4 7" stroke-linecap="round"/>
+<use id="hit" href="#spark" transform="translate(325 55) scale(1.35)"/>
 <use id="corner-pointer" href="#pal" transform="translate(226 176) scale(.7)"/>
 </svg>
-<figcaption class="stats" id="corner-state" aria-live="polite">沿边缘向上，打开调度中心。</figcaption>
+<figcaption class="stats" id="corner-state" aria-live="polite">指针停在右上角，调度中心打开了。</figcaption>
 </figure>
 </section>
 </main>
-<section id="get" class="get">
-<h2>把两块屏幕连起来。</h2>
-<p>ScreenBridge 是一款开源的 Mac 菜单栏工具。打开后，按提示授予辅助功能权限，就可以试着把鼠标滑到另一块屏幕了。</p>
-<div class="actions">
+<footer class="wrap">
+<a href="#top" class="brand"><svg viewBox="0 0 46 40" aria-hidden="true"><use href="#brandmark"/></svg>ScreenBridge</a>
+<button aria-haspopup="dialog" aria-controls="get">安装说明</button>
+<a href="#top">回到顶部 ↑</a>
+</footer>
+<dialog id="get" aria-labelledby="get-title">
+<form method="dialog"><button class="close" aria-label="关闭" autofocus>×</button></form>
+<h2 id="get-title">安装 ScreenBridge</h2>
 <!-- LOCAL_DOWNLOADS -->
-</div>
-<!-- LOCAL_NOTICE -->
+<p>将 ScreenBridge.app 拖到「应用程序」后打开。按提示授予辅助功能权限，就能从菜单栏调整跨屏设置。</p>
 <details id="build"><summary>从源码构建</summary>
-<p>在终端进入源码目录，退出正在运行的 ScreenBridge，运行 <code>bash scripts/build-app.sh</code>。将 <code>dist</code> 里的 ScreenBridge.app 拖到「应用程序」后打开。</p></details>
-</section>
-<footer class="wrap"><a href="#top" class="brand"><svg viewBox="0 0 46 40" aria-hidden="true"><use href="#brandmark"/></svg>ScreenBridge</a><a href="#top">回到顶部 ↑</a></footer>
+<!-- LOCAL_SOURCE -->
+<p>在终端进入源码目录，退出正在运行的 ScreenBridge，运行 <code>bash scripts/build-app.sh</code>。构建完成后，在 <code>dist</code> 目录里找到应用。</p></details>
+</dialog>
 <script>
 (() => {
   const $ = selector => document.querySelector(selector);
+  const install=$('#get');
+  document.querySelectorAll('[aria-controls="get"]').forEach(button=>{
+    button.addEventListener('click',()=>install.showModal());
+  });
+  install.addEventListener('click',event=>{
+    if(event.target!==install)return;
+    const bounds=install.getBoundingClientRect();
+    if(event.clientX<bounds.left || event.clientX>bounds.right ||
+       event.clientY<bounds.top || event.clientY>bounds.bottom)install.close();
+  });
   const clamp = (x,a,b) => Math.max(a,Math.min(b,x));
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const point = (svg,event) => new DOMPoint(event.clientX,event.clientY).matrixTransform(svg.getScreenCTM().inverse());
@@ -492,23 +514,33 @@ footer .brand svg{width:32px;height:32px}
   });
   $('#arrange .reset').addEventListener('click',()=>arrange(42));
 
-  // The pointer hits the rail, then moves up to the hot corner.
+  // Aim at the same visible corner in both demos. Only the protected
+  // pointer stays there. Keep a short contact frame even at low frame rates.
   let guarded=true;
+  const glass=$('#main-glass').getBBox();
+  const tipX=glass.x+glass.width, tipY=glass.y;
+  const caption=$('#corner-state');
   const segment=(t,start,length)=>clamp((t-start)/length,0,1);
   function corner(t) {
-    const a=segment(t,0,.42),b=segment(t,.42,.32),c=guarded?segment(t,.74,.26):0;
-    const X=226+94*a+(guarded?0:110*b),Y=176-65*a-(guarded?52:30)*b;
-    $('#corner-path').setAttribute('d','M226 176L'+(226+94*a)+' '+(176-65*a)+'L'+X+' '+Y);
+    const approach=segment(t,0,.56);
+    const pass=guarded?0:segment(t,.61,.29);
+    const c=guarded?segment(t,.64,.36):0;
+    const x=226+(tipX-226)*approach,y=176+(tipY-176)*approach;
+    const X=x+105*pass,Y=y-18*pass;
+    $('#corner-path').setAttribute('d','M226 176L'+x+' '+y+'L'+X+' '+Y);
     $('#corner-pointer').setAttribute('transform','translate('+X+' '+Y+') scale(.7)');
+    $('#hit').style.opacity=guarded && approach===1?1:0;
     $('#w1').setAttribute('transform','translate('+(65-20*c)+' '+(91+19*c)+')');
     $('#w2').setAttribute('transform','translate('+(110+68*c)+' '+(135-25*c)+')');
+    const message=t<1?'鼠标正移向主屏右上角…':guarded?
+      '指针停在右上角，调度中心打开了。':'指针经过右上角，滑进了旁边的屏幕。';
+    if(caption.textContent!==message)caption.textContent=message;
   }
-  const demo=animation(1900,corner);
+  const demo=animation(2200,corner);
   let tried=false;
   controls('#corners',on=>{
     tried=true;guarded=on;
     $('#rail').style.opacity=on?1:0;
-    $('#corner-state').textContent=on?'沿边缘向上，打开调度中心。':'鼠标直接滑进了旁边的屏幕。';
     demo.play();
   });
   corner(1);
