@@ -140,7 +140,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.center()
             NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window,
                                                    queue: .main) { [weak self] _ in
-                self?.model.showGuides = false
                 self?.model.showCornerZones = false
                 self?.model.sizesRequested = false
                 self?.model.showsOffsetCalibration = false
@@ -218,7 +217,9 @@ enum ScreenBridgeApp {
 
 /// The settings window's toolbar panes: 通用, 跨屏, 触发角.
 final class SettingsTabs: NSTabViewController {
+    private let model: Model
     init(model: Model) {
+        self.model = model
         super.init(nibName: nil, bundle: nil)
         tabStyle = .toolbar
         func pane<Content: View>(_ title: String, _ symbol: String, _ content: Content) -> NSTabViewItem {
@@ -230,16 +231,18 @@ final class SettingsTabs: NSTabViewController {
             item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
             return item
         }
+        let last = model.defaults.integer(forKey: "settingsPane")
         addTabViewItem(pane("通用", "gearshape", GeneralPane(model: model)))
         addTabViewItem(pane("跨屏", "display.2", CrossingPane(model: model)))
         addTabViewItem(pane("触发角", "rectangle.dashed", CornersPane(model: model)))
-        let last = UserDefaults.standard.integer(forKey: "settingsPane")
         selectedTabViewItemIndex = tabViewItems.indices.contains(last) ? last : 0
+        model.crossingVisible = selectedTabViewItemIndex == 1
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
     override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
         super.tabView(tabView, didSelect: tabViewItem)
-        UserDefaults.standard.set(selectedTabViewItemIndex, forKey: "settingsPane")
+        model.crossingVisible = selectedTabViewItemIndex == 1
+        model.defaults.set(selectedTabViewItemIndex, forKey: "settingsPane")
         releaseFirstField()
     }
     /// A pane must not open with a number field already being edited: AppKit gives the

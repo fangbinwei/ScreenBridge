@@ -64,6 +64,8 @@ public enum ArrangementResult: Equatable {
     case refused
     /// The displays are whole but somewhere else: shown as they are, nothing stored.
     case different
+    /// A valid new topology replaced the one we were editing. Leave it alone.
+    case external
     /// The result left displays apart; they were put back where they had been.
     case rolledBack
     /// The arrangement is neither what was asked nor what it was, and could not be put back.
@@ -85,8 +87,18 @@ private extension Array where Element == ArrangedDisplay {
         return count == other.count && allSatisfy { byID[$0.id] == $0.bounds }
     }
     /// Which displays share an edge, by seam id. Sizes play no part.
-    var seams: Set<String> {
-        Set(Topology.links(map { ScreenNode(id: $0.id, bounds: $0.bounds, size: PhysicalSize(width: 100, height: 100)) }).map(\.id))
+    var links: [ScreenLink] {
+        Topology.links(map { ScreenNode(id: $0.id, bounds: $0.bounds, size: PhysicalSize(width: 100, height: 100)) })
+    }
+    /// Replacing one shared edge with another is fine if every previously
+    /// connected pair can still reach each other. Ignore already isolated screens.
+    func preservesConnectivity(of expected: [ScreenLink], via links: [ScreenLink]) -> Bool {
+        var groups = Dictionary(map { ($0.id, $0.id) }, uniquingKeysWith: { first, _ in first })
+        for link in links {
+            guard let a = groups[link.first.id], let b = groups[link.second.id], a != b else { continue }
+            groups = groups.mapValues { $0 == b ? a : $0 }
+        }
+        return expected.allSatisfy { groups[$0.first.id] == groups[$0.second.id] }
     }
     var overlapping: Bool {
         enumerated().contains { index, a in
@@ -134,7 +146,11 @@ public struct ArrangementJournal: Codable, Equatable {
         guard now.sameSet(as: baseline) else { return .broken }
         if moves && now.sameBounds(as: baseline) { return .refused }
         let expected = baseline.moved(to: planned)
-        guard !now.overlapping, now.seams == expected.seams else { return .broken }
+        guard !now.overlapping else { return .broken }
+        let actualLinks = now.links, expectedLinks = expected.links
+        if Set(actualLinks.map(\.id)) != Set(expectedLinks.map(\.id)) {
+            return now.preservesConnectivity(of: expectedLinks, via: actualLinks) ? .external : .broken
+        }
         let wanted = Dictionary(expected.map { ($0.id, $0.bounds.origin) }, uniquingKeysWith: { first, _ in first })
         let near = now.allSatisfy { display in
             guard let origin = wanted[display.id] else { return false }
@@ -206,9 +222,14 @@ public final class ArrangementTransaction {
         guard result == .broken, now.sameSet(as: journal.baseline), !now.contains(where: \.mirrored) else { return result }
         var origins: [String: CGPoint] = [:]
         for display in journal.baseline where !display.main { origins[display.id] = display.bounds.origin }
-        guard arranger.write(origins) else { return .broken }
+        // The last read may have been the timeout, with origins still changing.
+        // Recheck the topology immediately before any compensating write.
+        let latest = arranger.read()
+        let verified = journal.outcome(after: latest)
+        guard verified == .broken else { return verified }
+        guard latest.sameSet(as: journal.baseline), arranger.write(origins) else { return .broken }
         rollingBack = true
-        beforeWrite = now
+        beforeWrite = latest
         last = nil
         repeats = 0
         waited = 0

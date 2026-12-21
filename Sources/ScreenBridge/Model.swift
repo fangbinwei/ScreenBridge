@@ -63,17 +63,14 @@ final class Model: ObservableObject {
 
     /// Reads the system's display arrangement, and changes it.
     private let arranger: DisplayArranger
-    private let defaults: UserDefaults
+    let defaults: UserDefaults
     private let readDisplays: () -> [Display]
     /// Nothing reaches the system and nothing is saved: letting go of a display only
     /// shows what would happen.
     let rehearsal: Bool
-    /// Where the `arrangement.*` keys live. A rehearsal has its own, so it never marks
-    /// the real displays as arranged.
-    private let arrangementStore: UserDefaults
     /// The move being dragged or stepped, or settling in the system; nil otherwise.
     @Published private(set) var candidate: ArrangementPlan?
-    /// While a write settles only relative steps can be collected for the next move.
+    /// While a write settles, the next edit waits for the updated geometry.
     @Published private(set) var arranging = false
     /// What the last write came to, when not what was asked for.
     @Published private(set) var arrangementNotice: String?
@@ -107,7 +104,7 @@ final class Model: ObservableObject {
     private var undo = ArrangementUndo()
     /// Display sets the user has arranged, or said are already right.
     private var confirmed: Set<String> = [] {
-        didSet { if confirmed != oldValue { arrangementStore.set(confirmed.sorted(), forKey: "arrangement.confirmed") } }
+        didSet { if confirmed != oldValue { defaults.set(confirmed.sorted(), forKey: "arrangement.confirmed") } }
     }
     /// The arrangement as read, with the calibration of the seams there are now.
     private func snapshot(of system: [ArrangedDisplay]) -> ArrangementSnapshot {
@@ -123,15 +120,26 @@ final class Model: ObservableObject {
         hasUndoStep = false
         canRestoreOpeningArrangement = false
     }
+    private var settingsVisible = false
+    var crossingVisible = false {
+        didSet {
+            if !crossingVisible { cancelArrangement() }
+            refreshGuides()
+        }
+    }
+    var canShowGuides: Bool { settingsVisible && crossingVisible }
     func settingsOpened() {
+        settingsVisible = true
         resetArrangementHistory()
         arrangementNotice = nil
         refreshArrangement()
     }
     func settingsClosed() {
-        // Keep completed clicks, but never commit an unfinished drag.
+        settingsVisible = false
+        showGuides = false
+        // Accept completed clicks, including those waiting behind a system write.
         commitPendingStep()
-        cancelArrangement()
+        if !arranging { cancelArrangement() }
         resetArrangementHistory()
     }
     /// A group of arrow/stepper presses is one step, even before its timer fires.
@@ -145,6 +153,14 @@ final class Model: ObservableObject {
             return refreshArrangement()
         }
         commit(before.journal(from: now), as: .undo)
+    }
+    /// Keep a pending edit intact until the user accepts or dismisses the sheet.
+    func beginRestoreConfirmation() {
+        pendingStep?.invalidate()
+    }
+    func endRestoreConfirmation() {
+        guard pendingStep?.isValid == false, let candidate, !arranging else { return }
+        scheduleStep(candidate, after: Self.stepDelay)
     }
     /// Return to the beginning of this session, after confirmation.
     func restoreOpeningArrangement() {
@@ -173,8 +189,12 @@ final class Model: ObservableObject {
         guard let candidate else { return nil }
         var shown = config
         shown.correctCursor = true
-        let preview = queuedStep?.plan.drag.link == candidate.drag.link ? queuedStep?.plan : nil
-        return ScreenRouter(screens: nodes, configuration: shown).applying(preview ?? candidate)
+        let base = ScreenRouter(screens: nodes, configuration: shown)
+        guard let next = queuedStep?.plan else { return base.applying(candidate) }
+        // A second target on the same seam replaces the first. On another seam
+        // the two relative movements both contribute to the preview.
+        if next.drag.link == candidate.drag.link { return base.applying(next) }
+        return base.applying(candidate).applying(next)
     }
     /// Where the display is shown: the candidate's position while it is the one moving.
     func position(of drag: ArrangementDrag) -> Double {
@@ -200,7 +220,18 @@ final class Model: ObservableObject {
         if arrangementNotice != nil { arrangementNotice = nil }
         if candidate != plan { candidate = plan; refreshGuides() }
     }
-    func cancelArrangement() { preview(nil) }
+    func cancelArrangement() {
+        // A submitted write must settle. Esc and pane changes can still cancel
+        // the next move. Closing the window accepts it instead.
+        if arranging {
+            if settling?.before != nil, queuedStep != nil {
+                queuedStep = nil
+                refreshGuides()
+            }
+            return
+        }
+        preview(nil)
+    }
     /// A step still waiting its half second is made now: whatever the user does next (a
     /// press in the picture, another display's row) starts from it. True: there was one
     /// to make. One that came to nothing (against the boundary, or there and back) is
@@ -209,12 +240,6 @@ final class Model: ObservableObject {
         guard pendingStep != nil, let candidate else { return false }
         apply(candidate)
         return !candidate.changesNothing
-    }
-    /// A step waiting on another display is made before anything is done to this one.
-    /// False: that write is settling, and this request is dropped like any other meanwhile.
-    private func settled(before screen: String) -> Bool {
-        if candidate?.drag.screen != screen { commitPendingStep() }
-        return !arranging
     }
     func canStep(_ drag: ArrangementDrag) -> Bool {
         guard arranging else { return true }
@@ -248,9 +273,16 @@ final class Model: ObservableObject {
     /// Make the move: the system arrangement to the nearest whole point, the rest as the
     /// seam's offset.
     func apply(_ plan: ArrangementPlan) {
-        guard !arranging else { return }
         guard isCurrent(plan.drag) else { return cancelArrangement() }
-        guard settled(before: plan.drag.screen) else { return }
+        if !arranging && candidate?.drag.screen != plan.drag.screen { commitPendingStep() }
+        if arranging {
+            // A number entered on another screen while the previous edit is
+            // being committed is an absolute target, ready as soon as it settles.
+            guard canStep(plan.drag) else { return }
+            queuedStep = (plan, ProcessInfo.processInfo.systemUptime)
+            refreshGuides()
+            return
+        }
         pendingStep?.invalidate(); pendingStep = nil
         if arrangementNotice != nil { arrangementNotice = nil }
         guard !plan.changesNothing else { return cancelArrangement() }
@@ -279,12 +311,15 @@ final class Model: ObservableObject {
         // does not store the offset either.
         guard journal.moves else { return finish(rehearsal ? .refused : .applied) }
         // Saved first: a crash in the middle is finished from this at the next launch.
-        if let data = try? JSONEncoder().encode(journal) {
-            arrangementStore.set(data, forKey: "arrangement.journal")
-            arrangementStore.synchronize()
-        }
+        guard let data = try? JSONEncoder().encode(journal) else { return finish(.refused) }
+        defaults.set(data, forKey: "arrangement.journal")
+        guard defaults.synchronize() else { return finish(.refused) }
         arranging = true
-        engine.passthrough = true
+        guard engine.setPassthrough(true) else {
+            finish(.refused)
+            arrangementNotice = "鼠标监听暂时未响应，排列没有变。请稍后重试。"
+            return
+        }
         let transaction = ArrangementTransaction(journal: journal, arranger: arranger)
         guard transaction.begin() else { return finish(.refused) }
         // The transaction runs out of patience by itself: 4 seconds for the write, and
@@ -302,7 +337,6 @@ final class Model: ObservableObject {
         if next != nil { queuedStep = nil }
         settling = nil
         settleTimer?.invalidate(); settleTimer = nil
-        arrangementStore.removeObject(forKey: "arrangement.journal")
         arranging = false
         candidate = nil
         displays = readDisplays()
@@ -310,6 +344,7 @@ final class Model: ObservableObject {
         case .applied: config = journal.completing(config, screens: nodes)
         case .refused:
             if !rehearsal { arrangementNotice = "系统没有接受这次调整，排列没有变。" }
+        case .external: arrangementNotice = "检测到新的屏幕排列，已保留系统中的位置。"
         case .different: arrangementNotice = "系统把屏幕放到了别的位置，图上显示的是实际排列。"
         case .rolledBack: arrangementNotice = "这次调整会让屏幕不再挨着，已恢复原来的排列。"
         case .broken: arrangementNotice = "排列被系统改动了，请到系统设置的「排列」里检查。"
@@ -322,7 +357,7 @@ final class Model: ObservableObject {
                 undo.didUndo(to: snapshot(of: system))
             case .applied, .different:
                 undo.record(from: before, to: snapshot(of: system))
-            case .broken:
+            case .broken, .external:
                 undo = ArrangementUndo()
             case .refused, .rolledBack:
                 break
@@ -330,7 +365,14 @@ final class Model: ObservableObject {
         }
         // One publish of the final geometry and offsets to the engine, then routing again.
         reloadDisplays()
-        engine.passthrough = false
+        // Persist the calibration before retiring the recovery journal.
+        if journal.moves && (result != .applied || defaults.synchronize()) {
+            defaults.removeObject(forKey: "arrangement.journal")
+        }
+        guard engine.setPassthrough(false) else {
+            pause(message: "鼠标监听未能恢复，请重新启用。")
+            return
+        }
 
         // Never replay a stale set of Quartz origins, or continue a failed write.
         guard let next, result == .applied else { return }
@@ -389,16 +431,27 @@ final class Model: ObservableObject {
         if hint != needsArrangementHint { needsArrangementHint = hint }
     }
 
+    private static func rehearsalDefaults(copying source: UserDefaults) -> UserDefaults {
+        let name = ProcessInfo.processInfo.processName + ".screenbridge.rehearsal"
+        let copy = UserDefaults(suiteName: name)!
+        let keys = ["configuration", "settingsPane", "showMenuBarIcon", "resumeOnLaunch", "arrangement.confirmed"]
+        var values: [String: Any] = [:]
+        for key in keys { values[key] = source.object(forKey: key) }
+        copy.setPersistentDomain(values, forName: name)
+        return copy
+    }
+
     init(arranger: DisplayArranger, rehearsal: Bool, defaults: UserDefaults = .standard,
          readDisplays: @escaping () -> [Display] = Display.all) {
+        // Simulation starts from the user's preferences but never writes back
+        // settings, calibration, startup choices or the last selected tab.
+        let defaults = rehearsal ? Self.rehearsalDefaults(copying: defaults) : defaults
         self.defaults = defaults
         self.readDisplays = readDisplays
         showMenuBarIcon = defaults.object(forKey: "showMenuBarIcon") as? Bool ?? true
         self.arranger = arranger
         self.rehearsal = rehearsal
-        // Never nil: the name is neither this app's own domain nor the global one.
-        arrangementStore = rehearsal ? UserDefaults(suiteName: "local.screenbridge.app.rehearsal")! : defaults
-        confirmed = Set(arrangementStore.stringArray(forKey: "arrangement.confirmed") ?? [])
+        confirmed = Set(defaults.stringArray(forKey: "arrangement.confirmed") ?? [])
         let stored = defaults.data(forKey: "configuration")
         // Settings this version cannot interpret are kept aside, not overwritten.
         if let stored, !BridgeConfiguration.readable(stored) {
@@ -418,15 +471,17 @@ final class Model: ObservableObject {
         // A write that was cut short (a crash, a forced quit): when the arrangement it set
         // out for is there, store the calibration that goes with it. Nothing is written
         // to the system. The configuration is not being watched yet, so save it here.
-        if let data = arrangementStore.data(forKey: "arrangement.journal") {
+        if let data = defaults.data(forKey: "arrangement.journal") {
             let system = arranger.read()
             if !rehearsal, let journal = try? JSONDecoder().decode(ArrangementJournal.self, from: data),
                journal.outcome(after: system) == .applied {
                 config = journal.completing(config, screens: nodes)
                 if journal.seam != nil { recordConfirmation(system) }
                 saveAndApply()
+                if defaults.synchronize() { defaults.removeObject(forKey: "arrangement.journal") }
+            } else {
+                defaults.removeObject(forKey: "arrangement.journal")
             }
-            arrangementStore.removeObject(forKey: "arrangement.journal")
         }
         sizeRereads = 5
         engine.onFailure = { [weak self] message in
@@ -508,7 +563,21 @@ final class Model: ObservableObject {
         "\(displayLabel(link.first.id)) ↔ \(displayLabel(link.second.id))"
     }
     func calibration(for id: String) -> PairCalibration { config.pairs[id] ?? .init() }
-    func resetPair(_ id: String) { config.pairs.removeValue(forKey: id) }
+    func resetPair(_ id: String) {
+        guard config.pairs[id] != nil else { return }
+        _ = editCalibration(nil, on: id)
+    }
+    /// Offset-only seams in a loop share the same history as draggable displays.
+    /// No display origin needs to be written.
+    private func editCalibration(_ pair: PairCalibration?, on id: String) -> Bool {
+        guard !arranging, pendingStep == nil, !rehearsal, links.contains(where: { $0.id == id }) else { return false }
+        let system = arranger.read()
+        guard matchesDisplays(system), !system.contains(where: \.mirrored) else { return false }
+        commit(ArrangementJournal(baseline: system, planned: [:],
+                                  calibrations: Calibrations(links: [id], pairs: pair.map { [id: $0] } ?? [:])),
+               as: .move)
+        return true
+    }
     /// A field that only lost focus changes nothing (an offset converted from an older
     /// alignment mode may lie outside the range new input is limited to).
     /// An offset that would leave the two displays with no physical overlap is refused:
@@ -521,8 +590,8 @@ final class Model: ObservableObject {
         guard !BridgeConfiguration.sameAsShown(value, pair.offset) else { return true }
         let limited = min(3000, max(-3000, value))
         guard let link = links.first(where: { $0.id == id }), router.accepts(offset: limited, on: link) else { return false }
-        pair.offset = limited; config.pairs[id] = pair
-        return true
+        pair.offset = limited
+        return editCalibration(pair, on: id)
     }
     /// The display System Settings marks as main (the one with the menu bar).
     var mainID: String? {
@@ -676,6 +745,7 @@ final class Model: ObservableObject {
     /// Correction is in effect only while protection runs with correction on.
     var correctionActive: Bool { enabled && config.correctCursor }
     private func refreshGuides() {
+        guard canShowGuides else { return guides.hide() }
         let mainBounds = CGDisplayBounds(CGMainDisplayID())
         // 校准预览: while a display is being moved the lines show where rows would continue
         // once it is there, with correction, whatever the switches and the pause say.

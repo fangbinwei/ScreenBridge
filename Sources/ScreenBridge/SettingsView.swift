@@ -64,8 +64,12 @@ struct PositionDraft {
         let number = text.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: locale.decimalSeparator ?? ".", with: ".")
         guard number.allSatisfy({ $0.isNumber || ".+-".contains($0) }),
-              let value = Double(number), value.isFinite,
-              !BridgeConfiguration.sameAsShown(value, center) else { return nil }
+              let value = Double(number), value.isFinite else { return nil }
+        // Only a draft the user entered reaches this point. Compare against
+        // the actual displayed tenth, so a deliberate edit to zero survives.
+        let shown = center.formatted(.number.locale(Locale(identifier: "en_US_POSIX"))
+            .grouping(.never).precision(.fractionLength(0...1)))
+        guard value != Double(shown), value != center else { return nil }
         return value
     }
 }
@@ -91,6 +95,7 @@ private struct PositionField: View {
             .onSubmit { finish() }
             .onChange(of: focus.wrappedValue) { if $0 != drag.link { finish() } }
             .onChange(of: drag) { _ in draft.text = nil }
+            .onChange(of: center) { _ in draft.text = nil }
             .onDisappear { draft.text = nil }
             .onExitCommand { draft.text = nil; focus.wrappedValue = nil }
             .help(drag.vertical ? "正数：这块屏的中心更靠右" : "正数：这块屏的中心更低")
@@ -141,6 +146,9 @@ struct CrossingPane: View {
             } else {
                 notes.append(shortEdgeMessage(drag))
             }
+        }
+        if !model.arrangementAvailable && !model.displaysMirrored && !links.isEmpty {
+            notes.append("显示器状态尚未同步，暂时无法摆放。请确认所有屏幕都已唤醒。")
         }
         if model.displaysMirrored { notes.append("正在镜像显示，摆放功能已停用。") }
         return notes
@@ -209,13 +217,13 @@ struct CrossingPane: View {
                                             busy: model.arranging, hinting: model.needsArrangementHint,
                                             onPreview: model.preview, onApply: model.apply, onCancel: model.cancelArrangement,
                                             onCommitStep: model.commitPendingStep,
-                                            onStep: model.step, editor: positionEditor)
+                                            onStep: model.step, position: model.position, editor: positionEditor)
                         // What the last move came to when not as asked, and what kind of build this is.
                         if let notice = model.arrangementNotice {
                             Text(notice).font(.caption).foregroundStyle(.orange)
                         }
                         if model.rehearsal {
-                            Text("模拟：松手不会改动系统排列，也不保存。").font(.caption).foregroundStyle(.orange)
+                            Text("模拟模式下不会更改系统排列，设置也不会带到正常模式。").font(.caption).foregroundStyle(.orange)
                         }
                         if !links.isEmpty {
                             ForEach(arrangementNotes, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
@@ -249,14 +257,18 @@ struct CrossingPane: View {
                         }
                         .help("撤销上一步")
                         .disabled(!model.canUndoArrangement || model.arranging)
-                        Button { restoreAsked = true } label: {
+                        Button {
+                            model.beginRestoreConfirmation()
+                            restoreAsked = true
+                        } label: {
                             Label("恢复到打开设置时", systemImage: "clock.arrow.circlepath").labelStyle(.iconOnly)
                         }
                         .help("恢复到打开设置时")
                         .disabled(!model.canRestoreOpeningArrangement || model.arranging)
                         Spacer()
-                        if let main = model.mainID, !offsetLinks.isEmpty {
+                        if let main = model.mainID, !offsetLinks.isEmpty, model.arrangementAvailable {
                             Button("偏移校准…") { model.showsOffsetCalibration.toggle() }
+                                .disabled(model.arranging || model.rehearsal || model.candidate != nil)
                                 .popover(isPresented: $model.showsOffsetCalibration) {
                                     offsetCalibration(main: main)
                                 }
@@ -267,6 +279,9 @@ struct CrossingPane: View {
                     .confirmationDialog("恢复到本次打开设置时的屏幕排列和校准？", isPresented: $restoreAsked) {
                         Button("恢复") { model.restoreOpeningArrangement() }
                         Button("取消", role: .cancel) {}
+                    }
+                    .onChange(of: restoreAsked) { open in
+                        if !open { model.endRestoreConfirmation() }
                     }
                     Toggle("在屏幕上显示对齐线", isOn: $model.showGuides).toggleStyle(.switch)
                     Toggle(isOn: $model.config.correctCursor) {

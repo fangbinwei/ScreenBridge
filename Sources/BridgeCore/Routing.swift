@@ -120,7 +120,10 @@ public struct BridgeConfiguration: Codable, Equatable {
     }
     /// Whether a typed value differs from one a field shows to one decimal. Rounding for
     /// display must not read back as an edit.
-    public static func sameAsShown(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.075 }
+    public static func sameAsShown(_ a: Double, _ b: Double) -> Bool {
+        // At most half a displayed unit, allowing both representations of a tie.
+        abs(a - b) <= 0.05 + 1e-10
+    }
     private struct Legacy: Decodable {
         let leftID: String, rightID: String
         let leftHeight: Double, rightHeight: Double

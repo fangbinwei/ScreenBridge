@@ -64,6 +64,155 @@ final class ArrangementModelTests: XCTestCase {
         settle(model)
     }
 
+    func testCancelDuringWriteDiscardsQueuedClicks() throws {
+        desk.acceptWrites = true
+        let m = model()
+        let drag = try XCTUnwrap(m.drags["right"]).get()
+        m.step(drag, by: 1)
+        XCTAssertTrue(m.commitPendingStep())
+        let accepted = desk.read()
+        m.step(drag, by: 12)
+        m.cancelArrangement()
+        settle(m)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.65))
+        settle(m)
+        XCTAssertEqual(desk.writes, 1, "canceled follow-up must not be sent to macOS")
+        XCTAssertEqual(accepted, desk.read())
+    }
+
+    func testSwitchingTabsCancelsStepWithoutClearingHistory() throws {
+        desk.acceptWrites = true
+        let m = model()
+        m.settingsOpened()
+        m.crossingVisible = true
+        let start = desk.read()
+        try move(m, by: 10)
+        m.step(try XCTUnwrap(m.drags["right"]).get(), by: 1)
+        m.crossingVisible = false
+        XCTAssertNil(m.candidate)
+        XCTAssertFalse(m.canShowGuides)
+        XCTAssertFalse(m.commitPendingStep())
+        m.crossingVisible = true
+        XCTAssertTrue(m.canUndoArrangement)
+        m.undoArrangement()
+        settle(m)
+        XCTAssertEqual(desk.read(), start)
+        XCTAssertEqual(desk.writes, 2)
+    }
+
+    func testStepThenTypeOtherDisplay() throws {
+        desk.acceptWrites = true
+        desk.displays.append(Display(id: "left", number: 0, name: "Left",
+            bounds: CGRect(x: -1512, y: 446, width: 1512, height: 982), size: PhysicalSize(width: 301, height: 196)))
+        let m = model()
+        let right = try XCTUnwrap(m.drags["right"]).get()
+        let left = try XCTUnwrap(m.drags["left"]).get()
+        m.step(right, by: 1)
+        XCTAssertFalse(m.arranging)
+        m.apply(m.router.plan(left, to: left.position(centerOffset: 55)))
+        settle(m)
+        let current = try XCTUnwrap(m.drags["left"]).get()
+        XCTAssertEqual(current.centerOffset(at: m.position(of: current)), 55, accuracy: 0.05)
+        XCTAssertEqual(desk.writes, 2)
+    }
+
+    func testExternalValidRearrangementDuringWrite() throws {
+        desk.acceptWrites = true
+        let m = model()
+        let right = try XCTUnwrap(m.drags["right"]).get()
+        m.step(right, by: 1)
+        XCTAssertTrue(m.commitPendingStep())
+        let d = desk.displays[1]
+        desk.displays[1] = Display(id: d.id, number: d.number, name: d.name,
+            bounds: CGRect(x: 0, y: 1100, width: d.bounds.width, height: d.bounds.height), size: d.size)
+        m.reloadDisplays()
+        settle(m)
+        XCTAssertEqual(desk.writes, 1, "valid external change from right to below should not be overwritten")
+        XCTAssertEqual(desk.displays[1].bounds.origin, CGPoint(x: 0, y: 1100))
+    }
+
+    func testOffsetAndResetInLoopAreUndoable() throws {
+        let frames = [CGRect(x: 0, y: 0, width: 2000, height: 1100), CGRect(x: 2000, y: 0, width: 2000, height: 1100),
+                      CGRect(x: 0, y: 1100, width: 2000, height: 1100), CGRect(x: 2000, y: 1100, width: 2000, height: 1100)]
+        desk.displays = frames.enumerated().map { i, frame in
+            Display(id: i == 0 ? "main" : String(i), number: 0, name: String(i), bounds: frame,
+                    size: PhysicalSize(width: 595, height: 335))
+        }
+        let m = model()
+        m.settingsOpened()
+        let id = try XCTUnwrap(m.links.first).id
+        XCTAssertTrue(m.setOffset(7, link: id))
+        XCTAssertTrue(m.canUndoArrangement)
+        XCTAssertTrue(m.canRestoreOpeningArrangement)
+        m.resetPair(id)
+        XCTAssertNil(m.config.pairs[id])
+        XCTAssertFalse(m.canRestoreOpeningArrangement)
+        m.undoArrangement()
+        XCTAssertEqual(m.config.pairs[id]?.offset, 7)
+        m.restoreOpeningArrangement()
+        XCTAssertNil(m.config.pairs[id])
+        XCTAssertEqual(desk.writes, 0)
+    }
+
+    func testRestoreSheetHoldsPendingStepUntilDecision() throws {
+        desk.acceptWrites = true
+        let m = model()
+        let start = desk.read()
+        try move(m, by: 12)
+        let drag = try XCTUnwrap(m.drags["right"]).get()
+        m.step(drag, by: 1)
+        m.beginRestoreConfirmation()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        XCTAssertEqual(desk.writes, 1)
+        XCTAssertFalse(m.arranging)
+        m.restoreOpeningArrangement()
+        m.endRestoreConfirmation()
+        settle(m)
+        XCTAssertEqual(desk.read(), start)
+        XCTAssertEqual(desk.writes, 2)
+        XCTAssertFalse(m.canRestoreOpeningArrangement)
+    }
+
+    func testDismissingRestoreSheetKeepsEditedValue() throws {
+        desk.acceptWrites = true
+        let m = model()
+        try move(m, by: 10)
+        let drag = try XCTUnwrap(m.drags["right"]).get()
+        m.step(drag, by: 1)
+        m.beginRestoreConfirmation()
+        m.endRestoreConfirmation()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.6))
+        settle(m)
+        XCTAssertEqual(desk.writes, 2)
+        XCTAssertTrue(m.canRestoreOpeningArrangement)
+    }
+
+    func testClosedSettingsHideGuidesEvenWithWriteInFlight() throws {
+        desk.acceptWrites = true
+        let m = model()
+        m.settingsOpened()
+        m.crossingVisible = true
+        XCTAssertTrue(m.canShowGuides)
+        m.step(try XCTUnwrap(m.drags["right"]).get(), by: 1)
+        m.settingsClosed()
+        XCTAssertTrue(m.arranging)
+        XCTAssertFalse(m.canShowGuides)
+        settle(m)
+        XCTAssertFalse(m.canShowGuides)
+    }
+
+    func testRehearsalNeverWritesToLivePreferences() throws {
+        let original = try JSONEncoder().encode(BridgeConfiguration())
+        settings.set(original, forKey: "configuration")
+        let m = Model(arranger: desk, rehearsal: true, defaults: settings, readDisplays: { [desk] in desk.displays })
+        m.config.correctCursor.toggle()
+        m.showMenuBarIcon = false
+        m.saveAndApply()
+        XCTAssertEqual(settings.data(forKey: "configuration"), original)
+        XCTAssertNil(settings.object(forKey: "showMenuBarIcon"))
+        XCTAssertEqual(desk.writes, 0)
+    }
+
     func testUndoStepsWithinWindowAndRefusal() throws {
         let model = model()
         desk.acceptWrites = true
@@ -326,6 +475,9 @@ final class ArrangementModelTests: XCTestCase {
         current.step(right, by: 1)
         current.step(left, by: -1)
         XCTAssertEqual(current.position(of: left), position - 1, accuracy: 0.001)
+        let preview = try XCTUnwrap(current.previewRouter)
+        XCTAssertEqual(preview.position(of: left), current.position(of: left), accuracy: 0.001)
+        XCTAssertEqual(preview.position(of: right), current.position(of: right), accuracy: 0.001)
         XCTAssertEqual(desk.writes, 1)
         settle(current)
         current.commitPendingStep()
@@ -401,9 +553,9 @@ final class ArrangementModelTests: XCTestCase {
         let engine = CursorEngine()
         let before = engine.cornerEpoch
         XCTAssertTrue(engine.acceptsCorner(from: before))
-        engine.passthrough = true
+        XCTAssertTrue(engine.setPassthrough(true))
         XCTAssertFalse(engine.acceptsCorner(from: engine.cornerEpoch))
-        engine.passthrough = false
+        XCTAssertTrue(engine.setPassthrough(false))
         XCTAssertFalse(engine.acceptsCorner(from: before))
         XCTAssertTrue(engine.acceptsCorner(from: engine.cornerEpoch))
     }
@@ -420,6 +572,18 @@ final class ArrangementModelTests: XCTestCase {
         XCTAssertEqual(desk.writes, 1)
         XCTAssertNil(draft.finish(center: center, locale: .current))
         XCTAssertNil(draft.text)
+    }
+
+    func testExplicitZeroAndAdjacentDisplayedTenthsAreAccepted() {
+        let locale = Locale(identifier: "en_US")
+        for center in [0.06, -0.06, 0.074, -0.074] {
+            var draft = PositionDraft(text: "0")
+            XCTAssertEqual(draft.finish(center: center, locale: locale), 0)
+        }
+        var draft = PositionDraft(text: "10.1")
+        XCTAssertEqual(draft.finish(center: 10.04, locale: locale), 10.1)
+        draft.text = "10"
+        XCTAssertEqual(draft.finish(center: 10.06, locale: locale), 10)
     }
 
     func testPositionEntryHandlesDecimalsAndDiscardsInvalidOrUnchangedInput() {

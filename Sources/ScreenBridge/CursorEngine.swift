@@ -27,14 +27,14 @@ final class CursorEngine {
     }
 
     /// True while the display arrangement is being changed: pointer events pass untouched
-    /// and corner actions already queued are dropped. The setter returns once the event
-    /// thread is past any placement, so none can land in an arrangement that is moving.
-    var passthrough = false {
-        didSet {
-            guard passthrough != oldValue else { return }
-            if passthrough { cornerEpoch &+= 1 }
-            session?.passthrough(passthrough, epoch: cornerEpoch)
-        }
+    /// and corner actions already queued are dropped. Only proceed with a write if the event
+    /// thread confirms that it has finished any placement in time.
+    private(set) var passthrough = false
+    func setPassthrough(_ on: Bool) -> Bool {
+        guard passthrough != on else { return true }
+        passthrough = on
+        if on { cornerEpoch &+= 1 }
+        return session?.passthrough(on, epoch: cornerEpoch) ?? true
     }
 
     func start() -> Bool {
@@ -192,10 +192,10 @@ private final class CursorSession {
 
     /// Stop routing (true) or take it up again (false) on the event thread. Waits for
     /// the switch, half a second at most, so the caller knows no placement is under way.
-    func passthrough(_ on: Bool, epoch: UInt64) {
+    func passthrough(_ on: Bool, epoch: UInt64) -> Bool {
         let switched = DispatchSemaphore(value: 0)
         lifecycle.lock()
-        guard let loop, !stopping else { lifecycle.unlock(); return }
+        guard let loop, !stopping else { lifecycle.unlock(); return false }
         CFRunLoopPerformBlock(loop, CFRunLoopMode.commonModes.rawValue) { [self] in
             passing = on
             cornerEpoch = epoch
@@ -207,7 +207,7 @@ private final class CursorSession {
         }
         CFRunLoopWakeUp(loop)
         lifecycle.unlock()
-        _ = switched.wait(timeout: .now() + 0.5)
+        return switched.wait(timeout: .now() + 0.5) == .success
     }
 
     /// Forget a placement or burst that may describe a previous layout or a lost

@@ -43,6 +43,7 @@ struct CrossingDiagramView<Editor: View>: View {
     let onCommitStep: () -> Bool
     /// One arrow key or VoiceOver adjustment, in millimeters along the display's seam.
     let onStep: (ArrangementDrag, Double) -> Void
+    let position: (ArrangementDrag) -> Double
     /// Shown after pressing a display, independent of which one has the keyboard.
     let editor: (ArrangementDrag) -> Editor
     @State private var revealed: Set<String> = []
@@ -269,8 +270,7 @@ struct CrossingDiagramView<Editor: View>: View {
                 if (note.object as? NSWindow)?.contentViewController is SettingsTabs {
                     pinnedEditor = nil
                     revealed.removeAll()
-                    _ = onCommitStep()
-                    interrupt()
+                    interrupt(cancel: false)
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in interrupt() }
@@ -393,7 +393,7 @@ struct CrossingDiagramView<Editor: View>: View {
     /// Something took the drag away while the button may still be down (the window
     /// closed, another app came forward, the displays changed, ESC): the rest of that
     /// press moves nothing, and no move is left half made or waiting to be applied.
-    private func interrupt() {
+    private func interrupt(cancel: Bool = true) {
         if dragging || moving != nil { interrupted = dragStart }
         // The window may be gone from under the pointer without a word: no hand is
         // left on the cursor, and none comes back until the pointer moves over the picture.
@@ -402,7 +402,7 @@ struct CrossingDiagramView<Editor: View>: View {
         endDrag()
         endMove()
         show(.none)
-        onCancel()
+        if cancel { onCancel() }
     }
 
     // MARK: Dragging a display
@@ -464,8 +464,7 @@ struct CrossingDiagramView<Editor: View>: View {
     }
     /// Where a display is against its parent, in words.
     private func positionText(_ drag: ArrangementDrag) -> String {
-        let position = candidate?.drag.screen == drag.screen ? candidate?.position ?? .nan : router.position(of: drag)
-        let center = drag.centerOffset(at: position)
+        let center = drag.centerOffset(at: position(drag))
         guard center.isFinite, abs(center) >= 0.05 else { return "中心对齐" }
         let amount = abs(center).formatted(.number.precision(.fractionLength(0...1)))
         return "中心\(drag.vertical ? (center > 0 ? "靠右" : "靠左") : (center > 0 ? "低" : "高")) \(amount) 毫米"
@@ -481,7 +480,9 @@ struct CrossingDiagramView<Editor: View>: View {
             case .down: nudge(0, 0.01)
             case .left: nudge(-0.01, 0)
             case .right: nudge(0.01, 0)
-            case .escape: return false
+            case .escape:
+                guard candidate != nil else { return false }
+                onCancel()
             }
             return true
         }

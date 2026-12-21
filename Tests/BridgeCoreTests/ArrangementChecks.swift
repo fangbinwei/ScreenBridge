@@ -441,6 +441,14 @@ func runArrangementChecks() -> Int {
         expect(transaction.begin(), "begins")
         expect(polls(transaction, 3).last == .different, "beside the main display, but not where asked")
     }
+    check("A new valid topology just before rollback is preserved") {
+        let (transaction, fake) = makeTransaction()
+        let below = placed(deskNow, ["dell": CGPoint(x: 0, y: 1152)])
+        fake.react = { _, _ in [apart, apart, apart, below] }
+        expect(transaction.begin(), "begins")
+        expect(polls(transaction, 3).last == .external, "the new arrangement connects all displays")
+        expect(fake.writes.count == 1, "do not overwrite the new arrangement")
+    }
     check("A result that leaves displays apart is rolled back once") {
         let (transaction, fake) = makeTransaction()
         fake.react = { origins, displays in [fake.writes.count == 1 ? apart : placed(displays, origins)] }
