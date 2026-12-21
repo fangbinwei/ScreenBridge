@@ -72,12 +72,17 @@ extension ScreenRouter {
         guard !branch.contains(main) else { return .failure(.loop) }
 
         let before = Set(links.map(\.id))
+        // On a Retina/rotated pair Quartz rounded four shared points to corner
+        // contact, but kept eight. Don't trap an existing narrower seam there.
+        let minimumShared = min(8, seam.sharedEnd - seam.sharedStart)
         func legal(_ shift: Int) -> Bool {
             let moved = moving(branch, by: shift, vertical: seam.vertical)
             let now = Topology.links(moved)
             let ids = Set(now.map(\.id))
             guard ids == before else { return false }
-            guard let dragged = now.first(where: { $0.id == seam.id }), Self.overlapsPhysically(dragged) else { return false }
+            guard let dragged = now.first(where: { $0.id == seam.id }),
+                  dragged.sharedEnd - dragged.sharedStart >= minimumShared,
+                  Self.overlapsPhysically(dragged) else { return false }
             for (index, a) in moved.enumerated() {
                 for b in moved[(index + 1)...] {
                     let common = a.bounds.intersection(b.bounds)

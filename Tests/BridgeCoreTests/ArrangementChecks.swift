@@ -56,13 +56,13 @@ func runArrangementChecks() -> Int {
         if let dell = drag(router, "dell", main: "main") {
             expect(dell.parent == "main" && dell.link == "h:main:dell" && !dell.vertical, "the DELL hangs off the main display")
             expect(dell.branch == ["dell"], "only the DELL moves, got \(dell.branch)")
-            expect(dell.range == -1534...1534, "got \(dell.range)")
+            expect(dell.range == -1528...1528, "got \(dell.range)")
             XCTAssertEqual(dell.parentLength, 335)
             XCTAssertEqual(dell.childLength, 597)
         }
         if let mac = drag(router, "mac", main: "main") {
             expect(mac.link == "h:mac:main" && mac.parent == "main", "the MacBook is the seam's first display")
-            expect(mac.range == -1065...1065, "got \(mac.range)")
+            expect(mac.range == -1059...1059, "got \(mac.range)")
         }
         expect(refusal(router, "main", main: "main") == .main, "the main display stays")
     }
@@ -72,7 +72,7 @@ func runArrangementChecks() -> Int {
         expect(tree.map(\.screen) == ["b", "c"] && tree.map(\.parent) == ["m", "b"], "placed in the order they are reached")
         if let b = drag(router, "b", main: "m") {
             expect(b.branch == ["b", "c"], "got \(b.branch)")
-            expect(b.range == -998...898, "got \(b.range)")
+            expect(b.range == -992...892, "got \(b.range)")
         }
         if let c = drag(router, "c", main: "m") {
             expect(c.parent == "b" && c.branch == ["c"], "the far display slides along the middle one")
@@ -87,11 +87,11 @@ func runArrangementChecks() -> Int {
             expect(e.parent == "b" && e.branch == ["e"], "the tail hangs off b")
             // At 100 its corner meets d's. One point further its left side would run along
             // d's right side for a point, which Topology.links does not see.
-            expect(e.range == -698...100, "got \(e.range)")
+            expect(e.range == -692...100, "got \(e.range)")
         }
     }
     check("Two neighbors on one edge stop short of each other") {
-        if let r1 = drag(on(split), "r1", main: "m") { expect(r1.range == -498...98, "got \(r1.range)") }
+        if let r1 = drag(on(split), "r1", main: "m") { expect(r1.range == -492...98, "got \(r1.range)") }
     }
     check("A display that only touches at a corner is not part of it") {
         let router = on([main, node("diagonal", 2048, 1152, 1080, 1920, 336, 597)])
@@ -197,9 +197,9 @@ func runArrangementChecks() -> Int {
         let router = on(desk)
         guard let dell = drag(router, "dell", main: "main") else { return }
         let far = router.plan(dell, to: 5000)
-        expect(far.clamped && far.shift == 1534 && far.shortEdge, "got shift \(far.shift)")
+        expect(far.clamped && far.shift == 1528 && far.shortEdge, "got shift \(far.shift)")
         expect(abs(far.offset) < 1e-9, "no offset papers over the rest, got \(far.offset)")
-        expect(router.plan(dell, to: -5000).shift == -1534, "the other boundary")
+        expect(router.plan(dell, to: -5000).shift == -1528, "the other boundary")
     }
     check("Between two points it stays where it is, or takes the nearer one") {
         let router = on(desk)
@@ -211,6 +211,25 @@ func runArrangementChecks() -> Int {
             expect(plan.shift == shift, "\(target) should give \(shift), got \(plan.shift)")
             expect(!plan.changesNothing, "\(target) is a real move")
         }
+    }
+    check("A drag leaves room for macOS to keep the seam instead of snapping to a corner") {
+        for (screens, parent, child) in [(desk, "main", "dell"), (stack, "top", "bottom")] {
+            let router = on(screens)
+            guard let found = drag(router, child, main: parent) else { return }
+            for target in [-5000.0, 5000.0] {
+                let plan = router.plan(found, to: target)
+                let moved = router.applying(plan)
+                let edge = moved.links.first { $0.id == found.link }
+                expect(plan.shortEdge && plan.clamped, "the limit still allows a short seam")
+                expect(edge.map { $0.sharedEnd - $0.sharedStart } == 8, "retain eight points on either end")
+            }
+        }
+    }
+    check("An existing four-point seam can grow but cannot be shortened further") {
+        let router = on([main, node("s", 2048, 1148, 1080, 1920, 336, 597)])
+        guard let narrow = drag(router, "s", main: "main") else { return }
+        expect(narrow.range.upperBound == 0 && narrow.range.lowerBound < -4, "can slide back into range")
+        expect(router.plan(narrow, to: 5000).changesNothing, "never reduce an already narrow overlap")
     }
     check("A seam that is already short can still be adjusted") {
         let router = on([node("m", 0, 0, 2000, 1000, 500, 250), node("s", 2000, 950, 1000, 800, 250, 200)])
