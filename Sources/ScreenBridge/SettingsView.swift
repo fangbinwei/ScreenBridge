@@ -53,6 +53,50 @@ struct GeneralPane: View {
     }
 }
 
+/// A numeric TextField publishes each valid prefix. Keep partial input local so
+/// typing "120" cannot submit separate display moves for 1, 12 and 120 mm.
+struct PositionDraft {
+    var text: String?
+
+    mutating func finish(center: Double, locale: Locale) -> Double? {
+        defer { text = nil }
+        guard let text else { return nil }
+        let number = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: locale.decimalSeparator ?? ".", with: ".")
+        guard number.allSatisfy({ $0.isNumber || ".+-".contains($0) }),
+              let value = Double(number), value.isFinite,
+              !BridgeConfiguration.sameAsShown(value, center) else { return nil }
+        return value
+    }
+}
+
+private struct PositionField: View {
+    let center: Double
+    let drag: ArrangementDrag
+    let focus: FocusState<String?>.Binding
+    let apply: (Double) -> Void
+    @Environment(\.locale) private var locale
+    @State private var draft = PositionDraft()
+
+    private func finish() {
+        if let value = draft.finish(center: center, locale: locale) { apply(value) }
+    }
+
+    var body: some View {
+        let formatted = center.formatted(.number.locale(locale).grouping(.never).precision(.fractionLength(0...1)))
+        TextField("位置", text: Binding(get: { draft.text ?? formatted }, set: { draft.text = $0 }))
+            .textFieldStyle(.roundedBorder).labelsHidden()
+            .frame(width: 64).multilineTextAlignment(.trailing)
+            .focused(focus, equals: drag.link)
+            .onSubmit { finish() }
+            .onChange(of: focus.wrappedValue) { if $0 != drag.link { finish() } }
+            .onChange(of: drag) { _ in draft.text = nil }
+            .onDisappear { draft.text = nil }
+            .onExitCommand { draft.text = nil; focus.wrappedValue = nil }
+            .help(drag.vertical ? "正数：这块屏的中心更靠右" : "正数：这块屏的中心更低")
+    }
+}
+
 /// 跨屏: the correction switch with a to-scale picture of the displays, in which a
 /// neighbor is dragged to where it sits on the desk, and one row per seam between
 /// displays: where the neighbor is against its parent (or, for a display that cannot be
@@ -69,7 +113,6 @@ struct CrossingPane: View {
     @State private var refused: String?
     /// The seam whose last typed position lay beyond what the arrangement allows.
     @State private var clamped: (link: String, position: Double)?
-    @State private var fieldRevision: [String: Int] = [:]
     @State private var restoreAsked = false
     /// This pane is the selected one (it stays so while its window is closed).
     @State private var shown = false
@@ -343,26 +386,15 @@ struct CrossingPane: View {
         // "+ 0" turns a negative zero into zero, which a field would show as "-0".
         let center = drag.centerOffset(at: model.position(of: drag)) + 0
         let centered = abs(center) < 0.05
-        let value = Binding(get: { center }, set: { typed in
-            // A field that only lost focus changes nothing.
-            guard typed.isFinite, !BridgeConfiguration.sameAsShown(typed, center) else { return }
-            let plan = model.router.plan(drag, to: drag.position(centerOffset: typed))
-            // Said for as long as the display stays where that stopped it.
-            clamped = plan.clamped ? (link.id, plan.position) : nil
-            // At the limit there is no change in the bound value to reformat the field.
-            if plan.clamped && plan.changesNothing { fieldRevision[link.id, default: 0] += 1 }
-            model.apply(plan)
-        })
         let toCenter = model.router.plan(drag, to: drag.snapPosition(.center))
         let estimated = model.displays.contains { ($0.id == drag.screen || $0.id == drag.parent) && unreliable($0) }
         LabeledContent {
             HStack(spacing: 6) {
-                TextField("位置", value: value, format: .number.precision(.fractionLength(0...1)))
-                    .textFieldStyle(.roundedBorder).labelsHidden()
-                    .frame(width: 64).multilineTextAlignment(.trailing)
-                    .focused($editing, equals: link.id)
-                    .id(fieldRevision[link.id] ?? 0)
-                    .help(drag.vertical ? "正数：这块屏的中心更靠右" : "正数：这块屏的中心更低")
+                PositionField(center: center, drag: drag, focus: $editing) { typed in
+                    let plan = model.router.plan(drag, to: drag.position(centerOffset: typed))
+                    clamped = plan.clamped ? (link.id, plan.position) : nil
+                    model.apply(plan)
+                }
                 Stepper("位置", onIncrement: { clamped = nil; model.step(drag, by: 1) },
                         onDecrement: { clamped = nil; model.step(drag, by: -1) }).labelsHidden()
                 Text("mm").foregroundStyle(.secondary)

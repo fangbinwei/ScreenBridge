@@ -69,6 +69,10 @@ struct DiagramPainter {
         func text(_ string: String, color: Color, size: CGFloat = 10, weight: Font.Weight = .regular) -> Text {
             Text(string).font(.system(size: size, weight: weight)).foregroundColor(color)
         }
+        // Reserve text as we draw. On a small display, a label above the
+        // frame can land exactly where a short seam puts a guide number.
+        var occupied: [CGRect] = []
+        func clear(_ box: CGRect) -> Bool { !occupied.contains { $0.intersects(box) } }
         // Screens.
         for screen in diagram.screens {
             guard let frame = frames[screen.id] else { continue }
@@ -92,13 +96,13 @@ struct DiagramPainter {
             let half = min(room / 2, layout.size.width / 2)
             let x = min(max(frame.midX, half), layout.size.width - half)
             let y = max(0, min(top, layout.size.height - space))
+            occupied.append(CGRect(x: x - half, y: y, width: 2 * half, height: space))
             context.draw(text(label, color: .secondary), at: CGPoint(x: x, y: y + 9), anchor: .center)
             let size = "\(Int(screen.frame.width.rounded()))×\(Int(screen.frame.height.rounded())) mm"
             context.draw(text(size, color: .secondary), at: CGPoint(x: x, y: y + 21), anchor: .center)
         }
         let conflicting = Set(diagram.seams.filter(\.conflicting).map(\.id))
         // Guide lines, their connectors across each seam, and how far off level they land.
-        var numberFrames: [CGRect] = []
         for line in diagram.lines {
             guard let frame = frames[line.screen], let screen = diagram.screens.first(where: { $0.id == line.screen }) else { continue }
             let color = AlignmentGuides.colors[line.index % AlignmentGuides.colors.count]
@@ -120,8 +124,8 @@ struct DiagramPainter {
                 // At the limit several guides can share a single pixel. Keep the
                 // lines, but only draw numbers with room to read them.
                 let box = CGRect(x: label.x - 5, y: label.y - 7, width: 10, height: 14)
-                guard !numberFrames.contains(where: { $0.intersects(box) }) else { continue }
-                numberFrames.append(box)
+                guard clear(box) else { continue }
+                occupied.append(box)
                 layer.draw(text("\(line.index + 1)", color: color, weight: .bold), at: label, anchor: .center)
                 continue
             }
@@ -149,8 +153,14 @@ struct DiagramPainter {
             let label = line.vertical
                 ? CGPoint(x: at + 4, y: after ? frame.maxY - 8 : frame.minY + 8)
                 : CGPoint(x: after ? frame.maxX - 4 : frame.minX + 4, y: at - 6)
-            layer.draw(text(Self.deviationText(line.deviation, vertical: line.vertical), color: color),
-                       at: label, anchor: line.vertical ? .leading : (after ? .trailing : .leading))
+            let value = layer.resolve(text(Self.deviationText(line.deviation, vertical: line.vertical), color: color))
+            let extent = value.measure(in: CGSize(width: 200, height: 40))
+            let trailing = !line.vertical && after
+            let box = CGRect(x: trailing ? label.x - extent.width : label.x, y: label.y - extent.height / 2,
+                             width: extent.width, height: extent.height)
+            guard clear(box) else { continue }
+            occupied.append(box)
+            layer.draw(value, at: label, anchor: trailing ? .trailing : .leading)
         }
         // Base points, and a seam that disagrees with the rest of a loop.
         for seam in diagram.seams {
@@ -175,9 +185,18 @@ struct DiagramPainter {
             let seen = frame.intersection(view)
             let middle = seen.isNull ? CGPoint(x: frame.midX, y: frame.midY) : CGPoint(x: seen.midX, y: seen.midY)
             let width = extent.width + 10, height = extent.height + 4
-            let box = CGRect(x: min(max(middle.x - width / 2, view.minX), max(view.maxX - width, view.minX)),
+            var box = CGRect(x: min(max(middle.x - width / 2, view.minX), max(view.maxX - width, view.minX)),
                              y: min(max(middle.y - height / 2, view.minY), max(view.maxY - height, view.minY)),
                              width: width, height: height)
+            if !clear(box), !seen.isNull {
+                let alternatives = [
+                    CGRect(x: box.minX, y: seen.maxY - height - 4, width: width, height: height),
+                    CGRect(x: box.minX, y: seen.minY + 4, width: width, height: height),
+                    CGRect(x: seen.maxX - width - 4, y: box.minY, width: width, height: height),
+                    CGRect(x: seen.minX + 4, y: box.minY, width: width, height: height)
+                ]
+                box = alternatives.first { seen.contains($0) && clear($0) } ?? box
+            }
             context.fill(Path(roundedRect: box, cornerRadius: 4), with: .color(.accentColor))
             context.draw(label, at: CGPoint(x: box.midX, y: box.midY), anchor: .center)
         }

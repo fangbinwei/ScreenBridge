@@ -141,4 +141,29 @@ final class ArrangementModelTests: XCTestCase {
         XCTAssertFalse(engine.acceptsCorner(from: before))
         XCTAssertTrue(engine.acceptsCorner(from: engine.cornerEpoch))
     }
+
+    func testPositionEntryCommitsOnlyTheFinalValueOnce() throws {
+        let model = model()
+        let drag = try XCTUnwrap(model.drags["right"]).get()
+        let center = drag.centerOffset(at: model.position(of: drag))
+        var draft = PositionDraft()
+        for prefix in ["1", "12", "120"] { draft.text = prefix }
+        let typed = try XCTUnwrap(draft.finish(center: center, locale: Locale(identifier: "en_US")))
+        XCTAssertEqual(typed, 120)
+        model.apply(model.router.plan(drag, to: drag.position(centerOffset: typed)))
+        XCTAssertEqual(desk.writes, 1)
+        XCTAssertNil(draft.finish(center: center, locale: .current))
+        XCTAssertNil(draft.text)
+    }
+
+    func testPositionEntryHandlesDecimalsAndDiscardsInvalidOrUnchangedInput() {
+        let locale = Locale(identifier: "de_DE")
+        var draft = PositionDraft(text: " -12,5 ")
+        XCTAssertEqual(draft.finish(center: 0, locale: locale), -12.5)
+        for input in ["", "-", "12mm", "0xFF", "nan", "1.2.3", "12,3"] {
+            draft.text = input
+            XCTAssertNil(draft.finish(center: 12.32, locale: locale))
+            XCTAssertNil(draft.text)
+        }
+    }
 }
