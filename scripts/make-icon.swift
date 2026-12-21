@@ -9,34 +9,41 @@ let iconset = root.appendingPathComponent(".build/AppIcon.iconset")
 try? FileManager.default.removeItem(at: iconset)
 try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
 
-func rounded(_ rect: CGRect, _ radius: CGFloat) -> CGPath {
-    CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+func color(_ rgb: Int) -> CGColor {
+    CGColor(srgbRed: CGFloat(rgb >> 16) / 255,
+            green: CGFloat((rgb >> 8) & 255) / 255,
+            blue: CGFloat(rgb & 255) / 255, alpha: 1)
 }
-/// The artwork in a 100×100 box (y down), scaled into `rect`. At small pixel sizes the
-/// frames get thicker, so they survive being a pixel or two wide.
-func artwork(in rect: NSRect, pixels: Int) {
-    guard let context = NSGraphicsContext.current?.cgContext else { return }
-    let small = pixels <= 64
+
+let ink = color(0x17191e)
+let paper = color(0xfffaf0)
+
+/// The same 46 × 40 drawing as the website's brandmark. Use a little more
+/// of the tile for the two smallest sizes so their bezels stay legible.
+func artwork(in body: CGRect, pixels: Int, context: CGContext) {
+    let small = pixels <= 32
+    let unit = body.width * (small ? 0.88 : 0.82) / 46
     context.saveGState()
-    context.translateBy(x: rect.minX, y: rect.maxY)
-    context.scaleBy(x: rect.width / 100, y: -rect.height / 100)
+    context.translateBy(x: body.midX - 23 * unit, y: body.midY + 20 * unit)
+    context.scaleBy(x: unit, y: -unit)
+    context.setLineWidth(pixels == 16 ? 3.8 : small ? 2.9 : 2.6)
+    context.setStrokeColor(ink)
     context.setLineJoin(.round)
-    func fill(_ path: CGPath, _ color: CGColor) {
-        context.setFillColor(color); context.addPath(path); context.fillPath()
+    context.setLineCap(.round)
+
+    func display(_ frame: CGRect, radius: CGFloat, glass: CGColor, foot: CGFloat) {
+        let base = frame.maxY + (pixels == 16 ? 5 : 4)
+        context.move(to: CGPoint(x: frame.midX, y: frame.maxY))
+        context.addLine(to: CGPoint(x: frame.midX, y: base))
+        context.move(to: CGPoint(x: frame.midX - foot, y: base))
+        context.addLine(to: CGPoint(x: frame.midX + foot, y: base))
+        context.strokePath()
+        context.setFillColor(glass)
+        context.addPath(CGPath(roundedRect: frame, cornerWidth: radius, cornerHeight: radius, transform: nil))
+        context.drawPath(using: .fillStroke)
     }
-    /// A display: a light frame around a blue picture; the one in front has a stand.
-    func display(_ frame: CGRect, rim: CGFloat, shell: CGColor, glass: CGColor, stand: Bool) {
-        if stand {
-            fill(CGPath(rect: CGRect(x: frame.midX - 3.5, y: frame.maxY - 1, width: 7, height: 6), transform: nil), shell)
-            fill(rounded(CGRect(x: frame.midX - 9, y: frame.maxY + 4, width: 18, height: small ? 5 : 4), 2), shell)
-        }
-        fill(rounded(frame, 5), shell)
-        fill(rounded(frame.insetBy(dx: rim, dy: rim), max(1.5, 5 - rim)), glass)
-    }
-    display(CGRect(x: 6, y: 15, width: 56, height: 37), rim: small ? 4.5 : 3,
-            shell: CGColor(gray: 1, alpha: 0.72), glass: CGColor(red: 0.36, green: 0.58, blue: 0.86, alpha: 1), stand: false)
-    display(CGRect(x: 35, y: 38, width: 60, height: 40), rim: small ? 5 : 3.5,
-            shell: .white, glass: CGColor(red: 0.18, green: 0.38, blue: 0.73, alpha: 1), stand: true)
+    display(CGRect(x: 2, y: 3, width: 31, height: 23), radius: 5, glass: color(0x315ce9), foot: 7)
+    display(CGRect(x: 18, y: 14, width: 25, height: 19), radius: 4, glass: color(0xffcf4c), foot: 5.5)
     context.restoreGState()
 }
 
@@ -48,11 +55,20 @@ func render(_ pixels: Int) -> Data {
     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
     let scale = CGFloat(pixels) / 1024
     let body = NSRect(x: 100 * scale, y: 100 * scale, width: 824 * scale, height: 824 * scale)
-    let shape = NSBezierPath(roundedRect: body, xRadius: 185 * scale, yRadius: 185 * scale)
-    NSGradient(starting: NSColor(srgbRed: 0.26, green: 0.52, blue: 0.86, alpha: 1),
-               ending: NSColor(srgbRed: 0.14, green: 0.24, blue: 0.65, alpha: 1))!.draw(in: shape, angle: -90)
-    shape.addClip()
-    artwork(in: body.insetBy(dx: 90 * scale, dy: 90 * scale), pixels: pixels)
+    let context = NSGraphicsContext.current!.cgContext
+    let shape = CGPath(roundedRect: body, cornerWidth: 185 * scale, cornerHeight: 185 * scale, transform: nil)
+    context.saveGState()
+    context.setShadow(offset: CGSize(width: 0, height: -8 * scale), blur: 15 * scale,
+                      color: ink.copy(alpha: 0.17))
+    context.setFillColor(paper)
+    context.addPath(shape)
+    context.fillPath()
+    context.restoreGState()
+    context.setStrokeColor(ink.copy(alpha: 0.08)!)
+    context.setLineWidth(7 * scale)
+    context.addPath(shape)
+    context.strokePath()
+    artwork(in: body, pixels: pixels, context: context)
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!
 }
@@ -69,4 +85,5 @@ let process = Process()
 process.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
 process.arguments = ["-c", "icns", iconset.path, "-o", output.path]
 try process.run(); process.waitUntilExit()
-print(process.terminationStatus == 0 ? "Wrote \(output.path)" : "iconutil failed")
+guard process.terminationStatus == 0 else { exit(process.terminationStatus) }
+print("Wrote \(output.path)")
