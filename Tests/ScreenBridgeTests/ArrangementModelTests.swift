@@ -42,6 +42,24 @@ final class ArrangementModelTests: XCTestCase {
         Model(arranger: desk, rehearsal: false, defaults: settings, readDisplays: { [desk] in desk.displays })
     }
 
+    func testFineAdjustmentsStartCollapsedAndCorrectionRespectsSavedChoice() {
+        // Use the actual pixel aspect ratio for a trustworthy size reading.
+        let main = desk.displays[0]
+        desk.displays[0] = Display(id: main.id, number: main.number, name: main.name, bounds: main.bounds,
+                                   size: PhysicalSize(width: 600, height: 330))
+        let current = model()
+        XCTAssertTrue(current.displays.allSatisfy(\.sizeTrusted))
+        XCTAssertTrue(current.config.correctCursor)
+        XCTAssertFalse(current.showsFineAdjustments)
+        current.showsFineAdjustments = true
+        current.config.correctCursor = false
+        current.saveAndApply()
+        let reopened = model()
+        XCTAssertFalse(reopened.showsFineAdjustments)
+        XCTAssertFalse(reopened.config.correctCursor)
+        XCTAssertEqual(desk.writes, 0)
+    }
+
     func testDismissingHintOnlyConfirmsTheCurrentDisplaySet() {
         let current = model()
         XCTAssertTrue(current.needsArrangementHint)

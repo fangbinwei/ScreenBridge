@@ -24,6 +24,8 @@ final class Model: ObservableObject {
     /// 跨屏 lists every display's size because the user asked for it from 如何校准. Lasts
     /// until the settings window closes.
     @Published var sizesRequested = false
+    /// The diagram is the default. Millimeter controls are optional for this window.
+    @Published var showsFineAdjustments = false
     @Published var editingCornerZones = false { didSet { refreshCornerZones() } }
     /// System Settings' hot corners, re-read every 2 s, to warn about double triggers.
     @Published private(set) var systemCorners = HotCornerSupport.systemCorners()
