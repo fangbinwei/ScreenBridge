@@ -42,6 +42,23 @@ final class ArrangementModelTests: XCTestCase {
         Model(arranger: desk, rehearsal: false, defaults: settings, readDisplays: { [desk] in desk.displays })
     }
 
+    func testDismissingHintOnlyConfirmsTheCurrentDisplaySet() {
+        let current = model()
+        XCTAssertTrue(current.needsArrangementHint)
+        current.confirmArrangement()
+        XCTAssertFalse(current.needsArrangementHint)
+        XCTAssertFalse(model().needsArrangementHint)
+        desk.displays.append(Display(id: "left", number: 0, name: "Left",
+                                     bounds: CGRect(x: -1512, y: 446, width: 1512, height: 982),
+                                     size: PhysicalSize(width: 301, height: 196)))
+        current.reloadDisplays()
+        XCTAssertTrue(current.needsArrangementHint)
+        desk.displays.removeLast()
+        current.reloadDisplays()
+        XCTAssertFalse(current.needsArrangementHint)
+        XCTAssertEqual(desk.writes, 0)
+    }
+
     func testLateDisplaySizeCancelsPendingStep() throws {
         let model = model()
         let drag = try XCTUnwrap(model.drags["right"]).get()
@@ -87,7 +104,7 @@ final class ArrangementModelTests: XCTestCase {
         let recovered = model()
         XCTAssertNotNil(recovered.config.pairs["h:main:right"])
         XCTAssertFalse(recovered.needsArrangementHint)
-        XCTAssertFalse(model().hasNewDisplays)
+        XCTAssertFalse(model().needsArrangementHint)
         XCTAssertNil(settings.object(forKey: "arrangement.journal"))
         XCTAssertEqual(desk.writes, 0)
     }
@@ -97,7 +114,7 @@ final class ArrangementModelTests: XCTestCase {
                                          seam: .init(link: "h:main:right", origin: -117))
         settings.set(try JSONEncoder().encode(journal), forKey: "arrangement.journal")
         let recovered = model()
-        XCTAssertTrue(recovered.hasNewDisplays)
+        XCTAssertTrue(recovered.needsArrangementHint)
         XCTAssertNil(recovered.config.pairs["h:main:right"])
         XCTAssertNil(settings.object(forKey: "arrangement.journal"))
         XCTAssertEqual(desk.writes, 0)

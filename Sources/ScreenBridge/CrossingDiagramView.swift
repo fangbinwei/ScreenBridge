@@ -232,7 +232,10 @@ struct CrossingDiagramView: View {
             .frame(height: DiagramLayout.height)
             // A display alone has no seam: nothing is corrected and there is no reference point.
             .overlay(alignment: .bottomLeading) {
-                if !diagram.seams.isEmpty { Text("● 基准点").font(.caption2).foregroundStyle(.secondary) }
+                if !diagram.seams.isEmpty {
+                    Text("● 基准点").font(.caption2).foregroundStyle(.secondary)
+                        .help("黑点是两屏相接边缘的中点，用来换算跨屏落点，无需手动调整。")
+                }
             }
             .overlay(alignment: .topLeading) {
                 if !diagram.seams.isEmpty {

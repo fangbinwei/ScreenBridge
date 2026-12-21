@@ -67,7 +67,7 @@ final class Model: ObservableObject {
     /// shows what would happen.
     let rehearsal: Bool
     /// Where the `arrangement.*` keys live. A rehearsal has its own, so it never marks
-    /// the real displays as seen or arranged.
+    /// the real displays as arranged.
     private let arrangementStore: UserDefaults
     /// The move being dragged or stepped, or settling in the system; nil otherwise.
     @Published private(set) var candidate: ArrangementPlan?
@@ -99,8 +99,6 @@ final class Model: ObservableObject {
     @Published private(set) var hasOriginalArrangement = false
     /// These displays can be arranged and nobody has said they are: show the hint.
     @Published private(set) var needsArrangementHint = false
-    /// The hint is due and the 跨屏 pane has not been shown for these displays yet.
-    @Published private(set) var hasNewDisplays = false
     private var undo = ArrangementUndo()
     /// The arrangement and calibration before this app first changed them, by display
     /// set (`ArrangementSet.signature`): another mode or main display keeps its own.
@@ -114,10 +112,6 @@ final class Model: ObservableObject {
     /// Display sets the user has arranged, or said are already right.
     private var confirmed: Set<String> = [] {
         didSet { if confirmed != oldValue { arrangementStore.set(confirmed.sorted(), forKey: "arrangement.confirmed") } }
-    }
-    /// Display sets the 跨屏 pane has been shown for.
-    private var seen: Set<String> = [] {
-        didSet { if seen != oldValue { arrangementStore.set(seen.sorted(), forKey: "arrangement.seen") } }
     }
     /// The arrangement as read, with the calibration of the seams there are now.
     private func snapshot(of system: [ArrangedDisplay]) -> ArrangementSnapshot {
@@ -160,20 +154,10 @@ final class Model: ObservableObject {
         let signature = ArrangementSet.signature(system)
         if !signature.isEmpty { confirmed.insert(signature) }
     }
-    /// 「已经一样了」: these displays need no arranging.
+    /// Dismiss the hint for this display set without moving anything.
     func confirmArrangement() {
         recordConfirmation(arranger.read())
         refreshArrangement()
-        stateChanged?()
-    }
-    /// The 跨屏 pane appeared: these displays are not new any more.
-    func markArrangementSeen() {
-        let signature = ArrangementSet.signature(arranger.read())
-        // Asked whenever the pane comes on screen: nothing to do the second time.
-        guard !signature.isEmpty, !seen.contains(signature) else { return }
-        seen.insert(signature)
-        refreshArrangement()
-        stateChanged?()
     }
 
     /// The arrangement and calibration as the candidate would leave them, as corrected
@@ -365,11 +349,9 @@ final class Model: ObservableObject {
         let hint = !signature.isEmpty && !confirmed.contains(signature) && drags.values.contains {
             if case .success = $0 { return true } else { return false }
         }
-        let new = hint && !seen.contains(signature)
         if undoable != canUndoArrangement { canUndoArrangement = undoable }
         if original != hasOriginalArrangement { hasOriginalArrangement = original }
         if hint != needsArrangementHint { needsArrangementHint = hint }
-        if new != hasNewDisplays { hasNewDisplays = new }
     }
 
     init(arranger: DisplayArranger, rehearsal: Bool, defaults: UserDefaults = .standard,
@@ -384,7 +366,6 @@ final class Model: ObservableObject {
         originals = arrangementStore.data(forKey: "arrangement.original")
             .flatMap { try? JSONDecoder().decode([String: ArrangementSnapshot].self, from: $0) } ?? [:]
         confirmed = Set(arrangementStore.stringArray(forKey: "arrangement.confirmed") ?? [])
-        seen = Set(arrangementStore.stringArray(forKey: "arrangement.seen") ?? [])
         let stored = defaults.data(forKey: "configuration")
         // Settings this version cannot interpret are kept aside, not overwritten.
         if let stored, !BridgeConfiguration.readable(stored) {

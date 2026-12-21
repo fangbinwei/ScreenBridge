@@ -114,8 +114,6 @@ struct CrossingPane: View {
     /// The seam whose last typed position lay beyond what the arrangement allows.
     @State private var clamped: (link: String, position: Double)?
     @State private var restoreAsked = false
-    /// This pane is the selected one (it stays so while its window is closed).
-    @State private var shown = false
     /// The displays that can be dragged, by the seam each slides along.
     private var dragsByLink: [String: ArrangementDrag] {
         var result: [String: ArrangementDrag] = [:]
@@ -136,13 +134,6 @@ struct CrossingPane: View {
         case (false, true): "把上下的屏幕拖到和桌上一样的左右位置。松手会更改系统设置里的显示器排列（只左右滑动，不换位置）。"
         case (true, false): "把旁边的屏幕拖到和桌上一样高。松手会更改系统设置里的显示器排列（只上下滑动，不换位置）。"
         case (false, false): nil
-        }
-    }
-    private var hintText: String {
-        switch slides {
-        case (true, true): "先把屏幕摆得和桌上一样：拖动旁边的屏幕。"
-        case (false, true): "先把屏幕摆得和桌上一样：左右拖动上下的屏幕。"
-        default: "先把屏幕摆得和桌上一样：上下拖动旁边的屏幕。"
         }
     }
     /// What the picture cannot say by itself, one line each.
@@ -174,10 +165,6 @@ struct CrossingPane: View {
               let link = links.first(where: { $0.id == plan.drag.link }),
               !link.shortEdge else { return nil }
         return plan.drag
-    }
-    /// Only the foreground settings pane counts as seen.
-    private var onScreen: Bool {
-        shown && NSApp.windows.contains { $0.isKeyWindow && $0.contentViewController is SettingsTabs }
     }
     private var links: [ScreenLink] {
         model.links.sorted {
@@ -232,9 +219,9 @@ struct CrossingPane: View {
                     VStack(alignment: .leading, spacing: 6) {
                         if model.needsArrangementHint && !links.isEmpty {
                             HStack(alignment: .firstTextBaseline) {
-                                Label(hintText, systemImage: "hand.draw")
+                                Label("先试着把指针移到另一块屏幕。落点合适就不用调整。", systemImage: "cursorarrow")
                                 Spacer()
-                                Button("已经一样了") { model.confirmArrangement() }.controlSize(.small)
+                                Button("无需调整") { model.confirmArrangement() }.controlSize(.small)
                             }
                         }
                         CrossingDiagramView(diagram: model.router.diagram(from: main), router: model.router, main: main,
@@ -348,14 +335,7 @@ struct CrossingPane: View {
         }
         // Leaving the pane ends a request for the size rows (closing the window does too,
         // in the window's own close handler: the pane outlives its window).
-        .onDisappear { model.sizesRequested = false; shown = false }
-        // Shown for these displays: they are not new any more. The pane outlives its
-        // window and stays selected while it is closed, so appearing is not enough.
-        .onAppear { shown = true; if onScreen { model.markArrangementSeen() } }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
-            if shown, (note.object as? NSWindow)?.contentViewController is SettingsTabs { model.markArrangementSeen() }
-        }
-        .onChange(of: model.hasNewDisplays) { new in if new && onScreen { model.markArrangementSeen() } }
+        .onDisappear { model.sizesRequested = false }
         .formStyle(.grouped)
         .frame(width: 720, height: height)
     }
@@ -369,7 +349,7 @@ struct CrossingPane: View {
             Text("3. 中间对齐、越往两头偏得越多：屏幕尺寸不准，填这块屏是几寸。")
             Button("手动填写屏幕尺寸…") { model.sizesRequested = true; helpShown = false }
             Divider()
-            Text("● 黑点是基准点：两屏在系统排列里共用那段边的中点。")
+            Text("● 黑点标出两屏相接边缘的中点。默认校正时，指针离黑点多远，跨屏后就尽量离另一侧黑点同样远。")
             Text("图是按设置推算的，以屏幕上的对齐线为准。").foregroundStyle(.secondary)
         }
         .font(.callout)
