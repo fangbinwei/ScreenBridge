@@ -210,10 +210,21 @@ struct CrossingPane: View {
                     // One row: the picture with what belongs to it, no dividers between.
                     VStack(alignment: .leading, spacing: 6) {
                         if model.needsArrangementHint && !links.isEmpty {
-                            HStack(alignment: .firstTextBaseline) {
+                            HStack {
                                 Label(tr("layout.try"), systemImage: "cursorarrow")
                                 Spacer()
-                                Button(tr("layout.keep")) { model.confirmArrangement() }.controlSize(.small)
+                                Button {
+                                    model.dismissArrangementHint()
+                                } label: {
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 22, height: 22)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(tr("layout.dismissHint"))
+                                .help(tr("layout.dismissHint"))
                             }
                         }
                         CrossingDiagramView(diagram: model.router.diagram(from: main), router: model.router, main: main,
@@ -280,8 +291,13 @@ struct CrossingPane: View {
                                     offsetCalibration(main: main)
                                 }
                         }
+                        if !model.displays.allSatisfy(needsSizeRow) {
+                            Button(tr(model.sizesRequested ? "size.collapse" : "size.title")) {
+                                model.sizesRequested.toggle()
+                            }
+                        }
                         Button(tr("help.open")) { helpShown = true }
-                            .popover(isPresented: $helpShown, arrowEdge: .bottom) { calibrationHelp }
+                            .popover(isPresented: $helpShown, arrowEdge: .bottom) { CalibrationHelp() }
                     }
                     .confirmationDialog(tr("layout.confirm"), isPresented: $restoreAsked) {
                         Button(tr("button.restore")) { model.restoreOpeningArrangement() }
@@ -290,7 +306,6 @@ struct CrossingPane: View {
                     .onChange(of: restoreAsked) { open in
                         if !open { model.endRestoreConfirmation() }
                     }
-                    Toggle(tr("layout.guides"), isOn: $model.showGuides).toggleStyle(.switch)
                     Toggle(isOn: $model.config.correctCursor) {
                         Text(tr("layout.align"))
                         Text(tr("layout.alignHint"))
@@ -299,6 +314,7 @@ struct CrossingPane: View {
                         Text(tr("layout.nearest"))
                         Text(tr("layout.nearestHint"))
                     }.toggleStyle(.switch)
+                    Toggle(tr("layout.guides"), isOn: $model.showGuides).toggleStyle(.switch)
                 }
             }
             if !sizeDisplays.isEmpty {
@@ -311,15 +327,7 @@ struct CrossingPane: View {
                     Text(tr("size.explain"))
                         .font(.caption).foregroundStyle(.secondary)
                 } header: {
-                    HStack {
-                        Text(tr("size.title"))
-                        Spacer()
-                        // Asked for from 如何校准; displays that need a number stay listed.
-                        // Offered only when it would take something away.
-                        if model.sizesRequested, !model.displays.allSatisfy(needsSizeRow) {
-                            Button(tr("size.hide")) { model.sizesRequested = false }.buttonStyle(.link)
-                        }
-                    }
+                    Text(tr("size.title"))
                 }
             }
         }
@@ -331,24 +339,6 @@ struct CrossingPane: View {
         }
         .formStyle(.grouped)
         .frame(width: 720, height: height)
-    }
-
-    /// Everything the pane used to say in paragraphs, for when someone wants it.
-    private var calibrationHelp: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(tr("help.title")).font(.headline)
-            Text(tr("help.drag"))
-            Text(tr("help.adjust"))
-            Text(tr("help.size"))
-            Button(tr("help.manual")) { model.sizesRequested = true; helpShown = false }
-            Divider()
-            Text(tr("help.anchor"))
-            Text(tr("help.preview")).foregroundStyle(.secondary)
-        }
-        .font(.callout)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(width: 340, alignment: .leading)
-        .padding(16)
     }
 
     private func offsetCalibration(main: String) -> some View {

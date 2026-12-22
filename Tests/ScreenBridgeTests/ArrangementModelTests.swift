@@ -353,7 +353,7 @@ final class ArrangementModelTests: XCTestCase {
     func testDismissingHintOnlyConfirmsTheCurrentDisplaySet() {
         let current = model()
         XCTAssertTrue(current.needsArrangementHint)
-        current.confirmArrangement()
+        current.dismissArrangementHint()
         XCTAssertFalse(current.needsArrangementHint)
         XCTAssertFalse(model().needsArrangementHint)
         desk.displays.append(Display(id: "left", number: 0, name: "Left",

@@ -11,7 +11,7 @@ Two displays can have different sizes or scaling settings. When you move your mo
 ## Get started
 
 1. Open ScreenBridge and grant Accessibility access when prompted. Turn on ScreenBridge in **General**.
-2. Move the pointer between displays. If it goes where you expect, you’re all set.
+2. Move the pointer between displays. If it goes where you expect, you’re all set. Click × to dismiss the tip for these displays without changing the layout.
 3. If the pointer still jumps, open **ScreenBridge Settings → Displays**. In the diagram, drag the display next to your main display to match its position on your desk. Line up the guides with the same number on both screens. Release the mouse to update the display arrangement in macOS.
 4. To use a corner next to another display, open **Hot Corners** and choose an action for that corner.
 
@@ -29,7 +29,7 @@ Closing Settings leaves the app running. If you hide its menu bar icon, open Scr
 
 ## Fine-tune your displays
 
-- **Check the path.** Drag the arrow in the diagram to preview a crossing. Turn on **Show alignment guides** to check the actual screens. If all the lines are off by the same amount, move the display a little. If only the outer lines drift apart, check the diagonal size under **How to Calibrate… → Enter Display Sizes…**. Pointer alignment is on by default when the display sizes are reliable. Otherwise, enter the sizes and turn on **Align the pointer across displays**.
+- **Check the path.** Drag the arrow in the diagram to preview a crossing. Click **How to Calibrate…** to watch a three-step demo, or turn on **Show alignment guides** to check the actual screens. If all the lines are off by the same amount, move the display a little. If only the outer lines drift apart, check the diagonal size under **Displays → Display Sizes**. Pointer alignment is on by default when the display sizes are reliable. Otherwise, enter the sizes and turn on **Align the pointer across displays**.
 - **Move a display.** Drag a side-by-side display up or down, or a stacked display left or right. The main display stays put. Displays attached farther along the same chain may move together. Hold Option to skip snapping to edges and centers. Press Esc to cancel a drag.
 - **Enter a position.** Click a neighboring display and edit the number below it. It measures the distance between centers in millimeters. Positive moves down, or right for stacked displays. Zero aligns the centers. Each step moves 1 mm. On macOS 14 or later you can also select a display and use the arrow keys, or Shift with an arrow for 10 mm. Repeated steps are applied together after a half-second pause.
 - **Check the limits.** Side-by-side, stacked, portrait and grid layouts are supported. A crossing needs a shared edge. You can’t jump over a display or cross at a single point of contact. For loops such as a 2×2 grid, use **System Settings → Displays → Arrange** to move displays and **Adjust Offsets…** to calibrate individual edges without moving them. Mirrored displays can’t be rearranged here.

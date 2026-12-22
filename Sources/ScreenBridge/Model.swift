@@ -21,8 +21,7 @@ final class Model: ObservableObject {
     private let cornerZones = CornerZones()
     /// Keep the corner areas on screen, or show them only while a slider moves.
     @Published var showCornerZones = false { didSet { refreshCornerZones() } }
-    /// 跨屏 lists every display's size because the user asked for it from 如何校准. Lasts
-    /// until the settings window closes.
+    /// Show all display sizes until the section is collapsed or the pane closes.
     @Published var sizesRequested = false
     /// Offset-only calibration for seams that cannot be dragged.
     @Published var showsOffsetCalibration = false
@@ -178,7 +177,7 @@ final class Model: ObservableObject {
         if !signature.isEmpty { confirmed.insert(signature) }
     }
     /// Dismiss the hint for this display set without moving anything.
-    func confirmArrangement() {
+    func dismissArrangementHint() {
         recordConfirmation(arranger.read())
         refreshArrangement()
     }
