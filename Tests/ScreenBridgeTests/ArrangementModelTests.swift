@@ -350,16 +350,35 @@ final class ArrangementModelTests: XCTestCase {
         XCTAssertEqual(desk.writes, 0)
     }
 
-    func testDismissingHintOnlyConfirmsTheCurrentDisplaySet() {
+    func testClosingOtherPanesDoesNotConsumeTheIntroduction() {
         let current = model()
+        current.settingsOpened()
+        current.settingsClosed()
+        current.settingsOpened()
+        current.crossingVisible = true
         XCTAssertTrue(current.needsArrangementHint)
-        current.dismissArrangementHint()
-        XCTAssertFalse(current.needsArrangementHint)
+        current.crossingVisible = false
+        current.crossingVisible = true
+        XCTAssertTrue(current.needsArrangementHint)
+        current.crossingVisible = false
+        current.settingsClosed()
         XCTAssertFalse(model().needsArrangementHint)
+        XCTAssertEqual(desk.writes, 0)
+    }
+
+    func testClosingSettingsOnlyRetiresHintsShownOnTheDisplaysPane() {
+        let current = model()
+        current.settingsOpened()
+        current.crossingVisible = true
+        XCTAssertTrue(current.needsArrangementHint)
+        current.crossingVisible = false
         desk.displays.append(Display(id: "left", number: 0, name: "Left",
                                      bounds: CGRect(x: -1512, y: 446, width: 1512, height: 982),
                                      size: PhysicalSize(width: 301, height: 196)))
         current.reloadDisplays()
+        current.settingsClosed()
+        current.settingsOpened()
+        current.crossingVisible = true
         XCTAssertTrue(current.needsArrangementHint)
         desk.displays.removeLast()
         current.reloadDisplays()

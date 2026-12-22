@@ -188,13 +188,25 @@ struct CrossingPane: View {
         guard !links.isEmpty else { return [] }
         return model.displays.filter { model.sizesRequested || needsSizeRow($0) }
     }
+    private var showsIntroduction: Bool {
+        model.needsArrangementHint && !model.rehearsal && !links.isEmpty
+    }
+    private var calibrationButton: some View {
+        Button {
+            helpShown = true
+        } label: {
+            Label(tr(showsIntroduction ? "help.watch" : "help.open"), systemImage: "play.circle")
+                .labelStyle(.titleAndIcon)
+        }
+        .popover(isPresented: $helpShown, arrowEdge: .bottom) { CalibrationHelp() }
+    }
     /// The window follows the pane: as tall as its rows need, never taller than the screen.
     private var height: CGFloat {
         var rows: CGFloat = links.isEmpty ? 390 : 574
         if !links.isEmpty { rows += DiagramLayout.editorHeight }
         if links.count > 1 { rows += 16 } // Second line reserved for crossing hints.
         // The lines above and under the picture.
-        if model.needsArrangementHint && !links.isEmpty { rows += 30 }
+        if showsIntroduction { rows += 24 }
         if model.arrangementNotice != nil { rows += 22 }
         if model.rehearsal { rows += 22 }
         rows += CGFloat(links.isEmpty ? (model.displaysMirrored ? 1 : 0) : arrangementNotes.count) * 22
@@ -209,24 +221,6 @@ struct CrossingPane: View {
                 if let main = model.mainID {
                     // One row: the picture with what belongs to it, no dividers between.
                     VStack(alignment: .leading, spacing: 6) {
-                        if model.needsArrangementHint && !links.isEmpty {
-                            HStack {
-                                Label(tr("layout.try"), systemImage: "cursorarrow")
-                                Spacer()
-                                Button {
-                                    model.dismissArrangementHint()
-                                } label: {
-                                    Image(systemName: "xmark")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 22, height: 22)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(tr("layout.dismissHint"))
-                                .help(tr("layout.dismissHint"))
-                            }
-                        }
                         CrossingDiagramView(diagram: model.router.diagram(from: main), router: model.router, main: main,
                                             displays: model.displays, corrected: model.config.correctCursor,
                                             paused: !model.enabled, highlighted: hovered ?? editing,
@@ -245,10 +239,17 @@ struct CrossingPane: View {
                         }
                         if !links.isEmpty {
                             ForEach(arrangementNotes, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                            if showsIntroduction {
+                                HStack(spacing: 12) {
+                                    Text(tr("layout.try")).fontWeight(.medium)
+                                    calibrationButton.buttonStyle(.link)
+                                }
+                            }
                             if let drag = newShortEdge {
                                 Text(shortEdgeMessage(drag)).font(.caption).foregroundStyle(.orange)
                             } else if !dragsByLink.isEmpty {
-                                Text(model.rehearsal ? tr("layout.preview")
+                                Text(showsIntroduction && model.candidate == nil ? tr("layout.dragHint")
+                                     : model.rehearsal ? tr("layout.preview")
                                      : tr("layout.instructions"))
                                     .font(.caption).foregroundStyle(.secondary)
                             } else {
@@ -296,8 +297,7 @@ struct CrossingPane: View {
                                 model.sizesRequested.toggle()
                             }
                         }
-                        Button(tr("help.open")) { helpShown = true }
-                            .popover(isPresented: $helpShown, arrowEdge: .bottom) { CalibrationHelp() }
+                        if !showsIntroduction { calibrationButton }
                     }
                     .confirmationDialog(tr("layout.confirm"), isPresented: $restoreAsked) {
                         Button(tr("button.restore")) { model.restoreOpeningArrangement() }

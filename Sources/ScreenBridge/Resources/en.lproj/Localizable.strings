@@ -94,6 +94,7 @@
 "help.replay" = "Replay";
 "help.settings" = "In Settings";
 "help.title" = "Calibration Demo";
+"help.watch" = "Watch Calibration Demo";
 "layout.align" = "Align the pointer across displays";
 "layout.alignHint" = "Use physical screen sizes to keep the pointer from jumping between displays.";
 "layout.broken" = "macOS changed your layout. Check System Settings → Displays → Arrange.";
@@ -102,7 +103,7 @@
 "layout.confirm" = "Restore the display arrangement and calibration you had when you opened Settings?";
 "layout.different" = "macOS placed the display elsewhere. The diagram shows the actual layout.";
 "layout.disjoint" = "The displays don’t share an edge. Move them together in System Settings → Displays → Arrange. Hot corners still work.";
-"layout.dismissHint" = "Dismiss this tip for these displays";
+"layout.dragHint" = "Drag the displays to match your desk. Release to update the layout in macOS.";
 "layout.extended" = "The preview extends the shared edge between %1$@ and %2$@.";
 "layout.external" = "Your display arrangement changed in macOS. ScreenBridge kept the new layout.";
 "layout.guides" = "Show alignment guides";
@@ -121,7 +122,7 @@
 "layout.short" = "%1$@ and %2$@ share a very short edge. It may be hard to move the pointer across.";
 "layout.single" = "Connect another display to set up pointer alignment. Hot corners still work.";
 "layout.test" = "Drag the arrow across an edge to see where it lands. When the lines match, the pointer goes straight across.";
-"layout.try" = "Move the pointer to the other screen. If it lands where you expect, you’re all set.";
+"layout.try" = "Does the pointer jump as you move to another screen?";
 "layout.undo" = "Undo Last Change";
 "layout.unsynced" = "Waiting for display information. Make sure all your displays are awake.";
 "list.pause" = ". ";

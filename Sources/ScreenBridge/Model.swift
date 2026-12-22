@@ -98,10 +98,12 @@ final class Model: ObservableObject {
     private var hasPendingMove: Bool { pendingStep != nil && candidate?.changesNothing == false }
     var canUndoArrangement: Bool { hasUndoStep || hasPendingMove }
     @Published private(set) var canRestoreOpeningArrangement = false
-    /// These displays can be arranged and nobody has said they are: show the hint.
-    @Published private(set) var needsArrangementHint = false
+    /// Keep the introduction for this visit, even if the user switches tabs.
+    @Published private var hintSignature: String?
+    var needsArrangementHint: Bool { hintSignature != nil }
+    private var hintsSeen = Set<String>()
     private var undo = ArrangementUndo()
-    /// Display sets the user has arranged, or said are already right.
+    /// Display sets already arranged or introduced in a previous settings session.
     private var confirmed: Set<String> = [] {
         didSet { if confirmed != oldValue { defaults.set(confirmed.sorted(), forKey: "arrangement.confirmed") } }
     }
@@ -123,8 +125,12 @@ final class Model: ObservableObject {
     var crossingVisible = false {
         didSet {
             if !crossingVisible { cancelArrangement() }
+            noteVisibleHint()
             refreshGuides()
         }
+    }
+    private func noteVisibleHint() {
+        if settingsVisible, crossingVisible, let hintSignature { hintsSeen.insert(hintSignature) }
     }
     var canShowGuides: Bool { settingsVisible && crossingVisible }
     func settingsOpened() {
@@ -135,6 +141,9 @@ final class Model: ObservableObject {
     }
     func settingsClosed() {
         settingsVisible = false
+        confirmed.formUnion(hintsSeen)
+        hintsSeen.removeAll()
+        hintSignature = nil
         showGuides = false
         // Accept completed clicks, including those waiting behind a system write.
         commitPendingStep()
@@ -176,12 +185,6 @@ final class Model: ObservableObject {
         let signature = ArrangementSet.signature(system)
         if !signature.isEmpty { confirmed.insert(signature) }
     }
-    /// Dismiss the hint for this display set without moving anything.
-    func dismissArrangementHint() {
-        recordConfirmation(arranger.read())
-        refreshArrangement()
-    }
-
     /// The arrangement and calibration as the candidate would leave them, as corrected
     /// crossing sees them. The picture and the lines on the screens both draw this one.
     var previewRouter: ScreenRouter? {
@@ -427,7 +430,9 @@ final class Model: ObservableObject {
         }
         if undoable != hasUndoStep { hasUndoStep = undoable }
         if restorable != canRestoreOpeningArrangement { canRestoreOpeningArrangement = restorable }
-        if hint != needsArrangementHint { needsArrangementHint = hint }
+        let nextHint = hint ? signature : nil
+        if nextHint != hintSignature { hintSignature = nextHint }
+        noteVisibleHint()
     }
 
     private static func rehearsalDefaults(copying source: UserDefaults) -> UserDefaults {

@@ -94,6 +94,7 @@
 "help.replay" = "重播";
 "help.settings" = "设置中";
 "help.title" = "校准演示";
+"help.watch" = "看校准演示";
 "layout.align" = "跨屏位置校正";
 "layout.alignHint" = "按屏幕实际尺寸换算，减少指针跨屏时的跳动。";
 "layout.broken" = "排列被系统改动了，请到系统设置的「排列」里检查。";
@@ -102,7 +103,7 @@
 "layout.confirm" = "恢复到本次打开设置时的屏幕排列和校准？";
 "layout.different" = "系统把屏幕放到了别的位置，图上显示的是实际排列。";
 "layout.disjoint" = "这几块显示器在系统排列里没有挨着的边，无法跨屏。请在系统设置的「排列」里把它们靠在一起。触发角照常工作。";
-"layout.dismissHint" = "不再为这组显示器显示提示";
+"layout.dragHint" = "拖动图里的屏幕，按桌上的位置摆好。松手会更新系统排列。";
 "layout.extended" = "预览中，%1$@ 和 %2$@ 相接的边缘已加长。";
 "layout.external" = "检测到新的屏幕排列，已保留系统中的位置。";
 "layout.guides" = "在屏幕上显示对齐线";
@@ -121,7 +122,7 @@
 "layout.short" = "%1$@ 和 %2$@ 相接的边缘很短，指针可能不容易跨过去。";
 "layout.single" = "接上另一台显示器后可设置跨屏。触发角照常工作。";
 "layout.test" = "拖动箭头看落点，可以拖过屏缝；线在屏缝两侧对齐，表示能直着过去。";
-"layout.try" = "先试着把指针移到另一块屏幕。落点合适就不用调整。";
+"layout.try" = "鼠标跨屏时会突然跳一下吗？";
 "layout.undo" = "撤销上一步";
 "layout.unsynced" = "显示器状态尚未同步，暂时无法摆放。请确认所有屏幕都已唤醒。";
 "list.pause" = "；";

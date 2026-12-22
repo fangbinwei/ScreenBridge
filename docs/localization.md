@@ -12,6 +12,7 @@ English and Simplified Chinese share product behavior and macOS terminology. Wri
 | 通用 / 跨屏 / 触发角 | General / Displays / Hot Corners | Settings tabs |
 | 跨屏位置校正 | Align the pointer across displays | Toggle |
 | 在屏幕上显示对齐线 | Show alignment guides | Toggle |
+| 看校准演示 | Watch Calibration Demo | First visit to Displays |
 | 如何校准… | How to Calibrate… | Help |
 | 撤销上一步 | Undo Last Change | One adjustment |
 | 恢复到本次打开设置时的排列 | Restore the layout you had when you opened Settings | Confirm before restoring the arrangement and calibration |
