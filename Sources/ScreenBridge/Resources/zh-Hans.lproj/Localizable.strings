@@ -83,14 +83,16 @@
 "general.spotlight" = "隐藏后可从 Spotlight 打开设置。";
 "help.align" = "2  对齐";
 "help.alignHint" = "看桌上的两块屏幕。慢慢拖动，直到两边同号的线连成一条直线。";
+"help.desk" = "桌上";
 "help.drag" = "1  拖动";
-"help.dragHint" = "在设置图里拖动副屏，桌上的显示器就会出现带编号的对齐线。";
+"help.dragHint" = "桌上的笔记本垫高了，图里却偏低。在设置里把右边的小屏幕往上拖。";
 "help.open" = "如何校准…";
 "help.pause" = "暂停";
 "help.play" = "播放";
 "help.release" = "3  松手";
 "help.releaseHint" = "实际校准时，松手会更新系统排列。试试跨屏是否顺畅，关窗前可以撤销。";
 "help.replay" = "重播";
+"help.settings" = "设置中";
 "help.title" = "校准演示";
 "layout.align" = "跨屏位置校正";
 "layout.alignHint" = "按屏幕实际尺寸换算，减少指针跨屏时的跳动。";

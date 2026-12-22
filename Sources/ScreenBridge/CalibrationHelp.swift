@@ -39,7 +39,7 @@ struct CalibrationHelp: View {
             Canvas { context, _ in
                 CalibrationScene(time: elapsed).draw(in: &context)
             }
-            .frame(width: 440, height: 258)
+            .frame(width: 440, height: 318)
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .accessibilityHidden(true)
 
@@ -95,10 +95,20 @@ private struct CalibrationScene {
         let motion = progress(3.1, 5.6)
         let press = progress(1, 1.3) - progress(7.1, 7.4)
         let reveal = progress(1.2, 1.7) - progress(7.6, 8)
-        let laptopY = 221 - 13 * motion
-        let sky = Color(red: 0.71, green: 0.84, blue: 1)
-        let gold = Color(red: 1, green: 0.87, blue: 0.48)
-        let green = Color(red: 0.04, green: 0.57, blue: 0.34)
+        // Only the model in Settings moves. Scale the same placement error in
+        // opposite directions for the laptop's on-screen guides and its tile.
+        let monitor = CGRect(x: 29, y: 43, width: 208, height: 107)
+        let laptop = CGRect(x: 271, y: 15, width: 138, height: 101)
+        let initialOffset: CGFloat = 44
+        let error = initialOffset * (1 - motion)
+        let scale: CGFloat = 0.65
+        let mainTile = CGRect(x: 105, y: 223, width: monitor.width * scale, height: monitor.height * scale)
+        let target = CGRect(x: mainTile.maxX + 6, y: mainTile.minY + (laptop.minY - monitor.minY) * scale,
+                            width: laptop.width * scale, height: laptop.height * scale)
+        let tile = target.offsetBy(dx: 0, dy: error * scale)
+        let sky = Color(red: 0.67, green: 0.81, blue: 1)
+        let gold = Color(red: 1, green: 0.86, blue: 0.46)
+        let green = Color(red: 0.02, green: 0.63, blue: 0.39)
 
         func box(_ rect: CGRect, _ radius: CGFloat, _ color: Color, stroke: Color? = nil, width: CGFloat = 2) {
             let shape = Path(roundedRect: rect, cornerRadius: radius)
@@ -115,40 +125,89 @@ private struct CalibrationScene {
             c.draw(Text(Image(systemName: name)).font(.system(size: size, weight: .bold)).foregroundColor(color),
                    at: CGPoint(x: x, y: y))
         }
+        func caption(_ key: String, icon: String, y: CGFloat, color: Color) {
+            symbol(icon, x: 21, y: y, color: color, size: 12)
+            c.draw(Text(tr(key)).font(.system(size: 12, weight: .semibold)).foregroundColor(color),
+                   at: CGPoint(x: 34, y: y), anchor: .leading)
+        }
 
-        box(CGRect(x: 0, y: 0, width: 440, height: 258), 0, Color(red: 0.98, green: 0.97, blue: 0.94))
-        // The same white bezels, black outlines and hard shadows as the website.
-        line(0, 160, 440, 160, ink.opacity(0.3), 1)
-        box(CGRect(x: 115, y: 141, width: 36, height: 18), 2, .white, stroke: ink)
-        line(98, 159, 168, 159, ink, 3)
-        for rect in [CGRect(x: 22, y: 16, width: 222, height: 128),
-                     CGRect(x: 264, y: 39, width: 152, height: 106)] {
-            box(rect.offsetBy(dx: 3, dy: 3), 9, ink)
-            box(rect, 9, .white, stroke: ink, width: 2.6)
+        // Desk: the raised laptop and the monitor stay fixed throughout.
+        box(CGRect(x: 0, y: 0, width: 440, height: 190), 0, Color(red: 0.99, green: 0.97, blue: 0.92))
+        caption("help.desk", icon: "eye.fill", y: 18, color: ink.opacity(0.78))
+        box(CGRect(x: 0, y: 176, width: 440, height: 14), 0, Color(red: 0.94, green: 0.79, blue: 0.61))
+        line(0, 176, 440, 176, ink)
+        line(24, 181, 84, 181, ink.opacity(0.32), 1)
+        line(58, 185, 103, 185, ink.opacity(0.32), 1)
+        line(350, 182, 407, 182, ink.opacity(0.32), 1)
+        box(CGRect(x: 114, y: 152, width: 38, height: 18), 2, .white, stroke: ink)
+        box(CGRect(x: 86, y: 169, width: 94, height: 7), 3, .white, stroke: ink)
+
+        // Offset book spines and page edges make the height difference visible.
+        box(CGRect(x: 269, y: 155, width: 139, height: 21), 5, Color(red: 1, green: 0.48, blue: 0.32), stroke: ink)
+        box(CGRect(x: 280, y: 159, width: 127, height: 13), 2, .white, stroke: ink, width: 1.5)
+        line(290, 164, 337, 164, ink.opacity(0.25), 1)
+        line(312, 167, 390, 167, ink.opacity(0.25), 1)
+        box(CGRect(x: 276, y: 134, width: 139, height: 21), 4, blue, stroke: ink)
+        for x in [285.0, 290, 401, 406] { line(x, 136, x, 153, .white.opacity(0.85), 1.5) }
+        line(317, 144, 368, 144, .white, 3)
+        for screen in [monitor, laptop] {
+            let bezel = screen.insetBy(dx: -7, dy: -7)
+            box(bezel.offsetBy(dx: 3, dy: 2), 9, ink)
+            box(bezel, 9, .white, stroke: ink, width: 2.6)
         }
-        box(CGRect(x: 254, y: 146, width: 172, height: 10), 5, .white, stroke: ink, width: 2.5)
-        box(CGRect(x: 29, y: 23, width: 208, height: 114), 4, sky)
-        box(CGRect(x: 271, y: 46, width: 138, height: 92), 4, gold)
-        c.fill(Path(ellipseIn: CGRect(x: 59, y: 36, width: 26, height: 26)), with: .color(.white.opacity(0.85)))
-        for (x, y, width) in [(123.0, 45.0, 41.0), (170, 57, 22)] {
-            line(x, y, x + width, y, .white.opacity(0.76), 5)
+        box(CGRect(x: 254, y: 124, width: 172, height: 10), 5, .white, stroke: ink, width: 2.5)
+        line(327, 127, 353, 127, ink.opacity(0.5), 2)
+        box(monitor, 4, sky)
+        box(laptop, 4, gold)
+        c.fill(Path(ellipseIn: CGRect(x: 356, y: 26, width: 25, height: 25)), with: .color(.white.opacity(0.85)))
+        line(49, 58, 87, 58, .white.opacity(0.9), 6)
+        line(61, 53, 74, 53, .white.opacity(0.9), 6)
+        line(148, 65, 172, 65, .white.opacity(0.85), 5)
+        for screen in [monitor, laptop] {
+            var hill = Path()
+            hill.move(to: CGPoint(x: screen.minX, y: screen.maxY - 21))
+            hill.addCurve(to: CGPoint(x: screen.maxX, y: screen.maxY - 37),
+                          control1: CGPoint(x: screen.midX, y: screen.maxY - 65),
+                          control2: CGPoint(x: screen.midX, y: screen.maxY + 18))
+            hill.addLine(to: CGPoint(x: screen.maxX, y: screen.maxY))
+            hill.addLine(to: CGPoint(x: screen.minX, y: screen.maxY))
+            var wallpaper = c
+            wallpaper.clip(to: Path(roundedRect: screen, cornerRadius: 4))
+            wallpaper.fill(hill, with: .color((screen == monitor ? blue : .orange).opacity(0.32)))
         }
-        // The miniature arrangement has its own drag handle, separate from the actual screens.
-        box(CGRect(x: 107, y: 171, width: 226, height: 78), 10, .white, stroke: ink.opacity(0.3), width: 1.4)
-        box(CGRect(x: 120, y: 175, width: 104, height: 56), 5, sky, stroke: ink)
-        box(CGRect(x: 232, y: laptopY - 22, width: 70, height: 44), 5, gold,
-            stroke: press > 0 ? blue : ink, width: 2 + press)
-        symbol("arrow.up.and.down", x: 249, y: laptopY, color: ink, size: 14)
-        symbol("gearshape.fill", x: 172, y: 203, color: ink.opacity(0.55), size: 17)
+
+        // Settings: flat tiles on a grid, with a dashed outline at the start of the drag.
+        box(CGRect(x: 0, y: 190, width: 440, height: 128), 0, Color(red: 0.13, green: 0.16, blue: 0.22))
+        var dots = Path()
+        for y in stride(from: 204, to: 318, by: 14) {
+            for x in stride(from: 10, to: 440, by: 14) where y > 222 || x > 100 {
+                dots.addEllipse(in: CGRect(x: CGFloat(x), y: CGFloat(y), width: 1.5, height: 1.5))
+            }
+        }
+        c.fill(dots, with: .color(.white.opacity(0.15)))
+        caption("help.settings", icon: "gearshape.fill", y: 209, color: .white.opacity(0.9))
+        box(mainTile, 6, Color(red: 0.26, green: 0.31, blue: 0.4), stroke: sky, width: 1.5)
+        line(mainTile.minX + 5, mainTile.minY + 5, mainTile.maxX - 5, mainTile.minY + 5, sky, 4)
+        c.draw(Text(tr("corners.main")).font(.system(size: 12, weight: .medium)).foregroundColor(.white),
+               at: CGPoint(x: mainTile.midX, y: mainTile.midY))
+        if motion > 0 && press > 0 {
+            let origin = target.offsetBy(dx: 0, dy: initialOffset * scale)
+            c.stroke(Path(roundedRect: origin, cornerRadius: 6), with: .color(.white.opacity(0.45 * press)),
+                     style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+        }
+        box(tile, 6, Color(red: 0.44, green: 0.36, blue: 0.21), stroke: gold, width: 1.5 + press)
+        symbol("arrow.up.and.down", x: tile.minX + 20, y: tile.midY, color: gold, size: 15)
         if motion == 1 {
-            symbol("checkmark.circle.fill", x: 317, y: 208, color: green, size: 19)
+            symbol("checkmark.circle.fill", x: tile.maxX + 23, y: tile.midY, color: .mint, size: 21)
+        } else {
+            symbol("arrow.up", x: tile.maxX + 23, y: tile.midY, color: gold.opacity(1 - motion), size: 20)
         }
 
         if reveal > 0 {
             let colors = [Color.red, Color(red: 0.91, green: 0.46, blue: 0.02), green]
             for i in 0..<3 {
-                let y = CGFloat(82 + i * 22)
-                let otherY = y - 26 * (1 - motion)
+                let y = CGFloat(69 + i * 19)
+                let otherY = y - error
                 let color = colors[i].opacity(reveal)
                 line(30, y, 236, y, color)
                 line(272, otherY, 408, otherY, color)
@@ -166,13 +225,13 @@ private struct CalibrationScene {
 
         let approach = progress(0, 1)
         let cross = progress(8.1, 9.8)
-        let tip = time < 8 ? CGPoint(x: 344 - 74 * approach, y: laptopY - 3 - 10 * (1 - approach))
-                           : CGPoint(x: 106 + 248 * cross, y: 104)
+        let tip = time < 8 ? CGPoint(x: tile.midX + 95 * (1 - approach), y: tile.midY - 4 - 14 * (1 - approach))
+                           : CGPoint(x: 106 + 248 * cross, y: 88)
         if time >= 8 {
-            line(106, 104, tip.x, 104, blue, 2.5)
+            line(106, 88, tip.x, 88, blue, 2.5)
         } else if press > 0 {
             c.stroke(Path(ellipseIn: CGRect(x: tip.x - 11, y: tip.y - 11, width: 22, height: 22)),
-                     with: .color(blue.opacity(press)), lineWidth: 2)
+                     with: .color(gold.opacity(press)), lineWidth: 2)
         }
         var pointer = c
         pointer.opacity = 1 - progress(7.5, 8) + progress(8, 8.1)

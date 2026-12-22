@@ -83,14 +83,16 @@
 "general.spotlight" = "If you hide the icon, open ScreenBridge from Spotlight to return to Settings.";
 "help.align" = "2  Line up";
 "help.alignHint" = "Watch the two screens on your desk. Keep dragging until lines with the same number meet across the gap.";
+"help.desk" = "On your desk";
 "help.drag" = "1  Drag";
-"help.dragHint" = "In the diagram, drag the display next to your main display. Numbered guides will appear on your screens.";
+"help.dragHint" = "The laptop sits on books, but it’s too low in the diagram. Drag the smaller display up in Settings.";
 "help.open" = "How to Calibrate…";
 "help.pause" = "Pause";
 "help.play" = "Play";
 "help.release" = "3  Release";
 "help.releaseHint" = "Release to update the layout in macOS. Try moving the pointer across. You can undo the change until you close Settings.";
 "help.replay" = "Replay";
+"help.settings" = "In Settings";
 "help.title" = "Calibration Demo";
 "layout.align" = "Align the pointer across displays";
 "layout.alignHint" = "Use physical screen sizes to keep the pointer from jumping between displays.";
