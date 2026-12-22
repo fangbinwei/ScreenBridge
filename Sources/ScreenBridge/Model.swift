@@ -11,7 +11,7 @@ final class Model: ObservableObject {
     @Published var displays: [Display] = []
     @Published var config: BridgeConfiguration
     @Published var enabled = false
-    @Published var status = "已暂停"
+    @Published var status = tr("status.paused")
     @Published var trusted = AXIsProcessTrusted()
     var stateChanged: (() -> Void)?
     private let engine = CursorEngine()
@@ -290,7 +290,7 @@ final class Model: ObservableObject {
         let now = arranger.read()
         guard !now.contains(where: \.mirrored), matchesDisplays(now) else {
             cancelArrangement()
-            arrangementNotice = "排列刚刚变过，这次调整已取消。"
+            arrangementNotice = tr("layout.cancelled")
             return
         }
         // The picture and the rows show the target while it settles.
@@ -317,7 +317,7 @@ final class Model: ObservableObject {
         arranging = true
         guard engine.setPassthrough(true) else {
             finish(.refused)
-            arrangementNotice = "鼠标监听暂时未响应，排列没有变。请稍后重试。"
+            arrangementNotice = tr("layout.busy")
             return
         }
         let transaction = ArrangementTransaction(journal: journal, arranger: arranger)
@@ -343,11 +343,11 @@ final class Model: ObservableObject {
         switch result {
         case .applied: config = journal.completing(config, screens: nodes)
         case .refused:
-            if !rehearsal { arrangementNotice = "系统没有接受这次调整，排列没有变。" }
-        case .external: arrangementNotice = "检测到新的屏幕排列，已保留系统中的位置。"
-        case .different: arrangementNotice = "系统把屏幕放到了别的位置，图上显示的是实际排列。"
-        case .rolledBack: arrangementNotice = "这次调整会让屏幕不再挨着，已恢复原来的排列。"
-        case .broken: arrangementNotice = "排列被系统改动了，请到系统设置的「排列」里检查。"
+            if !rehearsal { arrangementNotice = tr("layout.rejected") }
+        case .external: arrangementNotice = tr("layout.external")
+        case .different: arrangementNotice = tr("layout.different")
+        case .rolledBack: arrangementNotice = tr("layout.rollback")
+        case .broken: arrangementNotice = tr("layout.broken")
         }
         let system = arranger.read()
         if result == .applied && kind == .move { recordConfirmation(system) }
@@ -370,7 +370,7 @@ final class Model: ObservableObject {
             defaults.removeObject(forKey: "arrangement.journal")
         }
         guard engine.setPassthrough(false) else {
-            pause(message: "鼠标监听未能恢复，请重新启用。")
+            pause(message: tr("status.restart"))
             return
         }
 
@@ -505,7 +505,7 @@ final class Model: ObservableObject {
             let granted = trusted && !self.trusted
             if trusted != self.trusted { self.trusted = trusted }
             if (self.enabled || self.waitingForDisplays) && !trusted {
-                self.pause(message: "辅助功能权限已撤销，已暂停。")
+                self.pause(message: tr("status.revoked"))
             } else if granted && self.wantsEnabled && !self.enabled && !self.waitingForDisplays {
                 self.resume()
             }
@@ -529,9 +529,9 @@ final class Model: ObservableObject {
     /// Accessibility grant arrives. An unusable arrangement waits for the displays.
     private func resume() {
         if !AXIsProcessTrusted() {
-            status = "请授权辅助功能，授权后自动启用。"
+            status = tr("status.access")
         } else if validation != nil {
-            pause(message: "当前显示器排列无法保护；排列恢复后会自动继续。")
+            pause(message: tr("status.waiting"))
             waitingForDisplays = true
         } else {
             return start()
@@ -550,13 +550,13 @@ final class Model: ObservableObject {
     var links: [ScreenLink] { router.links }
     /// No display at all (asleep, mid-replug) waits like an unusable setting; one
     /// display is fine: the corners work, crossing waits for a neighbor.
-    var validation: String? { displays.isEmpty ? "未检测到显示器，显示器恢复后会自动继续。" : router.validation }
+    var validation: String? { displays.isEmpty ? tr("status.noDisplays") : router.validation.map { tr("validation." + $0.rawValue) } }
     var runningStatus: String {
-        if router.crossingUnavailable != nil { return displays.count < 2 ? "单屏：只执行触发角" : "显示器没有挨着的边：只执行触发角" }
-        return config.correctCursor ? "触发角保护与跨屏位置校正已启用" : "触发角保护已启用 · 跨屏位置校正已关闭"
+        if router.crossingUnavailable != nil { return displays.count < 2 ? tr("status.single") : tr("status.separate") }
+        return config.correctCursor ? tr("status.running") : tr("status.corners")
     }
     func displayLabel(_ id: String) -> String {
-        guard let index = displays.firstIndex(where: { $0.id == id }) else { return "未连接" }
+        guard let index = displays.firstIndex(where: { $0.id == id }) else { return tr("display.disconnected") }
         return "\(index + 1). \(displays[index].name)"
     }
     func title(for link: ScreenLink) -> String {
@@ -598,7 +598,7 @@ final class Model: ObservableObject {
         let bounds = CGDisplayBounds(CGMainDisplayID())
         return displays.first { $0.bounds == bounds }?.id
     }
-    func displayName(_ id: String) -> String { displays.first { $0.id == id }?.name ?? "显示器" }
+    func displayName(_ id: String) -> String { displays.first { $0.id == id }?.name ?? tr("display.name") }
     /// The menu bar icon is optional (HIG: people decide); without it, opening the app
     /// from Applications, Spotlight or the Dock shows settings.
     @Published var showMenuBarIcon: Bool {
@@ -670,11 +670,11 @@ final class Model: ObservableObject {
         if converted != config { config = converted }
         guard !initial && (enabled || waitingForDisplays) else { return saveAndApply() }
         guard AXIsProcessTrusted() else {
-            pause(message: "辅助功能权限已撤销，已暂停。")
+            pause(message: tr("status.revoked"))
             return saveAndApply()
         }
         guard validation == nil else {
-            pause(message: "显示器配置已变化，当前排列无法保护；排列恢复后会自动继续。")
+            pause(message: tr("status.changed"))
             waitingForDisplays = true
             return saveAndApply()
         }
@@ -689,7 +689,7 @@ final class Model: ObservableObject {
         releaseStaleScreenSaverHold()
         if enabled {
             if let error = validation { pause(message: error) }
-            else if !AXIsProcessTrusted() { pause(message: "辅助功能权限已撤销，已暂停。") }
+            else if !AXIsProcessTrusted() { pause(message: tr("status.revoked")) }
             else {
                 engine.systemCorners = systemCorners
                 engine.router = router
@@ -722,7 +722,7 @@ final class Model: ObservableObject {
         if enabled || waitingForDisplays { wantsEnabled = false; pause(); return }
         wantsEnabled = true
         if let error = validation { status = error; return }
-        guard AXIsProcessTrusted() else { status = "请先授权辅助功能，再点击启用。"; return }
+        guard AXIsProcessTrusted() else { status = tr("status.grantFirst"); return }
         saveAndApply(); start()
     }
     private func start() {
@@ -730,7 +730,7 @@ final class Model: ObservableObject {
         engine.systemCorners = systemCorners
         engine.router = router
         enabled = engine.start()
-        status = enabled ? runningStatus : "无法监听鼠标，请检查辅助功能权限后重新打开。"
+        status = enabled ? runningStatus : tr("status.failed")
         refreshGuides()
         stateChanged?()
     }
@@ -759,7 +759,7 @@ final class Model: ObservableObject {
         actual.correctCursor = correctionActive
         guides.show(router: ScreenRouter(screens: nodes, configuration: actual), displays: displays, main: main.id)
     }
-    func pause(message: String = "已暂停") {
+    func pause(message: String = tr("status.paused")) {
         waitingForDisplays = false
         engine.stop(); enabled = false; status = message
         ScreenSaverHold.shared.release()

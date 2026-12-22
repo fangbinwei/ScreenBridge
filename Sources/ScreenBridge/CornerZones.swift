@@ -38,16 +38,16 @@ struct CornerZonesCanvas: View {
                 }
                 switch state {
                 case .unset:
-                    badge("未设置", .gray, beside: 0)
+                    badge(tr("zone.unassigned"), .gray, beside: 0)
                 case .exposed where conflicts[corner] != nil:
                     // Left to the system: this app draws no trigger area of its own here.
-                    badge("系统设置里设了「\(conflicts[corner] ?? "")」，由系统触发", .purple, beside: 0)
-                    badge("这里的设置暂不生效", .gray, beside: 0)
+                    badge(tr("zone.system", conflicts[corner] ?? ""), .purple, beside: 0)
+                    badge(tr("zone.inactive"), .gray, beside: 0)
                 case .exposed(let action):
                     triggerArea(square(trigger))
-                    badge("\(action) · 触发区域 \(points(trigger)) pt", .red, beside: trigger)
+                    badge(tr("zone.actionTrigger", action, points(trigger)), .red, beside: trigger)
                     // Nothing lies beyond these edges, so the pointer stops there by itself.
-                    badge("边缘外没有屏幕，不需要保护区域", .gray, beside: trigger)
+                    badge(tr("zone.free"), .gray, beside: trigger)
                 case .covered(let action):
                     let wall = band > 0 ? band : 0
                     if wall > 0 {
@@ -57,9 +57,9 @@ struct CornerZonesCanvas: View {
                     }
                     triggerArea(square(trigger))
                     let beside = max(wall, trigger)
-                    badge(wall > 0 ? "\(action) · 保护区域 \(points(wall)) pt" : "\(action) · 保护已关闭，可能滑到邻屏",
+                    badge(wall > 0 ? tr("zone.guard", action, points(wall)) : tr("zone.off", action),
                           wall > 0 ? .orange : .gray, beside: beside)
-                    badge("触发区域 \(points(trigger)) pt", .red, beside: beside)
+                    badge(tr("zone.trigger", points(trigger)), .red, beside: beside)
                 }
             }
         }

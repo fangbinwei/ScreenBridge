@@ -15,16 +15,16 @@ enum CornerActions {
     static let all = [2, 3, 4, 11, 12, 14, 5, 6, 10, 13]
     static func name(_ action: Int) -> String? {
         switch action {
-        case 2: "调度中心"
-        case 3: "应用程序窗口"
-        case 4: "桌面"
-        case 5: "启动屏幕保护程序"
-        case 6: "停用屏幕保护程序"
-        case 10: "显示器进入睡眠"
-        case 11: "启动台"
-        case 12: "通知中心"
-        case 13: "锁定屏幕"
-        case 14: "快速备忘录"
+        case 2: tr("action.missionControl")
+        case 3: tr("action.windows")
+        case 4: tr("action.desktop")
+        case 5: tr("action.startSaver")
+        case 6: tr("action.disableSaver")
+        case 10: tr("action.sleep")
+        case 11: tr("action.launchpad")
+        case 12: tr("action.notifications")
+        case 13: tr("action.lock")
+        case 14: tr("action.note")
         default: nil
         }
     }

@@ -110,7 +110,7 @@ func runDisplayChecks() -> Int {
         if EDIDInfo.match(vendor: v, product: 1, serial: 11, in: [edid(11)]) != nil { XCTFail("Another model matched") }
     }
     check("Modifier labels show a combination of keys") {
-        if HotCornerTarget.modifierLabel(0) != "无修饰键" { XCTFail("None") }
+        if HotCornerTarget.modifierLabel(0) != "" { XCTFail("None") }
         if HotCornerTarget.modifierLabel(1 << 20) != "⌘" { XCTFail("Command") }
         if HotCornerTarget.modifierLabel((1 << 20) | (1 << 19)) != "⌥⌘" { XCTFail("Option-Command") }
         if HotCornerTarget.modifierLabel((1 << 17) | (1 << 18) | (1 << 19) | (1 << 20)) != "⌃⌥⇧⌘" { XCTFail("All four") }
@@ -196,7 +196,7 @@ func runDisplayChecks() -> Int {
         let key = ScreenLink.key("a", "b", vertical: false)
         config.pairs[key] = PairCalibration(offset: 247.5)      // 2.5 mm, 10 pt, still cross
         let router = ScreenRouter(screens: [a, b], configuration: config)
-        if router.validation != nil { XCTFail("Still overlapping: \(router.validation ?? "")") }
+        if router.validation != nil { XCTFail("Still overlapping: \(router.validation?.rawValue ?? "")") }
         let marks = router.guides(from: "a")
         let there = marks["b"] ?? []
         if there.count < 3 { XCTFail("Narrow seam has \(there.count) lines") }

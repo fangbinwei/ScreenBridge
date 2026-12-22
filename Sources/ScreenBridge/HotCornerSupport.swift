@@ -18,10 +18,10 @@ struct HotCornerSupport {
     }
     var summary: String {
         let left = layout.yielded.isEmpty ? ""
-            : "\(layout.yielded.map(\.label).sorted().joined(separator: "、"))角由系统设置触发。"
-        guard !targets.isEmpty else { return left.isEmpty ? "未设置触发角。" : left }
-        let list = targets.map { "\($0.corner.label)（\(CornerActions.name($0.action) ?? "未知")）" }.joined(separator: "、")
-        return "触发角：\(list)。" + left
+            : tr("corners.handled", layout.yielded.map(\.label).sorted().joined(separator: tr("list.separator")))
+        guard !targets.isEmpty else { return left.isEmpty ? tr("corners.none") : left }
+        let list = targets.map { tr("corners.entry", $0.corner.label, CornerActions.name($0.action) ?? tr("action.unknown")) }.joined(separator: tr("list.separator"))
+        return [tr("corners.summary", list), left].filter { !$0.isEmpty }.joined(separator: " ")
     }
     static func read(screens: [ScreenNode], configuration: BridgeConfiguration,
                      system: [ScreenCorner: CornerSetting]) -> Self {
@@ -74,8 +74,9 @@ struct HotCornerSupport {
             guard let own = configuration.corners?[corner.rawValue], CornerActions.name(own.action) != nil,
                   let theirs = system[corner], !isCovered(corner, screens: screens) else { continue }
             // Only the four keys this app can name; other bits are not something to hold.
-            let keys = theirs.modifiers & 0x1E0000 == 0 ? "" : "按住 \(HotCornerTarget.modifierLabel(theirs.modifiers)) "
-            result[corner] = keys + (CornerActions.name(theirs.action) ?? "其他动作")
+            let keys = HotCornerTarget.modifierLabel(theirs.modifiers)
+            let action = CornerActions.name(theirs.action) ?? tr("action.other")
+            result[corner] = keys.isEmpty ? action : tr("corners.hold", keys, action)
         }
         return result
     }
@@ -97,6 +98,6 @@ struct HotCornerSupport {
 
 extension ScreenCorner {
     var label: String {
-        switch self { case .topLeft: "左上"; case .topRight: "右上"; case .bottomLeft: "左下"; case .bottomRight: "右下" }
+        switch self { case .topLeft: tr("corner.topLeft"); case .topRight: tr("corner.topRight"); case .bottomLeft: tr("corner.bottomLeft"); case .bottomRight: tr("corner.bottomRight") }
     }
 }

@@ -95,7 +95,9 @@ def main():
          '-Wno-deprecated-declarations', '-o', OUT / 'CrossingProbe'])
     run([OUT / 'CrossingProbe', '--self-check'])
     compile_base = engine_link_flags()
-    compile_tail = ['Sources/ScreenBridge/HotCornerSupport.swift', 'Tests/LiveChecks/EngineHarness.swift', '-framework', 'IOKit']
+    compile_tail = ['Sources/ScreenBridge/Localization.swift', 'Sources/ScreenBridge/CornerActions.swift',
+                    'Sources/ScreenBridge/HotCornerSupport.swift', 'Tests/LiveChecks/EngineHarness.swift',
+                    '-framework', 'IOKit']
     # In-memory trace in test builds only; emit after stopping, not in callbacks.
     source = (ROOT / 'Sources/ScreenBridge/CursorEngine.swift').read_text()
     source = source.replace('    private var continuity =', '    private var testTrace: [String] = []\n    private var continuity =')

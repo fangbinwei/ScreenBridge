@@ -22,7 +22,7 @@ final class CursorEngine {
             // of tearing down the tap for every settings change. Paused: nothing to do.
             guard let session, let router else { return }
             let corners = HotCornerSupport.read(screens: router.screens, configuration: router.configuration, system: systemCorners)
-            if !session.update(router: router, corners: corners) && !start() { onFailure?("无法重新启用鼠标监听。") }
+            if !session.update(router: router, corners: corners) && !start() { onFailure?(tr("engine.restart")) }
         }
     }
 
@@ -293,8 +293,8 @@ private final class CursorSession {
             if !isStopping && !failed {
                 if type == .tapDisabledByTimeout && recoverFromTimeout() { return Unmanaged.passUnretained(event) }
                 fail(type == .tapDisabledByTimeout
-                     ? "鼠标监听超时且无法恢复，已恢复正常鼠标移动。"
-                     : "系统已停用鼠标监听，已恢复正常鼠标移动。")
+                     ? tr("engine.timeout")
+                     : tr("engine.stopped"))
             }
             return Unmanaged.passUnretained(event)
         }
@@ -414,7 +414,7 @@ private final class CursorSession {
                 return nil
             }
             guard SBPointerPlace(pointerConnection, target.x, target.y) == 0 else {
-                fail("无法同步触发角指针位置，保护已暂停。")
+                fail(tr("engine.cornerSync"))
                 return Unmanaged.passUnretained(event)
             }
             // Same cutoff as a crossing: input queued before the placement still
@@ -465,7 +465,7 @@ private final class CursorSession {
             }
             guard let screen = router.screens.first(where: { $0.bounds.contains(target) }),
                   let rounded = PointerDestination.rounded(target, in: screen.bounds) else {
-                fail("跨屏落点不在目标屏内，已自动暂停。")
+                fail(tr("engine.offscreen"))
                 return Unmanaged.passUnretained(event)
             }
             destination = rounded
@@ -474,7 +474,7 @@ private final class CursorSession {
             if usesCorner() { return Unmanaged.passUnretained(event) }
             guard let screen = router.screens.first(where: { $0.bounds.contains(target) }),
                   let rounded = PointerDestination.rounded(target, in: screen.bounds) else {
-                fail("跨屏落点不在目标屏内，已自动暂停。")
+                fail(tr("engine.offscreen"))
                 return Unmanaged.passUnretained(event)
             }
             destination = rounded
@@ -489,13 +489,13 @@ private final class CursorSession {
         if began - burstStart > 100_000_000 { burstStart = began; burstCount = 0 }
         burstCount += 1
         if burstCount > 32 {
-            fail("检测到连续反复跨屏，已自动暂停以恢复正常移动。")
+            fail(tr("engine.loop"))
             return Unmanaged.passUnretained(event)
         }
         // Move the real cursor and its relative-input origin together. Do not
         // wait for a second CGEvent, which used to discard fresh hardware input.
         guard SBPointerPlace(pointerConnection, destination.x, destination.y) == 0 else {
-            fail("无法同步跨屏指针位置，已自动暂停。")
+            fail(tr("engine.sync"))
             return Unmanaged.passUnretained(event)
         }
         let completed = DispatchTime.now().uptimeNanoseconds

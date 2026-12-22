@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ScreenBridge · 两块屏幕，就像一块。</title>
-<meta name="description" content="让鼠标在两块屏幕之间顺着手势移动。试着跨过屏缝、摆放显示器，或触发主屏角落。">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
 <style>
 :root{--paper:#faf8f1;--ink:#17191e;--blue:#315ce9;--gold:#ffcf4c;--soft:#555969;--line:2.5px solid var(--ink)}
 *{box-sizing:border-box}
@@ -129,7 +129,52 @@ footer .brand svg{width:32px;height:32px}
   .lead{margin-top:22px}.actions{margin-top:20px}.art{width:min(92%,130vh)}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
-</style>
+ header .brand{white-space:nowrap} .tools{display:flex;align-items:center;gap:22px}
+ .lang{font-size:14px;white-space:nowrap;text-decoration:underline;text-underline-offset:4px}
+ html:lang(en) .tag{margin-left:.15em}
+ html:lang(en) .dot{margin-left:.12em;margin-right:-.25em}
+ html:lang(en) .lead{max-width:43em;width:90%;text-wrap:balance}
+ html:lang(en) h1{font-size:clamp(40px,5.9vw,84px);letter-spacing:-.045em;font-weight:800;-webkit-text-stroke:0}
+ html:lang(en) .feedback{padding-inline:14px;font-size:15px}
+ html:lang(en) .feedback:before{flex-shrink:0}
+ html:lang(en) h2{text-wrap:balance}
+ html:lang(en) .pad .stats{flex-wrap:wrap}
+ html:lang(en) .text p{line-height:1.55}
+ html:lang(en) .lang{white-space:nowrap}
+ @media(max-width:1150px){nav{display:none}}
+ @media(max-width:760px){
+  html:lang(en) .first{display:block;margin-bottom:.15em;padding:0}
+  html:lang(en) h1{font-size:clamp(31px,9.2vw,59px)}
+  html:lang(en) .tag svg{right:-1.03em;top:-.35em}
+  html:lang(en) .tag{margin-left:0}
+  .tools{gap:14px}
+  html:lang(en) #hint text{font-size:23px}
+  html:lang(en) .modes button{padding-inline:9px}
+  html:lang(en) .control{gap:8px}
+  html:lang(en) .hero .actions{gap:10px}
+  html:lang(en) .stats{gap:6px;font-size:12px}
+  html:lang(en) footer .brand{font-size:0;gap:0}
+ }
+ @media(max-width:445px){
+  .tools{gap:12px}
+  header .brand{font-size:16px}
+  .lang{font-size:12px}
+  header .btn svg{display:none}
+  html:lang(en) .control .modes button{padding-inline:7px}
+  html:lang(en) .modes button{font-size:12px}
+  html:lang(en) .feedback{font-size:13px;text-wrap:balance;width:fit-content;margin-inline:auto}
+ }
+ @media(max-width:385px){
+  header .brand{font-size:0;gap:0}
+  html:lang(en) .hero .actions{gap:6px}
+  html:lang(en) .modes button{padding-inline:7px}
+  html:lang(en) .control{justify-content:center}
+  html:lang(en) .stats{display:grid;grid-template-columns:1fr 1fr}
+  html:lang(en) .reset{text-align:left}
+  html:lang(en) .cornerbox .stats{display:block}
+ }
+ </style>
+{{metadata}}
 </head>
 <body id="top">
 <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -150,20 +195,20 @@ footer .brand svg{width:32px;height:32px}
 <div class="intro">
 <header class="wrap">
 <a class="brand" href="#top"><svg viewBox="0 0 46 40" aria-hidden="true"><use href="#brandmark"/></svg>ScreenBridge</a>
-<nav aria-label="页面导航"><a href="#cross">跨屏体验</a><a href="#arrange">屏幕摆放</a><a href="#corners">触发角</a></nav>
-<button class="btn" aria-haspopup="dialog" aria-controls="get"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#apple"/></svg>安装说明</button>
+<nav aria-label="{{nav}}"><a href="#cross">{{try}}</a><a href="#arrange">{{layout}}</a><a href="#corners">{{corners}}</a></nav>
+<div class="tools"><a class="lang" lang="{{other}}" hreflang="{{other}}" href="{{root}}{{other}}/index.html">{{language}}</a><button class="btn" aria-haspopup="dialog" aria-controls="get"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#apple"/></svg>{{download}}</button></div>
 </header>
 <section class="hero" id="cross">
-<h1><span class="first">两块屏幕，</span><span class="tag">就像一块<svg viewBox="-9 -12 70 80" aria-hidden="true"><use href="#pal"/><path d="M-7 9l-10 2M-4-5l-7-9M9-6l3-9" fill="none" stroke="#17191e" stroke-width="4" stroke-linecap="round"/></svg></span><span class="dot">。</span></h1>
-<p class="lead">屏幕大小、缩放不同，鼠标也能一路滑过去，轻松落在正对面。</p>
+<h1><span class="first">{{first}}</span><span class="tag">{{tag}}<svg viewBox="-9 -12 70 80" aria-hidden="true"><use href="#pal"/><path d="M-7 9l-10 2M-4-5l-7-9M9-6l3-9" fill="none" stroke="#17191e" stroke-width="4" stroke-linecap="round"/></svg></span><span class="dot">{{dot}}</span></h1>
+<p class="lead">{{lead}}</p>
 <div class="actions">
-<div class="modes" role="group" aria-label="跨屏演示">
-<button aria-pressed="false">系统默认</button><button aria-pressed="true">ScreenBridge</button>
+<div class="modes" role="group" aria-label="{{demo}}">
+<button aria-pressed="false">{{default}}</button><button aria-pressed="true">ScreenBridge</button>
 </div>
-<button class="replay"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#again"/></svg>重播</button>
+<button class="replay"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#again"/></svg>{{replay}}</button>
 </div>
 <figure class="art">
-<svg id="field" viewBox="0 0 1200 461" tabindex="0" role="slider" aria-label="移动指针跨过屏缝，左右方向键移动，上下方向键换一条路线" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+<svg id="field" viewBox="0 0 1200 461" tabindex="0" role="slider" aria-label="{{routeHelp}}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
 <defs>
   <clipPath id="glass"><rect x="167" y="69" width="462" height="259" rx="7"/><rect x="719" y="143" width="274" height="173" rx="6"/></clipPath>
   <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#79bafa"/><stop offset=".56" stop-color="#b5dcff"/><stop offset="1" stop-color="#fff2c3"/></linearGradient>
@@ -251,7 +296,7 @@ footer .brand svg{width:32px;height:32px}
 <use href="#spark" transform="translate(1039 237) scale(.8)"/>
 <g id="hint" fill="#273964">
  <path d="M849 63q-31 0-56 19t-66 12m16-6-18 6 13 12" fill="none" stroke="#273964" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
- <text x="859" y="68" font-size="20" font-weight="650" transform="rotate(-4 859 68)">移动鼠标试试</text>
+ <text x="859" y="68" font-size="20" font-weight="650" transform="rotate(-4 859 68)">{{move}}</text>
 </g>
 <g id="track" transform="translate(0 203)">
  <g fill="none" stroke-linecap="round" stroke-width="4" stroke-dasharray="6 10">
@@ -268,35 +313,35 @@ footer .brand svg{width:32px;height:32px}
  <g id="runner" transform="translate(556 0)"><path d="M-14 6H-47M-20 18H-60M-16 30H-35" stroke="white" stroke-width="4.5" stroke-linecap="round" fill="none"/><use href="#pal" transform="scale(1.12)"/></g>
 </g>
 </svg>
-<figcaption class="feedback" aria-live="polite" id="feedback">穿过屏缝，鼠标沿着直线走。</figcaption>
+<figcaption class="feedback" aria-live="polite" id="feedback">{{straight}}</figcaption>
 </figure>
 </section>
 </div>
 <main class="wrap">
 <section class="detail" id="arrange">
 <div class="text">
-<h2>桌上怎么摆，<br>图里就<mark>怎么放。</mark></h2>
-<p>笔记本垫了几本书？拖动图里的小屏幕，让它和桌上的位置一致。也可以在图下方输入毫米数来微调。</p>
-<small>在这里试拖不会影响你的 Mac。在 App 里松手会更新系统排列，关窗前可以撤销。</small>
+<h2>{{layoutTitle}}</h2>
+<p>{{layoutIntro}}</p>
+<small>{{layoutNote}}</small>
 </div>
 <div class="pad">
-<svg viewBox="0 0 560 315" aria-label="摆放演示，拖动右边的屏幕，或用上下方向键微调">
+<svg viewBox="0 0 560 315" aria-label="{{layoutHelp}}">
 <rect x="25" y="62" width="292" height="184" rx="12" fill="#17191e"/>
 <rect x="20" y="56" width="292" height="184" rx="12" fill="white" stroke="#17191e" stroke-width="3"/>
 <rect x="29" y="65" width="274" height="166" rx="6" fill="#d6e3ff"/>
 <path d="M149 243v24h-18 74-21v-24" fill="none" stroke="#17191e" stroke-width="4" stroke-linecap="round"/>
 <g font-size="17" font-weight="650" fill="#17191e" text-anchor="middle">
-<text x="166" y="97">主屏幕</text>
+<text x="166" y="97">{{main}}</text>
 
 </g>
 <path d="M29 122H303M29 174H303" stroke="#9aaedc" stroke-width="2"/>
 <path d="M29 148H545" stroke="#315ce9" stroke-dasharray="6 6" stroke-width="3"/>
 <circle cx="162" cy="148" r="5" fill="#315ce9"/>
-<g id="small-screen" transform="translate(0 42)" role="slider" aria-label="右屏中心偏移，单位毫米，向上或向下拖动" aria-valuemin="-80" aria-valuemax="80" aria-valuenow="42" tabindex="0">
+<g id="small-screen" transform="translate(0 42)" role="slider" aria-label="{{offsetHelp}}" aria-valuemin="-80" aria-valuemax="80" aria-valuenow="42" tabindex="0">
  <rect x="346" y="87" width="192" height="132" rx="11" fill="#17191e"/>
  <rect class="bezel" x="341" y="82" width="192" height="132" rx="11" fill="white" stroke="#17191e" stroke-width="3"/>
  <rect x="349" y="90" width="176" height="116" rx="5" fill="#fff0b6"/>
- <text x="436" y="112" text-anchor="middle" font-size="16" font-weight="650" fill="#17191e">上下拖动 ↕</text>
+ <text x="436" y="112" text-anchor="middle" font-size="16" font-weight="650" fill="#17191e">{{drag}}</text>
  <path d="M327 214h220q0 10-10 10H337q-10 0-10-10Z" fill="white" stroke="#17191e" stroke-width="3"/>
  <path d="M349 122H525M349 174H525" stroke="#e2ba57" stroke-width="2"/>
  <path id="guide" d="M349 148H525" stroke="#df5f31" stroke-width="3"/>
@@ -306,26 +351,26 @@ footer .brand svg{width:32px;height:32px}
 </g>
 </svg>
 <div class="stats">
-<label for="offset">右屏位置</label>
+<label for="offset">{{right}}</label>
 <span><input type="number" id="offset" value="42" min="-80" max="80" step="1" aria-describedby="offset-state"> mm</span>
-<output id="offset-state" for="offset">偏低</output>
-<button class="reset">复位</button>
+<output id="offset-state" for="offset">{{lower}}</output>
+<button class="reset">{{reset}}</button>
 </div>
 </div>
 </section>
 <section class="detail" id="corners">
 <div class="text">
-<h2>被挡住的触发角，<br><mark>又能用了。</mark></h2>
-<p>瞄准主屏右上角，鼠标却滑到了隔壁？开启保护后，指针会停在角上，调度中心就能打开了。</p>
+<h2>{{cornerTitle}}</h2>
+<p>{{cornerIntro}}</p>
 <div class="control">
-<div class="modes" role="group" aria-label="触发角演示">
-<button aria-pressed="false">系统默认</button><button aria-pressed="true">ScreenBridge</button>
+<div class="modes" role="group" aria-label="{{cornerDemo}}">
+<button aria-pressed="false">{{default}}</button><button aria-pressed="true">ScreenBridge</button>
 </div>
-<button class="replay"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#again"/></svg>重播</button>
+<button class="replay"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#again"/></svg>{{replay}}</button>
 </div>
 </div>
 <figure class="pad cornerbox">
-<svg viewBox="0 0 560 315" aria-label="指针靠近主屏右上角的过程">
+<svg viewBox="0 0 560 315" aria-label="{{cornerHelp}}">
 <g stroke="#17191e" stroke-width="3.5" stroke-linejoin="round">
 <rect x="15" y="45" width="320" height="230" rx="14" fill="white"/>
 <rect x="364" y="20" width="182" height="275" rx="14" fill="white"/>
@@ -346,27 +391,33 @@ footer .brand svg{width:32px;height:32px}
 <use id="hit" href="#spark" transform="translate(325 55) scale(1.35)"/>
 <use id="corner-pointer" href="#pal" transform="translate(226 176) scale(.7)"/>
 </svg>
-<figcaption class="stats" id="corner-state" aria-live="polite">指针停在右上角，调度中心打开了。</figcaption>
+<figcaption class="stats" id="corner-state" aria-live="polite">{{protected}}</figcaption>
 </figure>
 </section>
 </main>
 <footer class="wrap">
 <a href="#top" class="brand"><svg viewBox="0 0 46 40" aria-hidden="true"><use href="#brandmark"/></svg>ScreenBridge</a>
-<button aria-haspopup="dialog" aria-controls="get">安装说明</button>
-<a href="#top">回到顶部 ↑</a>
+<button aria-haspopup="dialog" aria-controls="get">{{download}}</button>
+<a href="#top">{{back}}</a>
 </footer>
 <dialog id="get" aria-labelledby="get-title">
-<form method="dialog"><button class="close" aria-label="关闭" autofocus>×</button></form>
-<h2 id="get-title">安装 ScreenBridge</h2>
-<!-- LOCAL_DOWNLOADS -->
-<p>将 ScreenBridge.app 拖到「应用程序」后打开。按提示授予辅助功能权限，就能从菜单栏调整跨屏设置。</p>
-<details id="build"><summary>从源码构建</summary>
-<!-- LOCAL_SOURCE -->
-<p>在终端进入源码目录，退出正在运行的 ScreenBridge，运行 <code>bash scripts/build-app.sh</code>。构建完成后，在 <code>dist</code> 目录里找到应用。</p></details>
+<form method="dialog"><button class="close" aria-label="{{close}}" autofocus>×</button></form>
+<h2 id="get-title">{{install}}</h2>
+<a class="btn" href="{{root}}ScreenBridge.zip" download>{{app}}</a><small>{{signing}}</small>
+<p>{{installHelp}}</p>
+<details id="build"><summary>{{build}}</summary>
+<a href="{{root}}ScreenBridge-source.zip" download>{{source}}</a>
+<p>{{buildInstructions}}</p></details>
 </dialog>
 <script>
 (() => {
   const $ = selector => document.querySelector(selector);
+  const languageLink=$('.lang');
+  const alternatePage=languageLink.getAttribute('href');
+  languageLink.addEventListener('click',()=>{
+    const section=Array.from(document.querySelectorAll('section[id]')).reverse().find(s=>s.getBoundingClientRect().top<innerHeight*0.4);
+    languageLink.setAttribute('href',alternatePage+(section&&section.id!=='cross'?'#'+section.id:''));
+  });
   const install=$('#get');
   document.querySelectorAll('[aria-controls="get"]').forEach(button=>{
     button.addEventListener('click',()=>install.showModal());
@@ -420,7 +471,7 @@ footer .brand svg{width:32px;height:32px}
     $('#drift').setAttribute('d','M629 0L719 '+delta+'H898');
     runner.setAttribute('transform','translate('+x+' '+drop+')');
     field.setAttribute('aria-valuenow',Math.round(100*(x-first)/(last-first)));
-    field.setAttribute('aria-valuetext',(x<641?'左屏':x<709?'屏缝':'右屏')+(drop>1?'，指针偏低':'，指针沿直线移动'));
+    field.setAttribute('aria-valuetext',x<641?{{js:leftScreen}}:x<709?{{js:gap}}:drop>1?{{js:rightLower}}:{{js:rightLevel}});
   }
   const walk=animation(2150,t=>{
     const u=t*t*(3-2*t);
@@ -430,7 +481,7 @@ footer .brand svg{width:32px;height:32px}
     fixed=on;
     art.classList.toggle('off',!on);
     $('#drift').setAttribute('visibility',on?'hidden':'visible');
-    $('#feedback').textContent=on?'穿过屏缝，鼠标沿着直线走。':'同样往右滑，鼠标到了另一块屏却往下跳。';
+    $('#feedback').textContent=on?{{js:straight}}:{{js:jumps}};
     walk.play();
   }
   controls('#cross',showCross);
@@ -464,7 +515,7 @@ footer .brand svg{width:32px;height:32px}
   function fit() {
     const narrow=matchMedia("(max-width:620px)").matches;
     field.setAttribute('viewBox',narrow?'121 18 926 429':'0 0 1200 461');
-    $('#hint text').textContent=narrow||matchMedia('(pointer:coarse)').matches?'用手指滑一滑':'移动鼠标试试';
+    $('#hint text').textContent=narrow||matchMedia('(pointer:coarse)').matches?{{js:swipe}}:{{js:move}};
   }
   window.addEventListener('resize',fit);
   fit();
@@ -479,7 +530,7 @@ footer .brand svg{width:32px;height:32px}
     small.setAttribute('transform','translate(0 '+offset+')');
     small.setAttribute('aria-valuenow',offset);
     input.value=offset;
-    $('#offset-state').textContent=offset===0?'已对齐':offset>0?'偏低':'偏高';
+    $('#offset-state').textContent=offset===0?{{js:aligned}}:offset>0?{{js:lower}}:{{js:higher}};
     $('#guide').setAttribute('stroke',offset===0?'#315ce9':'#df5f31');
   }
   small.addEventListener('pointerdown',event=>{
@@ -532,8 +583,8 @@ footer .brand svg{width:32px;height:32px}
     $('#hit').style.opacity=guarded && approach===1?1:0;
     $('#w1').setAttribute('transform','translate('+(65-20*c)+' '+(91+19*c)+')');
     $('#w2').setAttribute('transform','translate('+(110+68*c)+' '+(135-25*c)+')');
-    const message=t<1?'鼠标正移向主屏右上角…':guarded?
-      '指针停在右上角，调度中心打开了。':'指针经过右上角，滑进了旁边的屏幕。';
+    const message=t<1?{{js:approach}}:guarded?
+      {{js:protected}}:{{js:slips}};
     if(caption.textContent!==message)caption.textContent=message;
   }
   const demo=animation(2200,corner);

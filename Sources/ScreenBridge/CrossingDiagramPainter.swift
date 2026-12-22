@@ -99,7 +99,7 @@ struct DiagramPainter {
     static func deviationText(_ value: Double, vertical: Bool) -> String {
         guard abs(value) >= 0.05 else { return "0 mm" }
         let amount = abs(value).formatted(.number.precision(.fractionLength(1)))
-        return "\(vertical ? (value > 0 ? "右" : "左") : (value > 0 ? "低" : "高")) \(amount) mm"
+        return tr(vertical ? (value > 0 ? "delta.right" : "delta.left") : (value > 0 ? "delta.below" : "delta.above"), amount)
     }
 
     func draw(in context: inout GraphicsContext) {
@@ -123,7 +123,7 @@ struct DiagramPainter {
                            lineWidth: lit.contains(screen.id) ? 2.5 : moving ? 2 : 1)
             // Name and size on two lines, the name shortened to its display's width so
             // it never runs into the neighbor.
-            var label = names[screen.id] ?? "显示器"
+            var label = names[screen.id] ?? tr("display.name")
             let room = max(frame.width + 12, 60)
             while label.count > 4, context.resolve(text(label, color: .secondary)).measure(in: CGSize(width: 1000, height: 40)).width > room {
                 label = String(label.dropLast(2).trimmingCharacters(in: .whitespaces)) + "…"
@@ -204,7 +204,7 @@ struct DiagramPainter {
         // Flag a seam that disagrees with the rest of a loop.
         for seam in diagram.seams where seam.conflicting {
             let a = layout.point(seam.anchorFirst), b = layout.point(seam.anchorSecond)
-            context.draw(text("这条缝的校准与其他缝不一致", color: .orange, weight: .semibold),
+            context.draw(text(tr("diagram.mismatch"), color: .orange, weight: .semibold),
                          at: CGPoint(x: (a.x + b.x) / 2, y: min(a.y, b.y) - 10), anchor: .center)
         }
         // Words on the displays, on plates so the lines under them do not get in the way.
@@ -316,7 +316,7 @@ struct DiagramPainter {
         context.stroke(arrow, with: .color(.white), style: StrokeStyle(lineWidth: 2.5, lineJoin: .round))
         context.fill(arrow, with: .color(.black))
         if pointer.hint {
-            let hint = context.resolve(text("拖动我", color: .white, weight: .semibold))
+            let hint = context.resolve(text(tr("diagram.drag"), color: .white, weight: .semibold))
             let extent = hint.measure(in: CGSize(width: 200, height: 40))
             let plate = CGRect(x: here.x + 16, y: here.y + 6, width: extent.width + 10, height: extent.height + 4)
             context.fill(Path(roundedRect: plate, cornerRadius: 4), with: .color(.accentColor))

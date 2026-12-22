@@ -37,7 +37,7 @@ func runRoutingChecks() -> Int {
     let row = ScreenRouter(screens: [a, b, c], configuration: centered([a, b, c]))
     check("Three screens discover both boundaries, no A–C shortcut") {
         XCTAssertEqual(Double(row.links.count), 2)
-        if row.validation != nil { XCTFail(row.validation!) }
+        if row.validation != nil { XCTFail(row.validation!.rawValue) }
         if row.links.contains(where: { $0.contains("a") && $0.contains("c") }) { XCTFail("Intervening screen must not be skipped") }
     }
     check("All four directions across a three-screen row") {
@@ -217,7 +217,7 @@ func runRoutingChecks() -> Int {
         if pair.accepts(offset: 5000, on: link) || pair.accepts(offset: .nan, on: link) { XCTFail("An offset without overlap accepted") }
         var wide = correcting
         wide.pairs[key] = PairCalibration(alignment: "auto", offset: 5000)
-        if ScreenRouter(screens: [a, b], configuration: wide).validation != "有一组屏幕的实际区域不再重叠，请重置该连接的微调。" {
+        if ScreenRouter(screens: [a, b], configuration: wide).validation != .overlap {
             XCTFail("No overlap must be reported as such")
         }
         // One display with an unusable size, correction on: the corners must still run.

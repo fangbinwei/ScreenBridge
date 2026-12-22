@@ -74,12 +74,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     private func refreshMenu() {
         let menu = NSMenu()
-        let state = NSMenuItem(title: model.enabled ? "● \(model.runningStatus)" : model.waitingForDisplays ? "○ 等待显示器恢复" : "○ 已暂停", action: nil, keyEquivalent: "")
+        let state = NSMenuItem(title: model.enabled ? "● \(model.runningStatus)" : model.waitingForDisplays ? tr("menu.wait") : tr("menu.paused"), action: nil, keyEquivalent: "")
         menu.addItem(state)
-        add(menu, "设置…", #selector(showSettings), ",")
-        add(menu, model.enabled || model.waitingForDisplays ? "暂停" : "启用", #selector(toggle), "")
+        add(menu, tr("menu.settings"), #selector(showSettings), ",")
+        add(menu, model.enabled || model.waitingForDisplays ? tr("menu.pause") : tr("menu.enable"), #selector(toggle), "")
         menu.addItem(.separator())
-        add(menu, "退出 ScreenBridge", #selector(quit), "q")
+        add(menu, tr("menu.quit"), #selector(quit), "q")
         item.menu = menu
         item.button?.appearsDisabled = !model.enabled
         item.isVisible = model.showMenuBarIcon
@@ -106,25 +106,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let main = NSMenu()
         main.addItem(submenu("ScreenBridge", [
-            item("关于 ScreenBridge", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
+            item(tr("menu.about"), #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
             .separator(),
-            item("设置…", #selector(showSettings), ",", self),
+            item(tr("menu.settings"), #selector(showSettings), ",", self),
             .separator(),
-            item("隐藏 ScreenBridge", #selector(NSApplication.hide(_:)), "h"),
-            item("退出 ScreenBridge", #selector(quit), "q", self)
+            item(tr("menu.hide"), #selector(NSApplication.hide(_:)), "h"),
+            item(tr("menu.quit"), #selector(quit), "q", self)
         ]))
-        main.addItem(submenu("编辑", [
-            item("撤销", Selector(("undo:")), "z"),
-            item("重做", Selector(("redo:")), "z", modifiers: [.command, .shift]),
+        main.addItem(submenu(tr("menu.edit"), [
+            item(tr("menu.undo"), Selector(("undo:")), "z"),
+            item(tr("menu.redo"), Selector(("redo:")), "z", modifiers: [.command, .shift]),
             .separator(),
-            item("剪切", #selector(NSText.cut(_:)), "x"),
-            item("拷贝", #selector(NSText.copy(_:)), "c"),
-            item("粘贴", #selector(NSText.paste(_:)), "v"),
-            item("全选", #selector(NSText.selectAll(_:)), "a")
+            item(tr("menu.cut"), #selector(NSText.cut(_:)), "x"),
+            item(tr("menu.copy"), #selector(NSText.copy(_:)), "c"),
+            item(tr("menu.paste"), #selector(NSText.paste(_:)), "v"),
+            item(tr("menu.selectAll"), #selector(NSText.selectAll(_:)), "a")
         ]))
-        main.addItem(submenu("窗口", [
-            item("最小化", #selector(NSWindow.performMiniaturize(_:)), "m"),
-            item("关闭", #selector(NSWindow.performClose(_:)), "w")
+        main.addItem(submenu(tr("menu.window"), [
+            item(tr("menu.minimize"), #selector(NSWindow.performMiniaturize(_:)), "m"),
+            item(tr("menu.close"), #selector(NSWindow.performClose(_:)), "w")
         ]))
         return main
     }
@@ -232,9 +232,9 @@ final class SettingsTabs: NSTabViewController {
             return item
         }
         let last = model.defaults.integer(forKey: "settingsPane")
-        addTabViewItem(pane("通用", "gearshape", GeneralPane(model: model)))
-        addTabViewItem(pane("跨屏", "display.2", CrossingPane(model: model)))
-        addTabViewItem(pane("触发角", "rectangle.dashed", CornersPane(model: model)))
+        addTabViewItem(pane(tr("tab.general"), "gearshape", GeneralPane(model: model)))
+        addTabViewItem(pane(tr("tab.displays"), "display.2", CrossingPane(model: model)))
+        addTabViewItem(pane(tr("tab.corners"), "rectangle.dashed", CornersPane(model: model)))
         selectedTabViewItemIndex = tabViewItems.indices.contains(last) ? last : 0
         model.crossingVisible = selectedTabViewItemIndex == 1
     }

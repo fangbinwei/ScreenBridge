@@ -1,196 +1,77 @@
 # ScreenBridge
 
-macOS 菜单栏小工具，做两件事：
+**English** · [简体中文](README.zh-CN.md)
 
-- **跨屏落点校正**：两块显示器尺寸或像素密度不同时，鼠标横着移过去会落得偏高或偏低。ScreenBridge 按每块屏的实际毫米换算落点，跨过去高度不变。
-- **被挡住的触发角**：主屏的角落旁边接着另一块屏时，鼠标会直接滑过去，触发角碰不到。ScreenBridge 在角落边上加一段护栏，沿边推到角尖就能触发。
+ScreenBridge is a Mac menu bar app that keeps your pointer on course as you move between displays. It also lets you use hot corners along the edge where two displays meet.
 
-拖动、输入位置、按方向键或点微调器都会调整系统排列。撤销和恢复也会同步到系统。关闭设置即接受当前排列。应用不改分辨率和系统触发角设置。支持两块及以上显示器，左右、上下排列都可以。
+## Why does my pointer jump up or down when I move between screens?
 
-## 快速使用
+Two displays can have different sizes or scaling settings. When you move your mouse straight across, the pointer can land higher or lower than you expect. ScreenBridge uses the physical dimensions of each display to line up the pointer’s path. When you drag a file or window, macOS handles the crossing as usual.
 
-1. 打开应用，首次使用时授予「辅助功能」权限，再打开「启用 ScreenBridge」。之后启动会记住你上次的开关状态。
-2. 「设置 › 跨屏」顶部有一张按实际尺寸画的示意图：打开「跨屏位置校正」，图上的线跨过屏缝会变直。新安装默认打开校正；如果有显示器的尺寸读数不可靠，默认关闭并提示填写尺寸。
-3. 把图上旁边的屏幕拖到和桌上一样的位置（左右相邻的屏上下拖，上下叠放的屏左右拖）。拖的时候真实屏幕上会画出对齐线，同号线跨过屏缝连直了就松手。松手会更改系统设置里的显示器排列：只沿屏缝滑动，不换位置；拖错了点左弯箭头「撤销上一步」。
-4. 「设置 › 触发角」里给主屏四个角选动作（首次会从系统设置导入）。被邻屏挡住的角自动加护栏。
+## Get started
 
-关闭设置窗口后，ScreenBridge 继续在菜单栏运行。只连接一块显示器时，四个触发角照常工作，跨屏功能等接回外接屏后自动恢复。
+1. Open ScreenBridge and grant Accessibility access when prompted. Turn on ScreenBridge in **General**.
+2. Move the pointer between displays. If it goes where you expect, you’re all set.
+3. If the pointer still jumps, open **ScreenBridge Settings → Displays**. In the diagram, drag the display next to your main display to match its position on your desk. Line up the guides with the same number on both screens. Release the mouse to update the display arrangement in macOS.
+4. To use a corner next to another display, open **Hot Corners** and choose an action for that corner.
 
-## 支持的排列
+**Undo Last Change** reverses one adjustment. To go back to the arrangement you had when you opened Settings, click the clock icon. Closing Settings keeps your changes and clears the undo history.
 
-- 两屏、三屏或更多屏幕，不再限制为一对。
-- 左右并排、上下叠放、四屏网格、同一边连接多块屏幕。
-- 横屏和竖屏混用，不同分辨率和缩放比例。
-- 每一处相邻屏幕的连接同时生效，各有自己的偏移。
+## Install
 
-程序根据 macOS 排列识别共享边缘：鼠标可以自然从 A 到 B、再从 B 到 C；不会越过 B 直接从 A 传送到 C。不相接或仅角点接触的屏幕没有直接跨屏入口。镜像显示不参与校正。
+ScreenBridge runs on **macOS 13 or later** on Apple silicon and Intel Macs. It follows your Mac’s preferred languages and supports English and Simplified Chinese. You can set a language just for ScreenBridge in **System Settings → General → Language & Region → Applications**, then reopen the app.
 
-## 跨屏位置校正和校准
+If you have a test build, unzip it and move `ScreenBridge.app` to Applications before granting access. Local builds are signed locally and haven’t been notarized by Apple. You can also [build from source](#build-from-source).
 
-「设置 › 跨屏」顶部是一张按真实尺寸（毫米）画的示意图，实时反映下面的设置：
+ScreenBridge needs **Privacy & Security → Accessibility** access to track and reposition the pointer. If access looks enabled but the app still asks for it after a rebuild, quit ScreenBridge, remove the old entry from Accessibility, then add and enable the copy you actually use. Reopen it and turn on **Enable ScreenBridge**.
 
-- 主屏上五条编号线延续到每块相邻屏幕，表示指针沿这条线横着过去会落在哪。未校正时，系统按「点」逐行对应，三块屏每毫米的点数不同，线在屏缝处折开，并标出偏了多少毫米；打开「跨屏位置校正」后按毫米换算，线是直的。
-- 默认校正以两屏在系统排列里共用那段边的中点为基准点，按实际尺寸换算跨屏落点。示意图不标出基准点，校准时看两侧同号线能否接成一条直线。
-- 拖动图上的箭头，可以看指针从那里出去落在哪；拖过屏缝，箭头就落到邻屏的落点上，在邻屏里接着拖，再拖回来能看到回程落在哪。超出邻屏范围的位置先给出「最近一端」这个候选落点（空心点）：从主屏出去要继续往外拖一段才过去，从别的屏回来一碰就过，和实际指针一样。
-- 拖动图上旁边的屏幕，把它摆到和桌上一样的位置。左右相邻的屏只能上下拖，上下叠放的屏只能左右拖，主屏不动；再拖就不相邻、或会和别的屏重叠的地方，屏就停住。拖动时只是预览：图上标「校准预览」，真实屏幕上同时画出按这个位置算的对齐线。松手才应用：系统排列里这块屏（连同接在它后面的屏）滑到最接近的位置，凑不整的零头由程序记住。离中心、顶边、底边对齐 3 mm 以内会吸附，按住 ⌥ 不吸附；按 ESC、关窗口、切换分页都取消这次拖动。暂停或校正关闭时拖动同样会改系统排列。
-- 点一下或拖动图里的邻屏，屏幕名称下方就会显示位置，拖动时数值实时更新。松手后可以直接修改。点过的屏幕会各自保留输入框，关闭设置窗口后收起。数值以相邻的上一级屏幕中心为准，正数表示偏下，上下叠放时表示偏右，0 表示中心对齐。数值左边的箭头表示这块屏幕的中心偏向哪边。微调器每点一下移动 1 mm，停下 0.5 秒后统一应用。鼠标停在微调器上时按钮保持原位。系统正在应用上一次微调时，后续点击会先累加。如果改的是另一块屏的数值，预览会同时显示两块屏的位置。上一次调整成功后，应用会按新的排列计算下一次移动。macOS 14 起，点一下图上的屏选中它，方向键每次移动 1 mm，⇧ 加方向键 10 mm。
-- 左弯箭头「撤销上一步」每次撤销一次拖动或数值调整，可连续使用。连续按方向键或步进器，停下半秒算一步。按 Esc 或切换设置标签页会取消待提交的微调，已完成的调整仍可撤销。关闭设置窗口即接受当前排列，下次打开时两个图标都置灰。从系统设置更改排列也会清空记录。
-- 时钟回转箭头「恢复到打开设置时」会先请你确认，再恢复本次打开设置时的屏幕位置和校准。确认期间会暂停待提交的微调，点「取消」会继续应用微调。恢复操作也能撤销。两种操作都不会还原应用窗口的位置。
-- 同时挨着几块屏、围成一圈的屏（例如 2×2）不能拖，请在系统设置里调整；可通过「偏移校准」调整每条屏缝的偏移（毫米），表示邻屏实际比系统排列高或低多少。调整偏移或将其归零也可以撤销和恢复，不改变屏幕坐标。镜像显示时不能摆放。已有的偏移照常生效，第一次拖动或改数值时并入排列；旧版本保存的顶边、中心、底边对齐会在显示器连接时自动换算成等效的偏移，落点不变。
-- 接入一组新显示器后，先试试指针跨屏是否自然。如果落点合适，无需校准。「设置 › 跨屏」图上方会显示简短提示，点「无需调整」或调整一次后，这组显示器就不再提示。
-- 图是按设置推算的，程序看不到桌上屏幕的实际位置。实际是否对齐，打开「在屏幕上显示对齐线」，跨过屏缝看同号线是否连直：全部同向偏同样多，把那块屏再拖一点；中间直、越往两头越偏，查屏幕尺寸。不经过主屏的屏缝（例如右屏下面再接一块屏）有自己的一组颜色较浅的线。同一条边接两块屏时，线只延续到指针实际会进入的那块屏。
-- 屏幕尺寸优先读取显示器 EDID 里精确到毫米的图像尺寸（macOS 自带的 CGDisplayScreenSize 常偏差几个百分点、比例也不对），并用像素比例核对；读不到或对不上时才用系统读数。读数可靠时设置里不出现尺寸；读不准的屏会列出一行让你填英寸数（买屏幕时说的几寸），宽高按像素比例算出。读数看着正常但对齐线两头偏时，从「如何校准…」里的「手动填写屏幕尺寸…」进入。
-- 新安装默认打开位置校正；如果有显示器的尺寸只是系统估算且比例不对，默认关闭并提示填写尺寸。已有设置的用户不受影响。
-- 只连接一块显示器时，ScreenBridge 继续执行四个触发角的动作，跨屏功能等待外接显示器，接回后自动恢复。
+Closing Settings leaves the app running. If you hide its menu bar icon, open ScreenBridge from Spotlight. It remembers whether you left it on. It doesn’t add itself to your login items.
 
-## 与系统排列及触发角的关系
+## Fine-tune your displays
 
-- 系统排列仍控制桌面坐标、窗口、主屏和菜单栏。程序只在你拖动图上的屏幕、改位置数值、撤销或恢复时修改排列：屏只沿屏缝滑动，不改谁在谁的哪一边，不改主屏、分辨率、缩放和镜像。改动写进系统设置，退出程序后仍然保留；系统可能顺带把窗口挪动几个点，和在系统设置里拖动排列时一样。
-- 屏幕尺寸和偏移只影响鼠标跨屏落点。
-- 主屏四个触发角在 ScreenBridge 设置里配置（首次从系统设置导入）；没被邻屏挡住的角如果系统设置里也设了，由系统触发，这里的设置暂不生效；被邻屏挡住的角加防穿越保护，默认防穿越范围为 48 个逻辑点（pt）。默认与原生触发角一样，只有到达角点 4 pt 内才触发（高级设置的「触发区域」可调 1–48 pt，不超过保护区域）；在防穿越范围内向外推只会被挡在边缘，向右上推会沿边缘滑到角点触发。未配置的角落正常跨屏，不会一律拦截共享边缘两端；高级设置中设为 0 可关闭。
-- 四个角的动作由 ScreenBridge 执行：调度中心、应用程序窗口、桌面、启动台（新系统打开「应用程序」）、通知中心、快速备忘录、启动或停用屏幕保护程序、显示器睡眠、锁定屏幕。支持修饰键；停留在角落只触发一次，离开后才重新触发。
-- 没被邻屏挡住的角只负责触发，不拦截旁边的正常跨屏。如果系统设置里同一个角也设了动作，这个角整个交给系统（按系统设的动作和修饰键触发），设置窗口会标出来；想用这里的设置，在系统设置里把那个角关掉。
-- 被保护拦下时，指针停在主屏自身的边缘，与没有邻屏的原生角落一致；向屏幕内移动不受限制，向内移动约 24 pt 后解除保护；触发后沿边缘滑出保护范围（例如向右下推），即按正常规则跨屏，与未触发时一致。解除后（包括按住 Shift）越过角落仍按位置校正落点，可以直接移回主屏。
-- 按住 Shift 可越过未要求 Shift 的保护角落；系统触发角本身设置了 Shift 修饰键时，Shift 用于触发而不是越过。按住 Shift 时跨屏位置校正照常生效。
-- 从较高的屏幕超出另一块屏幕的部分（例如竖屏高出、低出主屏的部分）跨过去，落到对方边缘最近的一端，离角点留 5 pt 以免误触触发角，不会停在边缘回不去。回主屏一碰即过；从主屏往外越过邻屏范围要持续外推约 36 pt，轻碰停在主屏边缘。设置里的「超出邻屏范围时也能跨屏」可关闭此行为。屏幕在左在右、上下排列都适用；关闭位置校正时同样生效，共有高度内仍是系统原生跨屏。没有校正连接的外侧边缘保持系统行为。
-- 显示器配置变化（睡眠唤醒、插拔、改分辨率）时，运行中的保护直接沿用新排列；排列暂时无法保护时自动暂停，恢复后自动继续。手动暂停后不会自动继续。
-- 暂停、退出、撤销权限或监听被系统停用时，恢复系统鼠标行为。偶发的监听超时会自动重新开启，60 秒内超过 3 次才暂停。
+- **Check the path.** Drag the arrow in the diagram to preview a crossing. Turn on **Show alignment guides** to check the actual screens. If all the lines are off by the same amount, move the display a little. If only the outer lines drift apart, check the diagonal size under **How to Calibrate… → Enter Display Sizes…**. Alignment starts on when the display sizes are reliable. Otherwise, enter the sizes and turn on **Align the pointer across displays**.
+- **Move a display.** Drag a side-by-side display up or down, or a stacked display left or right. The main display stays put. Displays attached farther along the same chain may move together. Hold Option to skip snapping to edges and centers. Press Esc to cancel a drag.
+- **Enter a position.** Click a neighboring display and edit the number below it. It measures the distance between centers in millimeters. Positive moves down, or right for stacked displays. Zero aligns the centers. Each step moves 1 mm. On macOS 14 or later you can also select a display and use the arrow keys, or Shift with an arrow for 10 mm. Repeated steps are applied together after a half-second pause.
+- **Check the limits.** Side-by-side, stacked, portrait and grid layouts are supported. A crossing needs a shared edge. You can’t jump over a display or cross at a single point of contact. For loops such as a 2×2 grid, use **System Settings → Displays → Arrange** to move displays and **Adjust Offsets…** to calibrate individual edges without moving them. Mirrored displays can’t be rearranged here.
+- **Reach a shorter screen.** An open circle shows where the pointer can enter beyond the next display’s edge. Keep pushing to cross from the main display. From a secondary display, reaching the edge is enough. Turn off **Allow crossing beyond the next display’s edge** to leave those crossings to macOS.
 
-## 运行边界
+**Changes to the arrangement persist in macOS**, even if you pause or quit ScreenBridge. Dragging, editing positions, undoing and restoring can move displays even when pointer alignment is off. macOS may move windows too. Undo doesn’t restore window positions. Changing the layout outside ScreenBridge clears the undo history. Calibration is saved for each display connection and survives unplugging a display.
 
-### 0.4.0 在示意图中摆放显示器
+## Hot corners
 
-在「跨屏」页拖动旁边的屏幕，松手后会更改 macOS 的显示器排列。主屏固定，邻屏只能沿共享边滑动。拖动时，两块屏幕会显示对齐线，靠近顶边、中心或底边时会吸附。也可以选中屏幕用方向键微调，或点一下邻屏，在屏幕名称下方直接输入毫米数。数字输入完成后，按回车或移开输入焦点提交，按 Esc 取消。暂停保护或关闭校正时仍能摆放屏幕。
+ScreenBridge imports supported macOS actions the first time you use it. Choose an action and an optional modifier for each corner of the main display. You can still use hot corners with one display.
 
-- 「撤销上一步」可以逐步撤销本次调整。「恢复到打开设置时」会在确认后还原本次打开设置时的位置和校准。关闭窗口后保留当前排列，清空撤销记录。
-- 当接缝过短时，macOS 可能把两块屏幕移到仅角点相接的位置。拖动时会保留至少 8 个逻辑点的接缝。已有更窄的接缝仍可往回调。围成环的屏幕继续使用偏移校准。
-- 想先试拖动效果，可以完全退出应用后运行 `open /Applications/ScreenBridge.app --args --dry-arrange`。模拟模式下，松手后屏幕回到原位。模拟时的设置单独保存，不会覆盖正常模式的偏好。退出再正常启动即可恢复真实摆放。
+- Slide along a shared edge into the corner. The guard keeps the pointer on the main display for the last 48 pt by default. The action fires once when the pointer reaches the trigger area (4 pt by default). Move away to trigger it again.
+- Hold Shift to cross a guarded corner unless the action itself requires Shift. Set **Guard area** to 0 to turn off the guard. Unassigned corners let the pointer cross normally.
+- If an exposed corner also has an action in System Settings, macOS handles it. To use ScreenBridge’s action there, turn off that corner in **System Settings → Desktop & Dock → Hot Corners**.
 
-在 Apple 芯片 Mac 上使用 Studio Display 和竖放的 DELL U2723QX，已验证拖动、方向键、步进器、中心对齐、边界限制、自动回滚、撤销、重启后保留位置。接入左侧 MacBook 内建屏后，已在三屏上用模拟模式验证左右屏拖动预览、数字输入和松手复位。在模拟显示器上验证了关闭设置后保留排列、重新打开后恢复到本次起点，以及演示指针的提示出现或消失时下方控件保持原位。179 项核心检查和 35 项应用层测试全部通过。尚未在实机验证三屏排列写入、镜像和环形布局、写入中断和睡眠唤醒，以及实体鼠标跨屏的实际手感。
+## Privacy and troubleshooting
 
-0.3.1：没被邻屏挡住的角如果系统设置里也设了触发角，改由系统触发，本程序在这个角的设置暂不生效（之前两边各触发一次，调度中心打开又立刻关上，单屏时尤其明显）；被邻屏挡住的角系统不会触发，仍由本程序触发。「触发角」页和屏幕角落的区域显示写明哪个角交给了系统。实机确认：单屏时右上角只触发一次。「跨屏」页不再常驻「屏幕尺寸」：读数可靠时不显示，只有读不准的屏、已手动填过的屏才列出一行英寸数，「如何校准…」里另有「手动填写屏幕尺寸…」入口；去掉「高级：直接填宽高（mm）」（已保存的手动尺寸照常生效）。只有一块显示器时，「跨屏」页只画这块屏，不再显示「已校正」标记、基准点图例和演示箭头。「触发角」页的说明文字靠左对齐，交给系统的角在它的下拉框下方标「现由系统触发」。随后按 Antigravity 的审查再修一轮：交给系统的角被用力推进角尖时，不再被「超出邻屏范围也能跨屏」带到邻屏（系统设了、这里没设的角同样）；这个角交给系统后，「停用屏幕保护程序」的保持随之释放；设置里写明系统那边的修饰键（例如「按住 ⌘ 调度中心」）和怎样改回用这里的设置；另一个角变化或插拔显示器时，指针正停着的角不再重复触发，正在用的护栏不再消失；系统读数超出合理范围、或系统根本没给尺寸而用了默认值的显示器，现在算作「读不准」并列出来让你填；从「如何校准…」调出的尺寸栏可以「收起」，关掉页面后也自动收起；两块屏只有角碰角时不再提示「接上另一台显示器」；单屏时示意图不再占用键盘焦点；读系统触发角设置时只读那 8 项，不再每 2 秒复制整份程序坞设置。程序运行中插上显示器时，它自带的尺寸信息可能晚一步才能读到：原先只在插上那一刻读一次，读不到就一直用系统的粗略读数（落点随之不准，还会提示「尺寸读不准」），要重启程序才恢复；现在显示器变化后的十秒内会重读几次。按 Antigravity 的复查再修：打开位置校正时，邻屏在物理上高过主屏的角，用力推进角尖会被当成普通跨屏送到邻屏，现在和「超出邻屏范围」一样先算这个角被使用；正在用的护栏只在它那个角的动作和修饰键都没变时才保留；系统那边的修饰键只写认得的四个键；读不准的屏，填的数恰好等于显示的默认值也算确认；主屏变化时「停用屏幕保护程序」的保持随之释放；关闭设置窗口时尺寸栏一定收起，已经全部列出时不再显示「收起」；几块屏没有挨着的边时，状态写「显示器没有挨着的边」而不是「单屏」。「超出邻屏范围时也能跨屏」开关移到「跨屏」页顶部，紧跟「跨屏位置校正」。示意图里的演示箭头不再只能待在主屏：点哪块屏就放到哪块屏，拖过屏缝会落到邻屏上实际的落点，再拖回来落在回程的落点；超出邻屏范围时，从主屏出去要继续往外拖约 36 pt 才过去，从别的屏回来一碰就过，和实际指针用的是同一套计算。落点齐平时不再标「0 mm」（打开校正后它在哪都是 0），只在有偏差时标出高低多少。Antigravity 最后一轮确认指出上面「先算这个角被使用」判断得太宽：指针从邻屏回到主屏、系统把它放在角附近时，也被当成在用这个角，于是位置校正被跳过，下一下移动还会误触发；现在只有指针本来就在主屏上才算。读不准的屏，只是点一下尺寸框又离开，不再把显示的默认值存成手动尺寸（上面「恰好等于默认值也算确认」因此撤回）；显示器自带信息晚到、数值又恰好和默认值相同时，「读不准」的提示也会消失。再一轮确认针对箭头拖动：拖到一半窗口被关掉、切到别的程序或最后一块邻屏被拔掉时，真实指针保证恢复显示，下一次拖动不会带着上一次的位置跳一下；没推够的那一段不会留到下一次拖动；箭头所在的屏被拔掉或不再和别的屏挨着时回到主屏起点，重新插上也不会跳回去；拖动被打断后，同一次按住不再继续拖（原先再动一下会重新开始、箭头跳回起点），显示器变化但箭头还在原处时拖动不中断。127 项核心检查通过。实机确认（三块屏）：箭头从主屏拖到右屏、从右屏高出主屏的部分拖回主屏顶端；：「跨屏」页不用滚动，「手动填写屏幕尺寸…」调出三块屏的尺寸、「收起」后消失，被挡住的右上角重新由本程序触发并显示「有护栏」；运行中拔掉再插上外接屏，尺寸读数正确（那一次首读就成功；晚到的情况用临时改动模拟，十秒内自动变准）。未实机验证：把指针推进交给系统的角尖；插拔时停着的角不重复触发。
+ScreenBridge works offline. It doesn’t change mouse speed or record keystrokes or pointer paths. When tracking stops, it saves session counters and timing data to `~/Library/Logs/ScreenBridge/last-session.json`. Preferences live in the `local.screenbridge.app` domain.
 
-0.3.0：「跨屏」页改为示意图加校准：按真实毫米尺寸画出各块屏和五条编号线，未校正时线在屏缝处折开并标出偏差，打开校正后是直的；可拖动的演示指针显示从主屏某处出去的落点；每条屏缝一行偏移，去掉「调整哪两块屏」和「对齐方式」（只保留跟随系统排列，旧的对齐方式自动换算成偏移）；屏幕尺寸改填英寸数；新安装默认打开校正；只剩一块显示器时四个触发角继续工作。同时修复 Codex 代码审查确认的问题：在区域输入框填超大数会崩溃；没被邻屏挡住的角也拦截旁边的正常跨屏；「从主屏出去要推一下」的阻力可以靠沿边缘滑动或两次轻推凑够（现在只计同一条边上向外的推力，往回移就重来）；「停用屏幕保护程序」在暂停或改掉该角后仍然生效；一项设置损坏会清空全部设置（现在逐项读取，读不懂的整份数据另存备份）；序列号不同的同型号显示器被当成同一台；从系统导入的组合修饰键显示不出来；同一条边接两块屏时对齐线可能画到指针不会进入的那块屏。随后按 Codex 对实现的复查再修一轮：没被挡住的触发角被直接斜推到角尖时照常触发（之前会被当成「超出邻屏范围」而漏掉）；会让两块屏失去物理交集的偏移在输入时就被拒绝，不再暂停整个程序；无法识别的设置数据（未来格式、损坏的最旧格式）先备份再处理；阻力按邻屏所在的边计算，拖动、排列变化、监听恢复时清零；只剩一块屏且尺寸读数无效时四个角照常工作；只剩很窄一段能跨的屏缝也有对齐线；显示的一位小数不会被当成修改；演示指针可用方向键（macOS 14 起）和旁白操作移动；两个角都设「停用屏幕保护程序」时改掉正在生效的那个会立即释放。界面随后精简：校正开关和示意图放在一起，图下只留一句话，其余说明收进「如何校准…」；直线不再逐条标 0 mm；偏移行写明是哪块屏相对哪块屏，统一为正数表示更低（上下排列时更靠右），偏移为 0 时不写说明，会让两屏失去交集的输入在原处提示；「屏幕尺寸」和「高级」点整行即可展开；窗口高度随内容变化；打开页面时不再自动进入数字框的编辑状态。应用图标改为自己绘制的「一前一后两块显示器」（原来用的系统符号不能用于公开发布的应用图标），由 scripts/make-icon.swift 生成；菜单栏图标不变。116 项核心检查通过。实机确认：示意图在校正开、关、带偏移三种状态下显示正确，屏幕上的对齐线与图一致，无交集的偏移输入被拒绝；未实机验证：单屏状态、深色外观、偏移行悬停高亮、触发角和阻力的实际手感。
+If a display change temporarily makes protection unavailable, ScreenBridge pauses and resumes when the layout is usable again. A manual pause stays in effect. Losing Accessibility access or repeated tracking failures returns pointer movement to macOS.
 
-0.2.30：屏幕尺寸自动读取显示器 EDID 里精确到毫米的尺寸（本机 Studio Display 595×335、DELL 597×336 mm，与官方规格相差约 1 mm；系统读数为 601.4×330.6、598.4×340.8，比例都不对），按像素比例核对后使用，竖屏自动转向；尺寸旁注明来源（显示器自带信息／系统读数／手动填写），输入框加边框。对齐线改为以主屏为准：五条编号线同时延续到所有相邻屏幕，不再一次只看一对；「调整哪两块屏」只决定偏移调的是哪一对。93 项核心检查通过。
+## Build from source
 
-0.2.29：屏幕尺寸输入框只是点一下、没改数值时不再存成手动尺寸（原先失去焦点会把显示的一位小数写回去，「自动」按钮随之变亮）；输入回系统读数时自动恢复为「自动」。三块屏时「跨屏」页加高，不用滚动。
-
-0.2.28：关闭设置窗口时先把焦点交还给打开设置前的应用，再去掉程序坞图标，菜单栏不再闪一下（原先在仍是当前应用时直接去掉图标，菜单栏会先清空再切换）。屏幕上的区域显示：没有邻屏的角（如左上）本来就不需要保护区域，现在会注明「边缘外没有屏幕，不需要保护区域」；几 pt 的触发区域加白边，在菜单栏上也看得清。「触发角」页去掉底部空白。
-
-0.2.27：修复 0.2.26 改版遗漏——设置里的任何修改都没有保存、也没有应用到运行中的程序（对齐线不随校正开关和偏移变化，重启后设置丢失）。现在由数据模型统一保存并应用，不再依赖某个界面。上下偏移改为可直接输入毫米数的数值框，旁边保留步进器做 1 mm 微调。
-
-0.2.26：按 Apple HIG（设置、开关、菜单栏、滑块等页面）重做设置窗口：顶部工具栏分为「通用」「跨屏」「触发角」三页，窗口标题随分页变化并记住上次的分页；去掉最小化/缩放和窗口底部的按钮，总开关改为顶部的拨动开关；分组表单，每项一句说明；上下偏移改为步进器；触发角页仿系统「触发角」的屏幕示意图布局，区域滑块配数值输入框。新增「在菜单栏显示图标」开关。
-
-0.2.25：设置窗口打开时在程序坞显示图标（可 ⌘Tab 切换，菜单栏出现 ScreenBridge / 编辑 / 窗口菜单），关闭后回到只在菜单栏。新增 App 图标（`scripts/make-icon.swift` 生成 `Resources/AppIcon.icns`）。`scripts/build-app.sh --install` 会把 App 安装到「应用程序」文件夹并打开；签名证书不变，辅助功能授权保留。
-
-0.2.24：「超出邻屏范围时也能跨屏」改为可开关（默认开启，已有设置保持开启）；关闭后与 macOS 一致，在旁边没有屏幕的边缘停住。与位置校正互相独立。真机：关闭时从右屏 y=−200 向左停在 (2048, −200)，开启后回到主屏 y=5。89 项核心检查通过。
-
-0.2.23：修复主屏左下角一碰就跳到笔记本屏的问题。笔记本屏比主屏矮时，主屏左边缘下段旁边没有屏幕，此前一碰边缘就被送到笔记本屏底端。现在从主屏往外、越过邻屏范围的跨屏要持续外推约 36 pt（停顿 0.4 秒清零）才过去，轻碰停在边缘；从其他屏回主屏不需要用力。配置了动作的角落在保护范围内始终停住。真机：主屏左边 y=1050 轻碰停在 (0, 1050)，持续推后到笔记本屏 (−25, 976)；从右屏 y=−200 直接回到主屏 y=5。88 项核心检查通过。
-
-0.2.22：触发角改为在 ScreenBridge 里配置。设置窗口新增「触发角」：四个角各选动作和修饰键，被邻屏挡住的角自动加护栏，没被挡住的角只负责触发；排列变化时配置不变。首次启动从系统的触发角设置导入一次，之后不再读取系统配置来决定动作，修复了在系统设置里改了动作、ScreenBridge 仍执行旧动作的问题。没被挡住的角如果系统也设了动作，界面和屏幕上提示会触发两次，并可一键打开系统设置去关闭；ScreenBridge 不修改系统设置。保护区域设为 0 只去掉护栏，触发照常。真机：导入得到右上（调度中心）；没被挡住的左下角设为「桌面」后推到角落即显示桌面。
-
-0.2.21：接管所有被邻屏挡住的触发角，不再只限调度中心。系统设置里给角落设了什么动作，就执行什么动作：调度中心、启动台（macOS 26 起打开「应用程序」）、屏幕保护程序、显示器睡眠用公开方式；桌面、应用程序窗口通过 Dock 的通知接口；锁定屏幕通过系统登录框架；通知中心通过辅助功能点按菜单栏时钟；快速备忘录模拟 🌐+Q；停用屏幕保护程序在指针停留角落期间阻止屏保。未公开的接口在运行时查找，系统移除后该动作不执行而不会崩溃。真机：笔记本屏挡住的左上角（启动台）在边缘被挡在 (0, 40)，沿边缘滑到 (0, 0) 打开「应用程序」；桌面、应用程序窗口单独验证可用；通知中心、快速备忘录、屏幕保护、显示器睡眠、锁屏尚未实测。
-
-0.2.20：触发角区域显示改为标出主屏四个角：被接管的角画出保护区域和触发区域，其他角标明「系统原生 · 动作」「被邻屏挡住，系统已失效」或「未设置」。保护区域和触发区域新增「恢复默认」（48 pt / 4 pt）。
-
-0.2.19：对齐线始终画当前实际的落点：未启用或关闭位置校正时画系统原生落点，微调不会影响它；启用后画校正后的落点。微调按钮旁显示当前偏移（如「已微调 往上 2 mm」）。点击折叠区标题文字即可展开。真机：暂停时右屏对齐线在 y≈287/575/863（与主屏同行），启用并往上微调 2 mm 后为 299/569/839。
-
-0.2.18：高级设置新增「触发区域」滑块（默认 4 pt），「保护区域」改为滑块；拖动时在主屏被接管的角落画出两块区域（半透明为保护区域、实心为触发区域），也可设为常显。对齐线两端标注编号 1/2/3，不再只靠颜色区分。保护已自动恢复时，启动不再弹出设置窗口。真机：触发区域 16 pt 时自由移到离角点 9 pt 处打开调度中心，4 pt 时不打开。86 项核心检查通过。
-
-0.2.17：「自动」对齐改为跟随系统排列（物理尺寸换算照常），新增「显示对齐线」；微调步长改为 1 mm。触发调度中心与原生一致，只在角点触发，防穿越范围只负责挡住。关闭位置校正时也能从较高屏幕超出的部分移回。真机：y=24 外推 40 次被挡在边缘且未打开调度中心，沿边缘上滑到 (2047, 0) 才打开；关闭校正时从右屏 y=−200、1400 移回主屏 y=5、1146，y=400 保持原生落点。84 项核心检查通过。
-
-0.2.16：记住手动选择的启用状态，下次启动（包括登录时）自动恢复；出错、撤销权限、等待显示器等自动暂停不会改变这个选择，权限授予后自动启用。构建脚本优先使用本机签名证书（`scripts/make-signing-identity.sh` 创建），重新构建不再让辅助功能授权失效；已实测改版本重新构建后授权保留、启动即启用。
-
-0.2.15：从较高的屏幕超出物理范围的部分移回时，不再停在边缘。此前竖屏顶部和底部各约 430 px 在物理上没有对应的主屏，向左移动会停在竖屏左边缘；现在落到主屏右边缘最近的一端，离触发角留 5 pt。移除只用于这一情况的边缘停止（Crossing.stop）。修复触发调度中心后一直向右推时整条右边缘都被拦住的问题：保护只在角落范围内生效，沿边缘滑出范围后正常跨屏。81 项核心检查通过。
-
-0.2.14：修复触发调度中心后从右屏移不回来的问题。此前解除保护（向内移动或按住 Shift）后越过角落是原生跨屏、不做位置校正，指针落在右屏物理上高出主屏的部分，那里向左没有物理相邻的主屏，于是停在右屏左边缘。现在解除后的跨屏同样按位置校正落点。保护时指针停在主屏边缘，不再停在内侧 24 pt：此前每次外推都会把指针拉回 24 pt，形成一道不断抖动的墙；释放所需的向内移动相应改为 24 pt，保留原有防误越的余量。真机：相对输入探针 460 次采样 0 次越界、400 次外推期间指针只移动 2 次；绝对坐标探针（合成的绝对定位事件）有 1–3 个采样短暂读到未校正位置，计数显示每次外推都已拦下，记录为已知差异。80 项核心检查通过。
-
-0.2.13：修复代码审查（Claude Code 与 Antigravity 交叉审查）发现的问题。触发角保护：显示器变化后自动继续（等待期间可点「暂停」取消）；偶发监听超时自动恢复；漏收鼠标松开不再让保护静默失效；Shift 只在保护生效时用于越过，Shift 修饰的触发角可以使用；保护后带外推分量的斜向移动（包括被拆成单方向事件的斜向移动）不再解除保护，松开触发角自身的修饰键也不会解除；离开角落到邻屏后不再一直跳过跨屏处理；同一边多块邻屏时，经过角落的斜向跨屏也受保护；镜像组的源显示器不再被排除。位置校正：无物理重叠处停在边缘而不是弹回 24 pt；L 形排列以系统实际落点为准；左、上边缘的小数坐标可以跨屏；修改尺寸时不再自动互换宽高。修改设置不再重建事件监听。80 项核心检查通过。
-
-0.2.12：缩小自由移动时的触发范围。此前在主屏内移动，只要进入角落 48 pt 范围（例如点击窗口标题栏右上角的按钮）就会打开调度中心并启用防穿越。现在自由移动必须到达角点 4 pt 以内才触发，与系统原生触发角一致；向被遮挡角落外推、被保护拦下时，仍在整个防穿越范围内触发。68 项核心检查通过。
-
-0.2.10：修复未配置的右下角也被拦截的问题。跨屏路由与触发动作共用同一份主屏触发角配置，并检查修饰键；只有已接管的角落才启用防穿越。未配置角落、其他屏幕的角落和未满足修饰键的移动沿用正常跨屏规则。新增单角选择及横向、纵向反向边缘回归，67 项核心检查通过。
-
-0.2.9（已安装并完成本机回归）：实体鼠标观察发现 CGEvent 时间戳与程序纳秒时钟不一致，0.2.8 在两次校正后误丢了 1303 个事件。现在将标准纳秒与 Mach tick 两种时间表示归一化，再判断事件先后；无法识别的时间基准放行。对照引擎只移除这项修复后，硬件时间戳格式的输入重现了 74 次停顿和反向校正失败；修复引擎及已安装应用均通过同类往返检查，正式应用记录 2 次校正、79 次时间转换、0 次旧事件丢弃。65 项核心检查通过。自动测试覆盖已复现的缺陷，不代表所有实体鼠标的加速度、手感或亚帧闪烁都已验证。结果见 `Tests/LiveChecks/correction-0.2.9-results.json`。当前设置保持只保护触发角。
-
-0.2.8（自动桌面测试通过，但实体鼠标反馈仍有跳动）：跨屏校正改为同步更新指针位置与相对输入起点，移除等待第二个定位事件的状态。以定位完成时间过滤旧事件，新的移动立即放行；整数落点限制在目标屏内部。原生基线与校正模式的测试会分别核对落点、往返高度、停顿、倒退和引擎存活，校正未启用不能冒充修复成功。详见 `Tests/LiveChecks/README.md`。
-
-0.2.7 修复保护后反向移动不能立即释放的问题：保护时同步可见指针与相对输入起点，并识别自身定位事件，避免将其误判为用户反向移动。48 pt 保护范围下，指针停在主屏内侧 24 pt；第一次向内移动即释放，按住 Shift 可随时越过保护。关闭跨屏校正时普通移动直接放行。底层采用 macOS 的旧版 IOHID 定位接口，后续系统兼容性需要验证；接口失败会暂停保护。新版相对输入测试覆盖向左、向下首次移动响应，旧测试通过绝对定位离开角落，未覆盖这一缺陷。
-
-### 历史版本
-
-0.2.5 在保护区域的边界限制中同时更新真实光标位置（`CGWarpMouseCursorPosition`）和事件坐标；关闭跨屏校正时，普通跨屏不会调用该定位接口。仍使用 48 pt 范围。新增 `Tests/LiveChecks` 中的真实桌面指针自动测试，需明确授权后手动运行。400 次相对移动测试无采样越界、离开角落后跨屏正常，但已知有问题的 0.2.4 也通过了模拟测试，因此尚不能确认实体鼠标的调度中心穿屏问题已解决；自动测试不测量实体鼠标卡顿。
-
-0.2.4 将触发和防穿越范围统一为默认 48 pt，可在高级设置中调整；已有配置保留原数值。进入被接管的角落区域即可触发，不再要求精确碰到角点。触发后向外或斜向邻屏移动不会解除保护，回到源屏内部并离开区域才解除。防穿越改为在 HID 事件入口直接修改当前事件的位置，不再另外发送返回角落的移动事件或等待确认；普通跨屏校正仍可独立关闭。此机制依据 [Apple 的事件过滤回调接口](https://developer.apple.com/documentation/coregraphics/cgeventtapcallback)；实际调度中心行为仍需实体鼠标验证。
-
-0.2.3 为已触发的主屏角落增加持续防穿越：向外推动不会解除保护，向屏幕内部移开或沿边离开角落区域后解除。先完成角落定位，再打开调度中心。方向优先使用实际坐标变化，避免系统事件的零或反向设备位移绕过保护；持续顶住边缘也不再误计为反复跨屏。针对调度中心展开后的实际效果仍需本机验证。
-
-0.2.2 改用专用事件源发送跨屏移动，移除了 `CGWarpMouseCursorPosition`。根据 [Apple 对事件抑制间隔的说明](https://developer.apple.com/documentation/coregraphics/cgeventsource/localeventssuppressioninterval)，显式将所发事件的抑制间隔设为 0，并允许硬件事件继续通过。事件带有自身标记，不会再次参与跨屏计算；定位前排队的旧事件不会把跨屏起点重置回旧屏幕。监听在独立线程上运行，不再每次移动都查询系统鼠标按键状态。
-
-0.2.1 的恢复关联调用未解决用户实测卡顿。0.2.2 已通过事件顺序与坐标回归检查，但实体鼠标流畅度和调度中心实际触发仍需本机实测。
-
-监听被系统停用、定位接口报错或检测到过密的反复校正时，自动暂停并恢复系统移动。停止监听时只保存统计次数和最长回调耗时到 `~/Library/Logs/ScreenBridge/last-session.json`，不保存坐标轨迹、按键或其他输入内容。
-
-- 只校正普通鼠标移动；拖拽沿用 macOS 原行为，因此拖拽落点可能不同。
-- 热插拔、旋转、分辨率或系统排列变化后，应用会重新识别连接。保护暂时不可用时会自动暂停，条件恢复后自动继续。手动暂停后不会自行启动。
-- 不修改鼠标速度，不记录轨迹，不访问网络；不开机自启。
-- 校准按屏幕 UUID 和连接方向保存，支持旧版两屏配置迁移。拔下屏幕不会删除其校准。
-- 多屏自动测试覆盖模拟几何；三块以上实体屏幕的手感仍需在对应硬件上验证。
-
-## 源码、构建与运行
-
-项目路径：`~/Project/ScreenBridge`。需要 macOS 13+ 和 Swift 5.9+，Xcode Command Line Tools 即可，无第三方依赖。
+Use Swift 5.9 or later with the Xcode command line tools. There are no third-party dependencies. Run these commands from the project root. Quit the running app before replacing it.
 
 ```sh
-cd ~/Project/ScreenBridge
 swift run MappingChecks
 swift test
 bash scripts/build-app.sh
 open dist/ScreenBridge.app
 ```
 
-应用位于 `dist/ScreenBridge.app`。构建脚本优先使用本机的 ScreenBridge Local Signing 证书，找不到时使用临时签名。默认构建未做 Developer ID 签名或公证。重新构建或移动应用后，可能需要在 macOS「隐私与安全性 → 辅助功能」中重新添加授权；建议固定应用位置后再授权。配置保存在 UserDefaults 的 `local.screenbridge.app` 域。
+The build uses the local ScreenBridge Local Signing identity if available, otherwise an ad hoc signature. Set `SCREENBRIDGE_SIGN_IDENTITY` to select a different identity. Use `bash scripts/build-app.sh --install` to replace the copy in Applications and launch it.
 
-### 本地网站和下载包
+To inspect the current layout without changing it, run `dist/ScreenBridge.app/Contents/MacOS/ScreenBridge --diagnose`. To practice with a temporary copy of your preferences, quit the app and run `open dist/ScreenBridge.app --args --dry-arrange`. Displays snap back when you release the mouse. Quit and reopen normally when you’re done.
 
-直接打开 `site/index.html` 可以查看演示和安装步骤。在 Git 仓库中提交改动并构建应用后，运行 `bash scripts/build-site.sh`，再打开 `dist/site/index.html`。页面会链接到同目录的应用和源码压缩包。源码来自当前提交，应用来自 `dist/ScreenBridge.app`。脚本只生成本地文件，不上传或发布。
+### Preview the website
 
-### 只读查看本机屏幕和连接
+Run `python3 scripts/render-site.py` and open `dist/preview/index.html`. In a clean Git checkout, build the app and run `bash scripts/build-site.sh` for the complete site in `dist/site/` with the app and a source archive of the current commit. Both commands generate local files only.
 
-```sh
-dist/ScreenBridge.app/Contents/MacOS/ScreenBridge --diagnose
-```
+### Contributing
 
-## 已授权，但软件仍提示未授权
+`Sources/BridgeCore` handles display geometry, routing and undo. `Sources/ScreenBridge` contains the menu bar app, settings, display transactions and pointer tracking. `Sources/PointerTransport` provides the IOKit bridge. Mapping checks and unit tests use simulated layouts. They can’t tell you how a physical mouse feels on a specific desk.
 
-本地临时签名会随二进制更新而改变。macOS 可能仍显示旧条目的开关已开启，但拒绝当前版本。出现这种情况：
-
-1. 退出 ScreenBridge。
-2. 打开「系统设置 → 隐私与安全性 → 辅助功能」。
-3. 选中 ScreenBridge，点击减号移除旧授权条目（不会删除应用或配置）。
-4. 点击加号，重新添加 `~/Project/ScreenBridge/dist/ScreenBridge.app` 并允许。
-5. 打开软件，再点「启用」。
-
-构建脚本现在会拒绝覆盖运行中的 ScreenBridge。若已有可用的稳定代码签名证书，可通过 `SCREENBRIDGE_SIGN_IDENTITY` 指定证书名称或身份哈希；脚本不会创建证书或修改系统权限。不指定时仍使用临时签名，更新后可能需要重新授权。
-
-## 代码结构
-
-- `Sources/BridgeCore/Arrangement.swift` 和 `ArrangementTransaction.swift` 负责计算可移动范围、判断写入结果和回滚。
-- `Sources/ScreenBridge/SystemArranger.swift` 负责读取和写入 macOS 显示器排列。
-- `Sources/BridgeCore/Mapping.swift`：单个边缘的物理坐标换算。
-- `Sources/BridgeCore/Routing.swift`：任意数量屏幕的连接发现、目标选择、上下/左右转换、配置迁移。
-- `Sources/ScreenBridge/App.swift`：显示器读取、应用与菜单栏。
-- `Sources/ScreenBridge/CursorEngine.swift`：独立线程事件监听、同步定位、异常自动暂停。
-- `Sources/PointerTransport`：同步触发角指针与相对输入起点的 IOKit C 封装。
-- `Sources/BridgeCore/PointerContinuity.swift`：按定位完成时间过滤旧事件。
-- `Sources/BridgeCore/PointerDestination.swift`：将整数落点限制在目标屏内部。
-- `Sources/BridgeCore/HotCorners.swift` 与 `Sources/ScreenBridge/HotCornerSupport.swift`：角落遮挡检测、触发锁存与系统调度中心动作。
-- `Sources/ScreenBridge/Model.swift`：配置、校准、权限状态和热插拔处理。
-- `Sources/ScreenBridge/SettingsView.swift`：简化设置界面。
-- `Tests/BridgeCoreTests`：179 项坐标、多屏路由、排列、事件顺序和触发角检查，无需 XCTest。
-- `Tests/ScreenBridgeTests` 使用模拟显示器和独立偏好设置，覆盖尺寸变化、延迟提交、中断恢复、边界输入和触发角，不写入系统排列。
-
-## 许可证
-
-ScreenBridge 以 [Apache License 2.0](LICENSE) 授权：可以免费使用、修改和再分发（包括商用），需保留版权声明和 [NOTICE](NOTICE)，修改过的文件需注明改动。
+[Change history](CHANGELOG.md) · [Localization guide](docs/localization.md) · [Apache License 2.0](LICENSE) · [NOTICE](NOTICE)

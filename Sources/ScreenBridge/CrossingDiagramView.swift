@@ -105,7 +105,7 @@ struct CrossingDiagramView<Editor: View>: View {
         diagram.screens.contains { $0.id == pointer.screen && $0.bounds.contains(pointer.point) }
             && (pointer.screen == main || diagram.seams.contains { $0.first == pointer.screen || $0.second == pointer.screen })
     }
-    private func name(_ id: String) -> String { displays.first { $0.id == id }?.name ?? "显示器" }
+    private func name(_ id: String) -> String { displays.first { $0.id == id }?.name ?? tr("display.name") }
 
     /// Where the demonstration pointer lands through each edge of its display that has a neighbor.
     private var previews: [(edge: ScreenEdge, preview: PointerPreview)] {
@@ -117,7 +117,7 @@ struct CrossingDiagramView<Editor: View>: View {
         }
     }
     private func edgeName(_ edge: ScreenEdge) -> String {
-        switch edge { case .left: "往左"; case .right: "往右"; case .top: "往上"; case .bottom: "往下" }
+        switch edge { case .left: tr("edge.left"); case .right: tr("edge.right"); case .top: tr("edge.up"); case .bottom: tr("edge.down") }
     }
     /// Combine directions with the same outcome so every preview fits one row.
     private var pointerNote: String {
@@ -132,11 +132,11 @@ struct CrossingDiagramView<Editor: View>: View {
         }
         var messages: [String] = []
         if !nearest.isEmpty {
-            let push = pointer.screen == main ? "多推一下后" : ""
-            messages.append("\(nearest.joined(separator: "、"))超出邻屏范围，\(push)从空心点进入。")
+            let directions = nearest.joined(separator: tr("list.separator"))
+            messages.append(tr(pointer.screen == main ? "preview.push" : "preview.enter", directions))
         }
         if !system.isEmpty {
-            messages.append("\(system.joined(separator: "、"))超出邻屏范围，由 macOS 决定能否跨屏。")
+            messages.append(tr("preview.outside", system.joined(separator: tr("list.separator"))))
         }
         return messages.joined(separator: " ")
     }
@@ -163,22 +163,22 @@ struct CrossingDiagramView<Editor: View>: View {
                 }
                 // What VoiceOver finds in the picture: the pointer, and each display that
                 // can be moved.
-                .accessibilityLabel("显示器示意图")
+                .accessibilityLabel(tr("diagram.label"))
                 .accessibilityChildren {
                     if !diagram.seams.isEmpty {
                         Rectangle()
-                            .accessibilityLabel("演示指针")
+                            .accessibilityLabel(tr("diagram.pointer"))
                             .accessibilityValue(accessibilityValue)
-                            .accessibilityAction(named: "往上移") { nudge(0, -0.05) }
-                            .accessibilityAction(named: "往下移") { nudge(0, 0.05) }
-                            .accessibilityAction(named: "往左移") { nudge(-0.05, 0) }
-                            .accessibilityAction(named: "往右移") { nudge(0.05, 0) }
+                            .accessibilityAction(named: tr("move.up")) { nudge(0, -0.05) }
+                            .accessibilityAction(named: tr("move.down")) { nudge(0, 0.05) }
+                            .accessibilityAction(named: tr("move.left")) { nudge(-0.05, 0) }
+                            .accessibilityAction(named: tr("move.right")) { nudge(0.05, 0) }
                     }
                     ForEach(draggable, id: \.screen) { drag in
                         Rectangle()
-                            .accessibilityLabel("\(name(drag.screen)) 相对 \(name(drag.parent))")
+                            .accessibilityLabel(tr("display.relative", name(drag.screen), name(drag.parent)))
                             .accessibilityValue(positionText(drag))
-                            .accessibilityAction(named: "输入位置") { revealed.insert(drag.link) }
+                            .accessibilityAction(named: tr("diagram.enter")) { revealed.insert(drag.link) }
                             .accessibilityAdjustableAction { direction in
                                 revealed.insert(drag.link)
                                 switch direction {
@@ -251,7 +251,7 @@ struct CrossingDiagramView<Editor: View>: View {
                 if !diagram.seams.isEmpty {
                     // While a display is moved the picture and the lines on the screens show
                     // where rows would continue with correction on, whatever the switches say.
-                    Text(candidate != nil ? "校准预览" : preview ? "仅预览" : corrected ? "已校正" : "未校正")
+                    Text(candidate != nil ? tr("diagram.calibrating") : preview ? tr("diagram.preview") : corrected ? tr("diagram.aligned") : tr("diagram.unaligned"))
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Capsule().fill(candidate != nil ? Color.accentColor.opacity(0.3)
@@ -326,7 +326,7 @@ struct CrossingDiagramView<Editor: View>: View {
             }
             // Keep the controls below stationary as the pointer crosses an edge.
             if !diagram.seams.isEmpty {
-                Text("跨屏").hidden().frame(maxWidth: .infinity)
+                Text(tr("tab.displays")).hidden().frame(maxWidth: .infinity)
                     .overlay(alignment: .leading) {
                         Text(pointerNote).lineLimit(1).foregroundStyle(.secondary)
                     }
@@ -336,16 +336,16 @@ struct CrossingDiagramView<Editor: View>: View {
     }
 
     private var accessibilityParts: [String] {
-        ["在\(name(pointer.screen))上"] + previews.map { edge, preview in
+        [tr("preview.on", name(pointer.screen))] + previews.map { edge, preview in
             switch preview {
             case .lands(let screen, _, let deviation):
-                "\(edgeName(edge))落在\(name(screen))，\(DiagramPainter.deviationText(deviation, vertical: edge == .top || edge == .bottom))"
-            case .nearestEnd(let screen, _): "\(edgeName(edge))从\(name(screen))最近一端进入"
-            default: "\(edgeName(edge))交给系统"
+                tr("preview.lands", edgeName(edge), name(screen), DiagramPainter.deviationText(deviation, vertical: edge == .top || edge == .bottom))
+            case .nearestEnd(let screen, _): tr("preview.end", edgeName(edge), name(screen))
+            default: tr("preview.system", edgeName(edge))
             }
         }
     }
-    private var accessibilityValue: String { accessibilityParts.joined(separator: "；")
+    private var accessibilityValue: String { accessibilityParts.joined(separator: tr("list.pause"))
     }
 
     /// Hiding is counted by AppKit: exactly one unhide per hide, also if the view goes
@@ -465,9 +465,9 @@ struct CrossingDiagramView<Editor: View>: View {
     /// Where a display is against its parent, in words.
     private func positionText(_ drag: ArrangementDrag) -> String {
         let center = drag.centerOffset(at: position(drag))
-        guard center.isFinite, abs(center) >= 0.05 else { return "中心对齐" }
+        guard center.isFinite, abs(center) >= 0.05 else { return tr("snap.center") }
         let amount = abs(center).formatted(.number.precision(.fractionLength(0...1)))
-        return "中心\(drag.vertical ? (center > 0 ? "靠右" : "靠左") : (center > 0 ? "低" : "高")) \(amount) 毫米"
+        return tr(drag.vertical ? (center > 0 ? "center.right" : "center.left") : (center > 0 ? "center.below" : "center.above"), amount)
     }
     /// An arrow key or ESC with the picture focused. True: the key was used.
     private func press(_ key: PictureKey, shift: Bool) -> Bool {
@@ -501,11 +501,11 @@ struct CrossingDiagramView<Editor: View>: View {
     }
     /// Where the moved display has come to, when that is worth saying.
     private func arrangementLabel(_ plan: ArrangementPlan) -> String? {
-        if plan.clamped { return "到边界了" }
+        if plan.clamped { return tr("snap.limit") }
         switch plan.snap {
-        case .start: return plan.drag.vertical ? "左边对齐" : "顶边对齐"
-        case .center: return "中心对齐"
-        case .end: return plan.drag.vertical ? "右边对齐" : "底边对齐"
+        case .start: return plan.drag.vertical ? tr("snap.left") : tr("snap.top")
+        case .center: return tr("snap.center")
+        case .end: return plan.drag.vertical ? tr("snap.right") : tr("snap.bottom")
         case nil: return nil
         }
     }
@@ -513,7 +513,7 @@ struct CrossingDiagramView<Editor: View>: View {
     private var dragHints: [String: String] {
         drags.compactMapValues { result in
             guard case .success(let drag) = result else { return nil }
-            return drag.vertical ? "↔ 左右拖动" : "↕ 上下拖动"
+            return drag.vertical ? tr("drag.horizontal") : tr("drag.vertical")
         }
     }
     /// Moves the pointer by fractions of the display it is on.

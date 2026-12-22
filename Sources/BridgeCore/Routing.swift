@@ -270,30 +270,30 @@ public struct ScreenRouter {
     }
     /// Why nothing can cross between displays right now, though the hot corners of the
     /// main display still work: one display only, or displays that share no edge.
-    public var crossingUnavailable: String? {
-        guard screens.count >= 2 else { return "只连接了一块显示器，跨屏功能等待外接显示器。" }
-        guard !links.isEmpty else { return "未发现可跨越的共享边缘，请检查系统显示器排列。" }
+    public var crossingUnavailable: RoutingIssue? {
+        guard screens.count >= 2 else { return .singleDisplay }
+        guard !links.isEmpty else { return .noSharedEdge }
         return nil
     }
     /// A setting that cannot be used. The number of displays is not one: with a single
     /// display the corners keep working (see `crossingUnavailable`).
-    public var validation: String? {
+    public var validation: RoutingIssue? {
         guard configuration.corner.isFinite,
               configuration.corner >= 0, configuration.corner <= 200 else {
-            return "角落防穿越范围应为 0–200 pt。"
+            return .guardSize
         }
         guard configuration.trigger.isFinite, configuration.trigger >= 1, configuration.trigger <= 48 else {
-            return "触发区域应为 1–48 pt。"
+            return .triggerSize
         }
         // Sizes and offsets only matter where something can cross.
         guard configuration.correctCursor, !links.isEmpty else { return nil }
-        guard screens.allSatisfy({ $0.size.valid }) else { return "屏幕尺寸应为 50–3000 mm。" }
+        guard screens.allSatisfy({ $0.size.valid }) else { return .size }
         for link in links {
             let calibration = configuration.pairs[link.id] ?? .init()
             // No size limit: an offset converted from an older alignment mode can be large.
-            guard calibration.offset.isFinite else { return "跨屏偏移不是有效的数值。" }
+            guard calibration.offset.isFinite else { return .offset }
             guard physicalOverlap(link, calibration: calibration) != nil else {
-                return "有一组屏幕的实际区域不再重叠，请重置该连接的微调。"
+                return .overlap
             }
         }
         return nil
@@ -484,4 +484,8 @@ public struct ScreenRouter {
             return $0.id < $1.id
         }.first?.result ?? .none
     }
+}
+
+public enum RoutingIssue: String, CaseIterable {
+    case singleDisplay, noSharedEdge, guardSize, triggerSize, size, offset, overlap
 }

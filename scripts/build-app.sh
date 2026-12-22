@@ -5,22 +5,30 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 INSTALL=false
 [ "${1:-}" = "--install" ] && INSTALL=true
-if pgrep -x ScreenBridge >/dev/null; then
-    printf '%s\n' '请先退出 ScreenBridge 再构建，避免运行中的应用与磁盘签名不一致。' >&2
+# Building a separate dist copy is safe while the installed app is running.
+# Refuse to overwrite a live bundle or a process we cannot identify.
+APP="$PWD/dist/ScreenBridge.app"
+for pid in $(pgrep -x ScreenBridge || true); do
+    if ! $INSTALL && [[ "$(ps -p "$pid" -o comm=)" == /Applications/ScreenBridge.app/Contents/MacOS/ScreenBridge ]] &&
+        [[ ! "$APP" -ef /Applications/ScreenBridge.app ]]; then
+        continue
+    fi
+    echo 'Quit ScreenBridge before replacing the running app. 请先退出正在运行的 ScreenBridge 再覆盖应用。' >&2
     exit 1
-fi
+done
 # One binary for Apple silicon and Intel Macs.
 ARCHS=(--arch arm64 --arch x86_64)
 swift build -c release --product ScreenBridge "${ARCHS[@]}"
 BIN="$(swift build -c release --product ScreenBridge "${ARCHS[@]}" --show-bin-path)/ScreenBridge"
-APP="$PWD/dist/ScreenBridge.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/ScreenBridge"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"   # scripts/make-icon.swift
+cp -R Sources/ScreenBridge/Resources/*.lproj "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleExecutable</key><string>ScreenBridge</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleIdentifier</key><string>local.screenbridge.app</string>
