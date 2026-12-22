@@ -11,7 +11,13 @@ if [[ -n "$(git status --porcelain --untracked-files=all -- "${files[@]}")" ]]; 
 fi
 codesign --verify --deep --strict "$app"
 mkdir -p "$out"
-ditto -c -k --keepParent "$app" "$out/ScreenBridge.zip"
+# A plain unzip must not leave AppleDouble files in the sealed bundle.
+stage=$(mktemp -d "${TMPDIR:-/tmp}/ScreenBridge-site.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+ditto -c -k --norsrc --noextattr --keepParent "$app" "$stage/ScreenBridge.zip"
+unzip -q "$stage/ScreenBridge.zip" -d "$stage"
+codesign --verify --deep --strict "$stage/ScreenBridge.app"
+mv "$stage/ScreenBridge.zip" "$out/ScreenBridge.zip"
 git archive --format=zip --prefix=ScreenBridge/ -o "$out/ScreenBridge-source.zip" HEAD -- "${files[@]}"
 python3 scripts/render-site.py --output "$out" --downloads "$@"
 echo "$out/index.html"

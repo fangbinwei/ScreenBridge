@@ -97,7 +97,7 @@ struct DiagramPainter {
     }
 
     static func deviationText(_ value: Double, vertical: Bool) -> String {
-        guard abs(value) >= 0.05 else { return "0 mm" }
+        guard abs(value) >= 0.05 else { return tr("delta.aligned") }
         let amount = abs(value).formatted(.number.precision(.fractionLength(1)))
         return tr(vertical ? (value > 0 ? "delta.right" : "delta.left") : (value > 0 ? "delta.below" : "delta.above"), amount)
     }
@@ -204,8 +204,12 @@ struct DiagramPainter {
         // Flag a seam that disagrees with the rest of a loop.
         for seam in diagram.seams where seam.conflicting {
             let a = layout.point(seam.anchorFirst), b = layout.point(seam.anchorSecond)
-            context.draw(text(tr("diagram.mismatch"), color: .orange, weight: .semibold),
-                         at: CGPoint(x: (a.x + b.x) / 2, y: min(a.y, b.y) - 10), anchor: .center)
+            let label = context.resolve(text(tr("diagram.mismatch"), color: .orange, weight: .semibold))
+            let extent = label.measure(in: layout.size)
+            let dx = extent.width / 2 + 2, dy = extent.height / 2 + 2
+            let x = min(max((a.x + b.x) / 2, dx), layout.size.width - dx)
+            let y = min(max(min(a.y, b.y) - 10, dy), layout.size.height - dy)
+            context.draw(label, at: CGPoint(x: x, y: y), anchor: .center)
         }
         // Words on the displays, on plates so the lines under them do not get in the way.
         func plate(_ string: String, on screen: String) {

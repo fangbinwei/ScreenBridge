@@ -22,7 +22,7 @@ struct CrossingDiagramView<Editor: View>: View {
     let corrected: Bool
     /// ScreenBridge is paused: the picture previews the settings; the real pointer
     /// still follows the system arrangement.
-    let preview: Bool
+    let paused: Bool
     /// The seam whose offset row the pointer is over.
     let highlighted: String?
     /// By display id: how it can be dragged, or why not.
@@ -119,7 +119,7 @@ struct CrossingDiagramView<Editor: View>: View {
     private func edgeName(_ edge: ScreenEdge) -> String {
         switch edge { case .left: tr("edge.left"); case .right: tr("edge.right"); case .top: tr("edge.up"); case .bottom: tr("edge.down") }
     }
-    /// Combine directions with the same outcome so every preview fits one row.
+    /// Combine directions with the same outcome to avoid repeating instructions.
     private var pointerNote: String {
         guard candidate == nil else { return "" }
         var nearest: [String] = [], system: [String] = []
@@ -251,11 +251,11 @@ struct CrossingDiagramView<Editor: View>: View {
                 if !diagram.seams.isEmpty {
                     // While a display is moved the picture and the lines on the screens show
                     // where rows would continue with correction on, whatever the switches say.
-                    Text(candidate != nil ? tr("diagram.calibrating") : preview ? tr("diagram.preview") : corrected ? tr("diagram.aligned") : tr("diagram.unaligned"))
+                    Text(candidate != nil ? tr("diagram.calibrating") : paused ? tr("diagram.paused") : corrected ? tr("diagram.aligned") : tr("diagram.unaligned"))
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Capsule().fill(candidate != nil ? Color.accentColor.opacity(0.3)
-                                                   : preview ? Color.secondary.opacity(0.2)
+                                                   : paused ? Color.secondary.opacity(0.2)
                                                    : corrected ? Color.green.opacity(0.2) : Color.orange.opacity(0.2)))
                 }
             }
@@ -324,13 +324,16 @@ struct CrossingDiagramView<Editor: View>: View {
                     }
                 }
             }
-            // Keep the controls below stationary as the pointer crosses an edge.
+            // With multiple seams two different outcomes can appear together.
+            // Reserve the same space even while the pointer has no warning.
             if !diagram.seams.isEmpty {
-                Text(tr("tab.displays")).hidden().frame(maxWidth: .infinity)
-                    .overlay(alignment: .leading) {
-                        Text(pointerNote).lineLimit(1).foregroundStyle(.secondary)
-                    }
-                    .font(.caption)
+                let note = pointerNote
+                Text(note.isEmpty ? " " : note)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(diagram.seams.count > 1 ? 2 : 1, reservesSpace: true)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityHidden(note.isEmpty)
             }
         }
     }

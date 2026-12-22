@@ -23,6 +23,7 @@ BIN="$(swift build -c release --product ScreenBridge "${ARCHS[@]}" --show-bin-pa
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/ScreenBridge"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"   # scripts/make-icon.swift
+rm -rf "$APP/Contents/Resources/"*.lproj
 cp -R Sources/ScreenBridge/Resources/*.lproj "$APP/Contents/Resources/"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -53,7 +54,8 @@ codesign --force --sign "$SCREENBRIDGE_SIGN_IDENTITY" "$APP"
 codesign --verify --deep --strict "$APP"
 printf 'Built: %s\n' "$APP"
 if [ "$SCREENBRIDGE_SIGN_IDENTITY" = '-' ]; then
-    printf '%s\n' '注意：本次为临时签名，代码更新后旧辅助功能授权会失效。运行 scripts/make-signing-identity.sh 创建本机签名证书可避免。'
+    printf '%s\n' 'This build uses ad hoc signing. After a rebuild, you may need to grant Accessibility access again. Run scripts/make-signing-identity.sh to create a local signing identity.' \
+        '本次使用临时签名。重新构建后可能需要再次授予辅助功能权限。可运行 scripts/make-signing-identity.sh 创建本机签名证书。'
 fi
 if $INSTALL; then
     # Same identifier and signing certificate, so the Accessibility grant still applies.

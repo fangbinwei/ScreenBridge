@@ -15,7 +15,7 @@ Two displays can have different sizes or scaling settings. When you move your mo
 3. If the pointer still jumps, open **ScreenBridge Settings → Displays**. In the diagram, drag the display next to your main display to match its position on your desk. Line up the guides with the same number on both screens. Release the mouse to update the display arrangement in macOS.
 4. To use a corner next to another display, open **Hot Corners** and choose an action for that corner.
 
-**Undo Last Change** reverses one adjustment. To go back to the arrangement you had when you opened Settings, click the clock icon. Closing Settings keeps your changes and clears the undo history.
+Click the curved left arrow (**Undo Last Change**) to undo one adjustment. Click the clock with a backward arrow and confirm to restore the layout and calibration you had when you opened Settings. Closing Settings keeps your changes. The next time you open Settings, both buttons start out disabled.
 
 ## Install
 
@@ -29,19 +29,19 @@ Closing Settings leaves the app running. If you hide its menu bar icon, open Scr
 
 ## Fine-tune your displays
 
-- **Check the path.** Drag the arrow in the diagram to preview a crossing. Turn on **Show alignment guides** to check the actual screens. If all the lines are off by the same amount, move the display a little. If only the outer lines drift apart, check the diagonal size under **How to Calibrate… → Enter Display Sizes…**. Alignment starts on when the display sizes are reliable. Otherwise, enter the sizes and turn on **Align the pointer across displays**.
+- **Check the path.** Drag the arrow in the diagram to preview a crossing. Turn on **Show alignment guides** to check the actual screens. If all the lines are off by the same amount, move the display a little. If only the outer lines drift apart, check the diagonal size under **How to Calibrate… → Enter Display Sizes…**. Pointer alignment is on by default when the display sizes are reliable. Otherwise, enter the sizes and turn on **Align the pointer across displays**.
 - **Move a display.** Drag a side-by-side display up or down, or a stacked display left or right. The main display stays put. Displays attached farther along the same chain may move together. Hold Option to skip snapping to edges and centers. Press Esc to cancel a drag.
 - **Enter a position.** Click a neighboring display and edit the number below it. It measures the distance between centers in millimeters. Positive moves down, or right for stacked displays. Zero aligns the centers. Each step moves 1 mm. On macOS 14 or later you can also select a display and use the arrow keys, or Shift with an arrow for 10 mm. Repeated steps are applied together after a half-second pause.
 - **Check the limits.** Side-by-side, stacked, portrait and grid layouts are supported. A crossing needs a shared edge. You can’t jump over a display or cross at a single point of contact. For loops such as a 2×2 grid, use **System Settings → Displays → Arrange** to move displays and **Adjust Offsets…** to calibrate individual edges without moving them. Mirrored displays can’t be rearranged here.
 - **Reach a shorter screen.** An open circle shows where the pointer can enter beyond the next display’s edge. Keep pushing to cross from the main display. From a secondary display, reaching the edge is enough. Turn off **Allow crossing beyond the next display’s edge** to leave those crossings to macOS.
 
-**Changes to the arrangement persist in macOS**, even if you pause or quit ScreenBridge. Dragging, editing positions, undoing and restoring can move displays even when pointer alignment is off. macOS may move windows too. Undo doesn’t restore window positions. Changing the layout outside ScreenBridge clears the undo history. Calibration is saved for each display connection and survives unplugging a display.
+**Changes to the arrangement persist in macOS**, even if you pause or quit ScreenBridge. Dragging a display, editing its position, undoing, and restoring can change the arrangement even when ScreenBridge is paused or pointer alignment is off. macOS may move windows too. Neither undo nor restore moves windows back. Changing the arrangement outside ScreenBridge resets both history buttons. Calibration is saved for each display connection and survives unplugging a display.
 
 ## Hot corners
 
 ScreenBridge imports supported macOS actions the first time you use it. Choose an action and an optional modifier for each corner of the main display. You can still use hot corners with one display.
 
-- Slide along a shared edge into the corner. The guard keeps the pointer on the main display for the last 48 pt by default. The action fires once when the pointer reaches the trigger area (4 pt by default). Move away to trigger it again.
+- Slide along a shared edge into the corner. The guard keeps the pointer on the main display for the last 48 pt by default. The action fires once when the pointer reaches the trigger area (4 pt by default). You can set it to 1–48 pt independently of the guard area. Move away to trigger it again.
 - Hold Shift to cross a guarded corner unless the action itself requires Shift. Set **Guard area** to 0 to turn off the guard. Unassigned corners let the pointer cross normally.
 - If an exposed corner also has an action in System Settings, macOS handles it. To use ScreenBridge’s action there, turn off that corner in **System Settings → Desktop & Dock → Hot Corners**.
 
@@ -64,7 +64,7 @@ open dist/ScreenBridge.app
 
 The build uses the local ScreenBridge Local Signing identity if available, otherwise an ad hoc signature. Set `SCREENBRIDGE_SIGN_IDENTITY` to select a different identity. Use `bash scripts/build-app.sh --install` to replace the copy in Applications and launch it.
 
-To inspect the current layout without changing it, run `dist/ScreenBridge.app/Contents/MacOS/ScreenBridge --diagnose`. To practice with a temporary copy of your preferences, quit the app and run `open dist/ScreenBridge.app --args --dry-arrange`. Displays snap back when you release the mouse. Quit and reopen normally when you’re done.
+To inspect the current layout without changing it, run `dist/ScreenBridge.app/Contents/MacOS/ScreenBridge --diagnose`. To try practice mode with a temporary copy of your preferences, quit the app and run `open dist/ScreenBridge.app --args --dry-arrange`. Displays snap back when you release the mouse. Quit and reopen normally when you’re done.
 
 ### Preview the website
 

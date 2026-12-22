@@ -61,7 +61,13 @@ struct PositionDraft {
     mutating func finish(center: Double, locale: Locale) -> Double? {
         defer { text = nil }
         guard let text else { return nil }
+        // Editing a formatted negative value can leave the regional minus
+        // sign in the field. Double accepts only an ASCII sign.
+        let formatter = NumberFormatter()
+        formatter.locale = locale
         let number = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: formatter.minusSign ?? "-", with: "-")
+            .replacingOccurrences(of: "\u{2212}", with: "-")
             .replacingOccurrences(of: locale.decimalSeparator ?? ".", with: ".")
         guard number.allSatisfy({ $0.isNumber || ".+-".contains($0) }),
               let value = Double(number), value.isFinite else { return nil }
@@ -186,6 +192,7 @@ struct CrossingPane: View {
     private var height: CGFloat {
         var rows: CGFloat = links.isEmpty ? 390 : 574
         if !links.isEmpty { rows += DiagramLayout.editorHeight }
+        if links.count > 1 { rows += 16 } // Second line reserved for crossing hints.
         // The lines above and under the picture.
         if model.needsArrangementHint && !links.isEmpty { rows += 30 }
         if model.arrangementNotice != nil { rows += 22 }
@@ -211,7 +218,7 @@ struct CrossingPane: View {
                         }
                         CrossingDiagramView(diagram: model.router.diagram(from: main), router: model.router, main: main,
                                             displays: model.displays, corrected: model.config.correctCursor,
-                                            preview: !model.enabled, highlighted: hovered ?? editing,
+                                            paused: !model.enabled, highlighted: hovered ?? editing,
                                             drags: model.drags, candidate: model.candidate,
                                             previewDiagram: model.previewRouter?.diagram(from: main),
                                             busy: model.arranging, hinting: model.needsArrangementHint,
@@ -354,7 +361,7 @@ struct CrossingPane: View {
                 Text(tr("offset.disabled")).font(.caption).foregroundStyle(.secondary)
             }
         }
-        .frame(width: 430, alignment: .leading)
+        .frame(width: 540, alignment: .leading)
         .padding(16)
         .onDisappear { hovered = nil; editing = nil }
     }
@@ -413,7 +420,6 @@ struct CrossingPane: View {
         let direction = link.vertical ? (shift > 0 ? "offset.right" : "offset.left") : (shift > 0 ? "offset.below" : "offset.above")
         LabeledContent {
             HStack(spacing: 6) {
-                Spacer(minLength: 0)
                 // Type the amount directly; the stepper is for fine 1 mm touches.
                 TextField(tr("offset.field"), value: value, format: .number.precision(.fractionLength(0...1)))
                     .textFieldStyle(.roundedBorder).labelsHidden()
@@ -424,15 +430,20 @@ struct CrossingPane: View {
                 Text("mm").foregroundStyle(.secondary)
                 Button(tr("offset.zero")) { model.resetPair(link.id); refused = nil }
                     .disabled(model.config.pairs[link.id] == nil)
-            }
+            }.fixedSize()
         } label: {
-            Text(tr("display.relative", model.displayName(neighbor), model.displayName(anchor)))
-            if refused == link.id {
-                Text(tr("offset.refused")).foregroundStyle(.orange)
-            } else if abs(shift) >= 0.05 {
-                Text(tr(direction, abs(shift).formatted(.number.precision(.fractionLength(0...1)))))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tr("display.relative", model.displayName(neighbor), model.displayName(anchor)))
+                if refused == link.id {
+                    Text(tr("offset.refused")).font(.caption).foregroundStyle(.orange)
+                } else if abs(shift) >= 0.05 {
+                    Text(tr(direction, abs(shift).formatted(.number.precision(.fractionLength(0...1)))))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .fixedSize(horizontal: false, vertical: true)
         .onHover { inside in
             if inside { hovered = link.id } else if hovered == link.id { hovered = nil }
         }
@@ -462,7 +473,9 @@ struct CrossingPane: View {
             }
         } label: {
             Text(model.displayLabel(display.id))
-            Text("\(sourceText(display)) · \(model.size(for: display).width.formatted(.number.precision(.fractionLength(0))))×\(model.size(for: display).height.formatted(.number.precision(.fractionLength(0)))) mm")
+            let size = model.size(for: display)
+            let format = FloatingPointFormatStyle<Double>.number.grouping(.never).precision(.fractionLength(0))
+            Text("\(sourceText(display)) · \(size.width.formatted(format))×\(size.height.formatted(format)) mm")
         }
     }
 }
@@ -495,16 +508,15 @@ struct CornersPane: View {
                         // The orange mark sits under the corner's own pickers; here is the
                         // explanation and the way out, said once and without alarm.
                         Text(tr("corners.conflict", ScreenCorner.allCases.filter { model.cornerConflicts[$0] != nil }.map(\.label).joined(separator: tr("list.separator"))))
-                        HStack(alignment: .firstTextBaseline) {
-                            Text(tr("corners.disable"))
-                            Button(tr("corners.open")) {
-                                if let url = URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension") {
-                                    NSWorkspace.shared.open(url)
-                                }
+                        Text(tr("corners.disable"))
+                        Button(tr("corners.open")) {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension") {
+                                NSWorkspace.shared.open(url)
                             }
                         }
                     }
                 }.font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Section {
@@ -526,7 +538,7 @@ struct CornersPane: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: paneWidth, height: model.cornerConflicts.isEmpty ? 490 : 510)
+        .frame(width: paneWidth, height: model.cornerConflicts.isEmpty ? 490 : 580)
     }
 
     private var screen: some View {
