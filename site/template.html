@@ -47,10 +47,14 @@ h1{font-size:clamp(48px,6.7vw,90px);line-height:1.18;letter-spacing:-.055em;font
 .replay:hover svg{transform:rotate(-35deg)}.replay svg{transition:transform .2s}
 .art{max-width:1220px;width:96%;margin:0 auto;text-align:center}
 .art>svg{width:100%;touch-action:pan-y;outline-offset:-5px}
-#field{touch-action:pan-y}#field.inside{cursor:none}
+#field{touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}#field.inside{cursor:none}
+#loupe{position:fixed;top:0;left:0;z-index:3;pointer-events:none;
+ width:clamp(140px,39vw,192px);aspect-ratio:1.6;overflow:hidden;
+ background:var(--paper);border:var(--line);border-radius:100px;
+ box-shadow:0 0 0 2px white,2px 5px 0 1px var(--ink),0 8px 18px #17191e26}
+#loupe svg{width:100%;height:100%}
 #field:focus-visible,.pad svg:focus-visible{outline-offset:-4px;border-radius:12px}
 #plank{transform-origin:641px 0;transition:transform .32s cubic-bezier(.2,.8,.2,1)}
-.off #plank{transform:scaleX(0)}
 .feedback{display:flex;align-items:center;justify-content:center;gap:10px;min-height:30px;margin-top:-3px;font-weight:600;color:var(--soft);font-size:16px}
 .feedback:before{content:"";background:#53c88e;border:2px solid var(--ink);border-radius:50%;height:10px;width:10px}
 .off .feedback:before{background:#ff8755}
@@ -218,6 +222,7 @@ footer .brand svg{width:32px;height:32px}
   <path id="pine" d="M0 0-12 0-6-13-10-13-4-25-7-25 0-41 7-25 4-25 10-13 6-13 12 0Z"/>
   <g id="star"><path d="M0-12V12M-10 0H10" stroke="#17191e" stroke-width="3" stroke-linecap="round"/></g>
 </defs>
+<g id="displays">
 <g fill="none" stroke="#17191e" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
  <!-- desk -->
  <path d="M28 420H1160M6 420H15M1175 420h19"/>
@@ -274,6 +279,7 @@ footer .brand svg{width:32px;height:32px}
  <path d="M834 143H878V148Q878 153 872 153H840Q834 153 834 148Z" fill="#17191e"/>
 </g>
 <g fill="none" stroke="#17191e" stroke-width="3"><rect x="167" y="69" width="462" height="259" rx="7"/><rect x="719" y="143" width="274" height="173" rx="6"/></g>
+</g>
 <g id="extras">
 <!-- enamel mug -->
 <g stroke="#17191e" stroke-width="3.4" stroke-linejoin="round" stroke-linecap="round">
@@ -315,6 +321,11 @@ footer .brand svg{width:32px;height:32px}
  <g id="runner" transform="translate(556 0)"><path d="M-14 6H-47M-20 18H-60M-16 30H-35" stroke="white" stroke-width="4.5" stroke-linecap="round" fill="none"/><use href="#pal" transform="scale(1.12)"/></g>
 </g>
 </svg>
+<div id="loupe" hidden aria-hidden="true">
+ <svg focusable="false" preserveAspectRatio="xMidYMid slice">
+  <use href="#displays"/><use href="#track"/>
+ </svg>
+</div>
 <figcaption class="feedback" aria-live="polite" id="feedback">{{straight}}</figcaption>
 </figure>
 </section>
@@ -486,14 +497,38 @@ footer .brand svg{width:32px;height:32px}
     const u=t*t*(3-2*t);
     position(first+(last-first)*u,y);
   });
+  const loupe=$('#loupe'), lens=$('#loupe svg');
+  const margin=9, gap=42;
+  let touch=null;
   function showCross(on) {
+    dismissLoupe();
     fixed=on;
     art.classList.toggle('off',!on);
+    // The magnified SVG instance also needs the bridge state.
+    $('#plank').style.transform=on?'':'scaleX(0)';
     $('#drift').setAttribute('visibility',on?'hidden':'visible');
     $('#feedback').textContent=on?{{js:straight}}:{{js:jumps}};
     walk.play();
   }
   controls('#cross',showCross);
+  // A second view of the same drawing keeps the pointer visible above a fingertip.
+  // Follow the guide's height so the jump in the uncorrected example stays visible.
+  function magnify(event) {
+    lens.setAttribute('viewBox',[x-106,y-33,248,155].join(' '));
+    const {width,height}=touch;
+    const left=clamp(event.clientX-width/2,margin,innerWidth-width-margin);
+    const top=touch.below ? event.clientY+gap : event.clientY-gap-height;
+    loupe.style.transform='translate('+left+'px,'+clamp(top,margin,innerHeight-height-margin)+'px)';
+  }
+  function dismissLoupe() {
+    touch=null;
+    loupe.hidden=true;
+  }
+  for(const name of ['pointerup','pointercancel','lostpointercapture']){
+    field.addEventListener(name,e=>{if(e.pointerId===touch?.id)dismissLoupe();});
+  }
+  window.addEventListener('blur',dismissLoupe);
+  window.addEventListener('pagehide',dismissLoupe);
   function follow(event) {
     const p=point(field,event);
     if (!field.hasPointerCapture(event.pointerId) && (p.x<155||p.x>1004||p.y<56||p.y>342)) {
@@ -502,15 +537,28 @@ footer .brand svg{width:32px;height:32px}
     }
     walk.stop();
     field.classList.toggle('inside',p.x>=first&&p.x<=last&&p.y>=164&&p.y<=268);
-    position(p.x,p.y);
+    if(event.pointerId===touch?.id){
+      position(p.x-touch.dx,p.y-touch.dy);
+      magnify(event);
+    }else position(p.x,p.y);
   }
   field.addEventListener('pointerdown',e=>{
+    if(e.pointerType==='touch'&&!e.isPrimary)return;
     const p=point(field,e);
     if(p.y>342 || p.y<55)return;
     field.setPointerCapture(e.pointerId);
+    if(e.pointerType==='touch'){
+      // Keep the grab point when a finger lands on the body of the arrow.
+      const grabbed=runner.contains(e.target);
+      loupe.hidden=false;
+      const {width,height}=loupe.getBoundingClientRect();
+      touch={id:e.pointerId,width,height,below:e.clientY<height+gap+margin,
+             dx:grabbed?p.x-x:0,dy:grabbed?p.y-y:0};
+    }
     follow(e);
   });
   field.addEventListener('pointermove',e=>{
+    if(e.pointerType==='touch'&&e.pointerId!==touch?.id)return;
     if(e.pointerType==='mouse'||field.hasPointerCapture(e.pointerId))follow(e);
   });
   field.addEventListener('pointerleave',()=>field.classList.remove('inside'));
@@ -522,6 +570,7 @@ footer .brand svg{width:32px;height:32px}
     position(x+d[0],y+d[1]);
   });
   function fit() {
+    dismissLoupe();
     const narrow=matchMedia("(max-width:620px)").matches;
     field.setAttribute('viewBox',narrow?'121 18 926 429':'0 0 1200 461');
     $('#hint text').textContent=narrow||matchMedia('(pointer:coarse)').matches?{{js:swipe}}:{{js:move}};
