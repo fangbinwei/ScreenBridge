@@ -1,0 +1,47 @@
+# ScreenBridge user guide
+
+[Install and build](../README.md) · [简体中文](guide.zh-CN.md) · [Try the demo](https://screenbridge.nicelittle.app/en/)
+
+## What if the pointer still jumps?
+
+Move the pointer across the seam. If it goes where you expect, you can close Settings. Test without dragging a file or window, since macOS handles those crossings.
+
+![Display settings for a laptop, a main display and a portrait display.](assets/displays-en.png)
+
+1. Open **Settings → Displays** and drag the arrow to preview a crossing. Choose **Watch Calibration Demo** or **How to Calibrate…** for a walkthrough that leaves your layout unchanged.
+2. Drag a neighboring display in the diagram to match its position on your desk. Move side-by-side displays up or down and stacked displays left or right. Hold Option to skip snapping or press Esc to cancel.
+3. Look at the physical screens. Guides with the same number should form a straight line. Turn on **Show alignment guides** to check again after you release the mouse. If every line misses by the same amount, move the display a little. If only the outer lines drift apart, check the diagonal in inches under **Display Sizes**. **Align the pointer across displays** is on by default when the dimensions are reliable.
+
+**Releasing the mouse changes the display arrangement in macOS.** This works even when ScreenBridge is paused or alignment is off. The layout persists after you quit, and macOS may move windows. Choose **Undo Last Change** to step back, or click the clock icon and confirm to restore the layout and calibration you had when you opened Settings. Neither restores window positions. Closing Settings or changing the layout in macOS clears the undo history.
+
+### Fine adjustments
+
+Select a neighboring display and edit the number below its name. It measures the distance between display centers in millimeters. Zero lines up the centers. Positive values move the display down, or right for stacked displays. Each step moves 1 mm. Repeated steps take effect together after a half-second pause. On macOS 14 or later, use the arrow keys for 1 mm steps or Shift and an arrow for 10 mm.
+
+### Multiple displays
+
+- Landscape, portrait and stacked layouts work together. Displays need a shared edge to cross. The pointer can’t skip a display. Moving one display may move others connected to it.
+- For a loop such as a 2×2 grid, use **System Settings → Displays → Arrange** to move displays, then **Adjust Offsets…** to calibrate individual edges. Mirrored displays can’t be rearranged here.
+- An open circle shows where the pointer can enter beyond a shorter display’s edge. Keep pushing to cross from the main display. On the way back, reaching the edge is enough. Turn off **Allow crossing beyond the next display’s edge** to leave this to macOS.
+
+## How do I reach a hot corner next to another display?
+
+Choose an action for a corner of the main display in **Hot Corners**, then slide along the edge into that corner. This also works with one display. ScreenBridge imports supported macOS actions on first use.
+
+- The **Guard area** keeps your pointer on the main display for the last 48 pt by default. The **Trigger area** determines how close you need to get to the corner. It defaults to 4 pt. Move away to trigger the action again.
+- Hold Shift to cross a guarded corner unless the action itself requires Shift. Set the guard area to 0 to disable it.
+- If an exposed corner has an action in macOS, the system handles it. To use ScreenBridge’s action there, clear that corner in **System Settings → Desktop & Dock → Hot Corners**.
+
+## Updates and troubleshooting
+
+- **How do I update?** Choose **Check for Updates** in the menu bar or **General**. Automatic checks are off by default. Enable them to check daily while the app is running. A dot by the menu bar icon indicates a new version. Choose **View on GitHub**, download the new version and quit ScreenBridge before replacing it. The app never installs updates itself.
+- **Still prompted for access after an update?** Quit ScreenBridge, remove the old entry in **System Settings → Privacy & Security → Accessibility**, then add and enable the copy in Applications. Reopen the app.
+- **Missing menu bar icon?** Closing Settings leaves the app running. If you hid its icon, open ScreenBridge from Spotlight. The app doesn’t add itself to your login items.
+- **Paused after reconnecting a display?** ScreenBridge resumes when the layout is usable again. If you paused it yourself, turn it back on manually.
+- **How do I change languages?** ScreenBridge follows your Mac’s preferred languages. Choose English or Simplified Chinese in **System Settings → General → Language & Region → Applications** and reopen the app.
+
+## Privacy
+
+Pointer alignment and hot corners work offline. ScreenBridge doesn’t record keystrokes or pointer paths. When tracking stops, it saves counters and timing data locally in `~/Library/Logs/ScreenBridge/last-session.json`. Update checks fetch the [version file](https://screenbridge.nicelittle.app/appcast.json) and compare versions on your Mac. The request doesn’t include your installed version, display layout, preferences or diagnostics.
+
+Remove personal information from screenshots and logs before [reporting a problem](../CONTRIBUTING.md).

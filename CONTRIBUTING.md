@@ -30,3 +30,15 @@ python3 scripts/test-site.py
 For website changes, run `python3 scripts/render-site.py` and try both keyboard and pointer input on `dist/preview/index.html` and `dist/preview/zh-Hans/index.html`. The optional [live checks](Tests/LiveChecks/README.md) move the real pointer and can trigger hot corners. Use a dedicated test setup.
 
 修改官网后，运行 `python3 scripts/render-site.py`，在上面的两个预览页面检查键盘及鼠标交互。可选的[实机测试](Tests/LiveChecks/README.md)会移动真实指针，还可能触发角落操作，请先阅读说明并选择合适的测试环境。
+
+## Local builds · 本地构建
+
+With full Xcode selected, `bash scripts/build-app.sh` builds for Apple silicon and Intel. With just the Command Line Tools, it builds for your Mac. Use `--native` for your architecture or `--universal` to require both. The script uses the local ScreenBridge Local Signing identity if available and falls back to ad hoc signing. Set `SCREENBRIDGE_SIGN_IDENTITY` to select a different identity.
+
+选用完整 Xcode 后，`bash scripts/build-app.sh` 默认构建兼容 Apple 芯片和 Intel 的通用版本。仅安装命令行工具时，默认构建本机版本。可用 `--native` 指定本机架构，或用 `--universal` 要求同时构建两种架构。脚本优先使用本地的 ScreenBridge Local Signing 签名证书，找不到时使用临时签名。可通过 `SCREENBRIDGE_SIGN_IDENTITY` 指定其他证书。
+
+To inspect the current layout without changing it, run `dist/ScreenBridge.app/Contents/MacOS/ScreenBridge --diagnose`. To try layout changes with temporary preferences, quit ScreenBridge and run `open dist/ScreenBridge.app --args --dry-arrange`. Displays snap back when you release the mouse. Quit and reopen normally to exit practice mode.
+
+运行 `dist/ScreenBridge.app/Contents/MacOS/ScreenBridge --diagnose` 可只读查看屏幕排列。想用临时偏好设置试拖，先退出应用，再运行 `open dist/ScreenBridge.app --args --dry-arrange`。松手后，屏幕会回到原位。退出并正常打开应用即可结束模拟。
+
+[User guide](docs/guide.md) · [使用指南](docs/guide.zh-CN.md) · [Release guide · 发布指南](docs/releasing.md)
