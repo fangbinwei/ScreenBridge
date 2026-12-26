@@ -15,11 +15,6 @@ on:
 permissions:
   contents: read
 
-# Supersede stale branch/PR checks. Never interrupt a tag release or a manual run.
-concurrency:
-  group: build-${{ github.event_name }}-${{ (github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch')) && github.ref || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch') }}
-
 jobs:
   checks:
     runs-on: ubuntu-latest
@@ -55,6 +50,10 @@ jobs:
   verify:
     needs: checks
     if: needs.checks.outputs.mac == 'true'
+    # A docs-only push must not cancel the last app build. Keep tags and manual runs independent.
+    concurrency:
+      group: mac-${{ github.event_name }}-${{ (github.event_name == 'workflow_dispatch' || github.ref_type == 'tag') && github.run_id || github.ref }}
+      cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && github.ref_type != 'tag' }}
     # Use the Intel pool while hosted arm64 runners are capacity constrained.
     # Both bundles remain universal. A manual run can also exercise native Apple silicon.
     runs-on: ${{ inputs.runner == 'macos-26' && 'macos-26' || 'macos-15-intel' }}
