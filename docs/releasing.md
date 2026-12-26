@@ -57,9 +57,13 @@ Use one [Direct Upload project](https://developers.cloudflare.com/pages/get-star
 | Same environment secret | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID · 账户 ID |
 | Same environment secret | `CLOUDFLARE_API_TOKEN` | Pages Edit for that account only. No DNS permission. 仅限该账户的 Pages 编辑权限，无需 DNS 权限。 |
 
-Restrict the environment to approved release tags. Never commit tokens. After publishing assets the workflow checks GitHub's latest release, renders the matching links and uploads only `dist/pages/`. To retry a failed upload, use **Cloudflare Pages → Run workflow** on that release tag. A push to main alone cannot replace a live download.
+Allow only release tags (`v*`) and the `main` branch in the Pages environment. Keep credentials in environment secrets. Restrict tag creation to the owner and block tag updates and deletions. A push to `main` runs checks only.
 
-限制环境只接受获准的发布标签。不要将令牌提交到仓库。工作流确认 GitHub 最新正式版本和三个文件可用后，只上传 `dist/pages/`。重试部署时，可在 Cloudflare Pages 工作流中选择已发布的标签手动运行。仅推送 main 不会更改线上下载。
+For a website-only update, the repository owner can run **Actions → Cloudflare Pages → Run workflow** on `main`. The workflow uses the latest published release for downloads and the update feed, even if `main` has a newer `VERSION`. It checks the release assets and rejects stale runs. To retry an app release deployment, select its tag while it is still the latest release.
+
+Pages 环境只允许发布标签（`v*`）和 `main` 分支使用。凭据保存在环境 Secrets 中。仅允许仓库所有者创建发布标签，并禁止修改和删除。推送到 `main` 只会运行检查。
+
+单独更新官网时，仓库所有者在 **Actions → Cloudflare Pages → Run workflow** 中选择 `main`。即使主分支已提高 `VERSION`，下载链接和更新提示仍使用 GitHub 最新正式版。工作流会核对发布文件，并拒绝过期的部署。要重试应用发版时的部署，请在该版本仍是最新正式版时选择对应标签。
 
 For local previews, replace the example repository and URL. Omit `--release` for a source-only site before the first release. Use the production domain once the [custom domain](https://developers.cloudflare.com/pages/configuration/custom-domains/) has been associated in Pages. Check existing DNS before making changes.
 
