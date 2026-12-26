@@ -33,9 +33,9 @@ final class LocalizationTests: XCTestCase {
     }
 
     func testFormatPreservesDisplayNamesAndRegionalNumbers() {
-        let name = "Studio 100% %@"
-        let label = tr("display.relative", name, "DELL")
-        XCTAssertTrue(label.contains(name) && label.contains("DELL"))
+        let name = "Panel 100% %@"
+        let label = tr("display.relative", name, "External")
+        XCTAssertTrue(label.contains(name) && label.contains("External"))
         XCTAssertTrue(tr("center.left", "1,5").contains("1,5"))
         var draft = PositionDraft(text: "-1,5")
         XCTAssertEqual(draft.finish(center: 0, locale: Locale(identifier: "en_DE")), -1.5)

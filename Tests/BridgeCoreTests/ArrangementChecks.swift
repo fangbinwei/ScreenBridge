@@ -18,10 +18,10 @@ func runArrangementChecks() -> Int {
     func node(_ id: String, _ x: Double, _ y: Double, _ w: Double, _ h: Double, _ mmW: Double, _ mmH: Double) -> ScreenNode {
         ScreenNode(id: id, bounds: CGRect(x: x, y: y, width: w, height: h), size: PhysicalSize(width: mmW, height: mmH))
     }
-    // The owner's desk with all three centers level; a chain; a 2×2 loop with a tail on
-    // `b`; two neighbors on one edge; two displays stacked.
+    // Exercise a centered row, a chain, a 2×2 loop with a tail on `b`,
+    // two neighbors sharing an edge, and a vertical stack.
     let main = node("main", 0, 0, 2048, 1152, 595, 335)
-    let desk = [node("mac", -1512, 85, 1512, 982, 301, 196), main, node("dell", 2048, -384, 1080, 1920, 336, 597)]
+    let desk = [node("laptop", -1512, 85, 1512, 982, 301, 196), main, node("portrait", 2048, -384, 1080, 1920, 336, 597)]
     let chain = [node("m", 0, 0, 2000, 1000, 500, 250), node("b", 2000, 100, 1600, 900, 400, 225),
                  node("c", 3600, 300, 1200, 800, 300, 200)]
     let grid = [node("a", 0, 0, 1000, 800, 300, 240), node("b", 1000, 0, 1000, 800, 300, 240),
@@ -53,16 +53,16 @@ func runArrangementChecks() -> Int {
 
     check("A neighbor of the main display can be dragged along its seam") {
         let router = on(desk)
-        if let dell = drag(router, "dell", main: "main") {
-            expect(dell.parent == "main" && dell.link == "h:main:dell" && !dell.vertical, "the DELL hangs off the main display")
-            expect(dell.branch == ["dell"], "only the DELL moves, got \(dell.branch)")
-            expect(dell.range == -1528...1528, "got \(dell.range)")
-            XCTAssertEqual(dell.parentLength, 335)
-            XCTAssertEqual(dell.childLength, 597)
+        if let portrait = drag(router, "portrait", main: "main") {
+            expect(portrait.parent == "main" && portrait.link == "h:main:portrait" && !portrait.vertical, "the portrait display hangs off the main display")
+            expect(portrait.branch == ["portrait"], "only the portrait display moves, got \(portrait.branch)")
+            expect(portrait.range == -1528...1528, "got \(portrait.range)")
+            XCTAssertEqual(portrait.parentLength, 335)
+            XCTAssertEqual(portrait.childLength, 597)
         }
-        if let mac = drag(router, "mac", main: "main") {
-            expect(mac.link == "h:mac:main" && mac.parent == "main", "the MacBook is the seam's first display")
-            expect(mac.range == -1059...1059, "got \(mac.range)")
+        if let laptop = drag(router, "laptop", main: "main") {
+            expect(laptop.link == "h:laptop:main" && laptop.parent == "main", "the laptop is the seam's first display")
+            expect(laptop.range == -1059...1059, "got \(laptop.range)")
         }
         expect(refusal(router, "main", main: "main") == .main, "the main display stays")
     }
@@ -110,35 +110,35 @@ func runArrangementChecks() -> Int {
     }
     check("Where a display is") {
         let router = on(desk)
-        guard let dell = drag(router, "dell", main: "main"), let mac = drag(router, "mac", main: "main") else { return }
-        XCTAssertEqual(router.position(of: dell), -131, accuracy: 0.01)
-        XCTAssertEqual(router.position(of: mac), 69.5, accuracy: 0.01)
-        XCTAssertEqual(dell.centerOffset(at: router.position(of: dell)), 0, accuracy: 0.01)
-        XCTAssertEqual(mac.centerOffset(at: router.position(of: mac)), 0, accuracy: 0.01)
-        XCTAssertEqual(dell.position(centerOffset: dell.centerOffset(at: 12.3)), 12.3, accuracy: 1e-9)
+        guard let portrait = drag(router, "portrait", main: "main"), let laptop = drag(router, "laptop", main: "main") else { return }
+        XCTAssertEqual(router.position(of: portrait), -131, accuracy: 0.01)
+        XCTAssertEqual(router.position(of: laptop), 69.5, accuracy: 0.01)
+        XCTAssertEqual(portrait.centerOffset(at: router.position(of: portrait)), 0, accuracy: 0.01)
+        XCTAssertEqual(laptop.centerOffset(at: router.position(of: laptop)), 0, accuracy: 0.01)
+        XCTAssertEqual(portrait.position(centerOffset: portrait.centerOffset(at: 12.3)), 12.3, accuracy: 1e-9)
     }
     check("Every reachable position is hit exactly, a point at most from the arrangement") {
         let router = on(desk)
-        guard let dell = drag(router, "dell", main: "main") else { return }
-        let lo = router.reach(dell, shift: dell.range.lowerBound), hi = router.reach(dell, shift: dell.range.upperBound)
+        guard let portrait = drag(router, "portrait", main: "main") else { return }
+        let lo = router.reach(portrait, shift: portrait.range.lowerBound), hi = router.reach(portrait, shift: portrait.range.upperBound)
         let before = Set(router.links.map(\.id))
         for (index, target) in stride(from: lo + 0.2, to: hi, by: 7.3).enumerated() {
-            let plan = router.plan(dell, to: target)
+            let plan = router.plan(portrait, to: target)
             XCTAssertEqual(plan.position, target, accuracy: 1e-9)
             expect(!plan.clamped, "\(target) is within reach")
             expect(abs(plan.offset) <= 0.5 * 597.0 / 1920 + 1e-9, "the remainder \(plan.offset) is more than half a point at \(target)")
             let moved = router.applying(plan)
-            XCTAssertEqual(moved.position(of: dell), target, accuracy: 1e-9)
+            XCTAssertEqual(moved.position(of: portrait), target, accuracy: 1e-9)
             expect(Set(moved.links.map(\.id)) == before, "the seams changed at \(target)")
-            guard index % 40 == 5, let again = drag(moved, "dell", main: "main") else { continue }
-            expect(again.range == (dell.range.lowerBound - plan.shift)...(dell.range.upperBound - plan.shift),
+            guard index % 40 == 5, let again = drag(moved, "portrait", main: "main") else { continue }
+            expect(again.range == (portrait.range.lowerBound - plan.shift)...(portrait.range.upperBound - plan.shift),
                    "the same boundaries seen from the new place, got \(again.range)")
             expect(moved.plan(again, to: target).changesNothing, "planning the same position again changes nothing")
         }
     }
     check("The position rises with every point, without a jump") {
         let router = on(desk)
-        for (screen, step) in [("dell", 597.0 / 1920), ("mac", 335.0 / 1152)] {
+        for (screen, step) in [("portrait", 597.0 / 1920), ("laptop", 335.0 / 1152)] {
             guard let found = drag(router, screen, main: "main") else { continue }
             var worst = (least: Double.infinity, most: 0.0)
             for shift in found.range.lowerBound..<found.range.upperBound {
@@ -150,22 +150,22 @@ func runArrangementChecks() -> Int {
         }
     }
     check("Centered means centered") {
-        let low = [desk[0], main, node("dell", 2048, -300, 1080, 1920, 336, 597)]
+        let low = [desk[0], main, node("portrait", 2048, -300, 1080, 1920, 336, 597)]
         let router = on(low)
-        guard let dell = drag(router, "dell", main: "main") else { return }
-        let diagram = router.applying(router.plan(dell, to: dell.snapPosition(.center))).diagram(from: "main")
-        XCTAssertEqual(frame(diagram, "dell").midY, frame(diagram, "main").midY, accuracy: 0.01)
+        guard let portrait = drag(router, "portrait", main: "main") else { return }
+        let diagram = router.applying(router.plan(portrait, to: portrait.snapPosition(.center))).diagram(from: "main")
+        XCTAssertEqual(frame(diagram, "portrait").midY, frame(diagram, "main").midY, accuracy: 0.01)
         for line in diagram.lines { XCTAssertEqual(line.deviation, 0, accuracy: 0.01) }
     }
     check("The left neighbor moves the way it is dragged") {
         let router = on(desk)
-        guard let mac = drag(router, "mac", main: "main") else { return }
-        let plan = router.plan(mac, to: router.position(of: mac) + 10)
+        guard let laptop = drag(router, "laptop", main: "main") else { return }
+        let plan = router.plan(laptop, to: router.position(of: laptop) + 10)
         expect(plan.shift > 0, "down on the desk is down in the system, got \(plan.shift)")
-        expect(plan.origins["mac"] == CGPoint(x: -1512, y: 85 + Double(plan.shift)), "got \(String(describing: plan.origins["mac"]))")
+        expect(plan.origins["laptop"] == CGPoint(x: -1512, y: 85 + Double(plan.shift)), "got \(String(describing: plan.origins["laptop"]))")
         let moved = router.applying(plan)
-        XCTAssertEqual(frame(moved.diagram(from: "main"), "mac").minY, frame(router.diagram(from: "main"), "mac").minY + 10, accuracy: 1e-6)
-        expect(moved.configuration.pairs["h:mac:main"]?.alignment == "auto", "a moved seam follows the arrangement")
+        XCTAssertEqual(frame(moved.diagram(from: "main"), "laptop").minY, frame(router.diagram(from: "main"), "laptop").minY + 10, accuracy: 1e-6)
+        expect(moved.configuration.pairs["h:laptop:main"]?.alignment == "auto", "a moved seam follows the arrangement")
     }
     check("A chain moves together and its far seam lands as before") {
         let router = on(chain)
@@ -195,25 +195,25 @@ func runArrangementChecks() -> Int {
     }
     check("Outside what the arrangement allows it stops at the boundary, with nothing left over") {
         let router = on(desk)
-        guard let dell = drag(router, "dell", main: "main") else { return }
-        let far = router.plan(dell, to: 5000)
+        guard let portrait = drag(router, "portrait", main: "main") else { return }
+        let far = router.plan(portrait, to: 5000)
         expect(far.clamped && far.shift == 1528 && far.shortEdge, "got shift \(far.shift)")
         expect(abs(far.offset) < 1e-9, "no offset papers over the rest, got \(far.offset)")
-        expect(router.plan(dell, to: -5000).shift == -1528, "the other boundary")
+        expect(router.plan(portrait, to: -5000).shift == -1528, "the other boundary")
     }
     check("Between two points it stays where it is, or takes the nearer one") {
         let router = on(desk)
-        guard let dell = drag(router, "dell", main: "main") else { return }
-        func reach(_ shift: Int) -> Double { router.reach(dell, shift: shift) }
+        guard let portrait = drag(router, "portrait", main: "main") else { return }
+        func reach(_ shift: Int) -> Double { router.reach(portrait, shift: shift) }
         for (target, shift) in [((reach(0) + reach(1)) / 2, 0), ((reach(-1) + reach(0)) / 2, 0), (reach(1), 1),
                                 ((reach(1) + reach(2)) / 2, 1), ((reach(-2) + reach(-1)) / 2, -1)] {
-            let plan = router.plan(dell, to: target)
+            let plan = router.plan(portrait, to: target)
             expect(plan.shift == shift, "\(target) should give \(shift), got \(plan.shift)")
             expect(!plan.changesNothing, "\(target) is a real move")
         }
     }
     check("A drag leaves room for macOS to keep the seam instead of snapping to a corner") {
-        for (screens, parent, child) in [(desk, "main", "dell"), (stack, "top", "bottom")] {
+        for (screens, parent, child) in [(desk, "main", "portrait"), (stack, "top", "bottom")] {
             let router = on(screens)
             guard let found = drag(router, child, main: parent) else { return }
             for target in [-5000.0, 5000.0] {
@@ -265,40 +265,40 @@ func runArrangementChecks() -> Int {
     }
     check("Dragging back to the exact starting point keeps a true snap without making a move") {
         let router = on(desk)
-        guard let dell = drag(router, "dell", main: "main") else { return }
-        let center = router.position(of: dell)
-        let back = router.plan(dell, to: center, snapping: true)
+        guard let portrait = drag(router, "portrait", main: "main") else { return }
+        let center = router.position(of: portrait)
+        let back = router.plan(portrait, to: center, snapping: true)
         expect(back.snap == .center && back.changesNothing, "the centered label stays visible")
-        expect(router.plan(dell, to: center).snap == nil, "no label when snapping is off")
-        let near = on(desk, pairs: [dell.link: PairCalibration(offset: 1)])
-        let unchanged = near.plan(dell, to: near.position(of: dell), snapping: true)
+        expect(router.plan(portrait, to: center).snap == nil, "no label when snapping is off")
+        let near = on(desk, pairs: [portrait.link: PairCalibration(offset: 1)])
+        let unchanged = near.plan(portrait, to: near.position(of: portrait), snapping: true)
         expect(unchanged.snap == nil && unchanged.changesNothing, "never move an existing offset on a click")
     }
     check("An old offset is left alone until the display is moved") {
-        let offset = on(desk, pairs: ["h:main:dell": PairCalibration(offset: 12)])
-        if let dell = drag(offset, "dell", main: "main") {
-            let still = offset.plan(dell, to: offset.position(of: dell))
+        let offset = on(desk, pairs: ["h:main:portrait": PairCalibration(offset: 12)])
+        if let portrait = drag(offset, "portrait", main: "main") {
+            let still = offset.plan(portrait, to: offset.position(of: portrait))
             expect(still.changesNothing && still.shift == 0 && still.origins.isEmpty, "a click writes nothing")
-            let moved = offset.plan(dell, to: offset.position(of: dell) + 1)
+            let moved = offset.plan(portrait, to: offset.position(of: portrait) + 1)
             expect(!moved.changesNothing && abs(moved.offset) <= 0.16, "the old offset goes into the arrangement, left \(moved.offset)")
         }
-        let top = on(desk, pairs: ["h:main:dell": PairCalibration(alignment: "start", offset: 0)])
-        if let dell = drag(top, "dell", main: "main") {
-            XCTAssertEqual(top.position(of: dell), 0, accuracy: 0.001)
-            expect(top.plan(dell, to: top.position(of: dell)).changesNothing, "an old alignment mode is left alone too")
-            let moved = top.applying(top.plan(dell, to: 20))
-            expect(moved.configuration.pairs["h:main:dell"]?.alignment == "auto", "a moved seam follows the arrangement")
-            XCTAssertEqual(moved.position(of: dell), 20, accuracy: 1e-9)
+        let top = on(desk, pairs: ["h:main:portrait": PairCalibration(alignment: "start", offset: 0)])
+        if let portrait = drag(top, "portrait", main: "main") {
+            XCTAssertEqual(top.position(of: portrait), 0, accuracy: 0.001)
+            expect(top.plan(portrait, to: top.position(of: portrait)).changesNothing, "an old alignment mode is left alone too")
+            let moved = top.applying(top.plan(portrait, to: 20))
+            expect(moved.configuration.pairs["h:main:portrait"]?.alignment == "auto", "a moved seam follows the arrangement")
+            XCTAssertEqual(moved.position(of: portrait), 20, accuracy: 1e-9)
         }
     }
     check("Snapping") {
         let router = on(desk)
-        if let dell = drag(router, "dell", main: "main") {
-            let top = router.plan(dell, to: 2.2, snapping: true)
+        if let portrait = drag(router, "portrait", main: "main") {
+            let top = router.plan(portrait, to: 2.2, snapping: true)
             expect(top.snap == .start, "tops level"); XCTAssertEqual(top.position, 0)
-            let bottom = router.plan(dell, to: -260, snapping: true)
+            let bottom = router.plan(portrait, to: -260, snapping: true)
             expect(bottom.snap == .end, "bottoms level"); XCTAssertEqual(bottom.position, -262)
-            let free = router.plan(dell, to: 2.2, snapping: false)
+            let free = router.plan(portrait, to: 2.2, snapping: false)
             expect(free.snap == nil, "no snapping unless asked"); XCTAssertEqual(free.position, 2.2)
         }
         let two = on(split)
@@ -310,31 +310,31 @@ func runArrangementChecks() -> Int {
     }
     check("Already there, it still says where it is") {
         let router = on(desk)
-        guard let dell = drag(router, "dell", main: "main") else { return }
-        // The fixture's DELL is centered exactly.
-        let centered = router.plan(dell, to: -128.5, snapping: true)
+        guard let portrait = drag(router, "portrait", main: "main") else { return }
+        // The portrait display is centered exactly.
+        let centered = router.plan(portrait, to: -128.5, snapping: true)
         expect(centered.changesNothing && centered.snap == .center && centered.shift == 0 && centered.origins.isEmpty,
                "snapped back to the center it is at")
-        let moved = router.applying(router.plan(dell, to: 5000))
-        guard let again = drag(moved, "dell", main: "main") else { return }
+        let moved = router.applying(router.plan(portrait, to: 5000))
+        guard let again = drag(moved, "portrait", main: "main") else { return }
         let pushed = moved.plan(again, to: 5000)
         expect(pushed.changesNothing && pushed.clamped, "at the boundary already, and says so")
     }
     check("The plan is the same with correction off") {
         let with = on(desk), without = on(desk, correct: false)
-        guard let dell = drag(with, "dell", main: "main"), let same = drag(without, "dell", main: "main") else { return }
-        expect(dell == same, "what can be dragged does not depend on correction")
-        expect(with.plan(dell, to: with.position(of: dell) + 30) == without.plan(same, to: without.position(of: same) + 30),
+        guard let portrait = drag(with, "portrait", main: "main"), let same = drag(without, "portrait", main: "main") else { return }
+        expect(portrait == same, "what can be dragged does not depend on correction")
+        expect(with.plan(portrait, to: with.position(of: portrait) + 30) == without.plan(same, to: without.position(of: same) + 30),
                "nor does where it goes")
     }
     check("Preview lines are drawn from the candidate's own edge, not shifted twice") {
         let router = on(desk)
-        guard let dell = drag(router, "dell", main: "main") else { return }
-        let plan = router.plan(dell, to: router.position(of: dell) + 12.4)
+        guard let portrait = drag(router, "portrait", main: "main") else { return }
+        let plan = router.plan(portrait, to: router.position(of: portrait) + 12.4)
         expect(plan.shift != 0, "the fixture's move takes whole points too, got \(plan.shift)")
         let moved = router.applying(plan)
-        let global = moved.guides(from: "main")["dell"] ?? [], local = moved.localGuides(from: "main")["dell"] ?? []
-        expect(local.count == 5 && global.count == 5, "five lines reach the DELL, got \(local.count) of \(global.count)")
+        let global = moved.guides(from: "main")["portrait"] ?? [], local = moved.localGuides(from: "main")["portrait"] ?? []
+        expect(local.count == 5 && global.count == 5, "five lines reach the portrait display, got \(local.count) of \(global.count)")
         for (mark, there) in zip(local, global) {
             expect(mark.index == there.index && mark.vertical == there.vertical, "the same line")
             expect((0..<1920).contains(mark.position), "line \(mark.index) is on the display: \(mark.position)")
@@ -373,11 +373,11 @@ func runArrangementChecks() -> Int {
     }
     let deskRouter = on(desk)
     let deskNow = arranged(desk, main: "main")
-    guard let deskDell = drag(deskRouter, "dell", main: "main") else { return count }
-    let deskPlan = deskRouter.plan(deskDell, to: deskRouter.position(of: deskDell) + 30)
+    guard let deskPortrait = drag(deskRouter, "portrait", main: "main") else { return count }
+    let deskPlan = deskRouter.plan(deskPortrait, to: deskRouter.position(of: deskPortrait) + 30)
     let deskJournal = ArrangementJournal(baseline: deskNow, planned: deskPlan.origins,
-                                         seam: .init(link: "h:main:dell", origin: deskPlan.seamOrigin))
-    let apart = placed(deskNow, ["dell": CGPoint(x: 2048, y: 3000)])
+                                         seam: .init(link: "h:main:portrait", origin: deskPlan.seamOrigin))
+    let apart = placed(deskNow, ["portrait": CGPoint(x: 2048, y: 3000)])
     /// A transaction over a fake that starts at the desk.
     func makeTransaction(_ journal: ArrangementJournal = deskJournal) -> (ArrangementTransaction, FakeArranger) {
         let fake = FakeArranger(deskNow)
@@ -395,27 +395,27 @@ func runArrangementChecks() -> Int {
         expect(polls(transaction, 3) == [nil, nil, .applied], "three equal reads settle it")
         expect(fake.writes.count == 1, "one write, got \(fake.writes.count)")
         let completed = deskJournal.completing(BridgeConfiguration(), screens: nodes(fake.read(), like: desk))
-        XCTAssertEqual(completed.pairs["h:main:dell"]?.offset ?? .nan, deskPlan.offset, accuracy: 1e-9)
+        XCTAssertEqual(completed.pairs["h:main:portrait"]?.offset ?? .nan, deskPlan.offset, accuracy: 1e-9)
     }
     check("A nudge by the system is absorbed, the display stays where the picture has it") {
         let (transaction, fake) = makeTransaction()
         fake.react = { origins, displays in
             var nudged = origins
-            nudged["dell"]?.y += 1
-            nudged["mac"] = CGPoint(x: -1512, y: 86)
+            nudged["portrait"]?.y += 1
+            nudged["laptop"] = CGPoint(x: -1512, y: 86)
             return [placed(displays, nudged)]
         }
         expect(transaction.begin(), "begins")
         expect(polls(transaction, 3).last == .applied, "a point off is still what was asked")
         let screens = nodes(fake.read(), like: desk)
         let router = ScreenRouter(screens: screens, configuration: deskJournal.completing(BridgeConfiguration(), screens: screens))
-        guard let dell = drag(router, "dell", main: "main") else { return }
-        XCTAssertEqual(router.position(of: dell), deskPlan.position, accuracy: 1e-9)
+        guard let portrait = drag(router, "portrait", main: "main") else { return }
+        XCTAssertEqual(router.position(of: portrait), deskPlan.position, accuracy: 1e-9)
     }
     check("Displays still moving are waited for") {
         let (transaction, fake) = makeTransaction()
         fake.react = { origins, displays in
-            let midway = placed(displays, ["dell": CGPoint(x: 2048, y: -380)])
+            let midway = placed(displays, ["portrait": CGPoint(x: 2048, y: -380)])
             return [displays, midway, midway, placed(displays, origins)]
         }
         expect(transaction.begin(), "begins")
@@ -435,7 +435,7 @@ func runArrangementChecks() -> Int {
         let (transaction, fake) = makeTransaction()
         fake.react = { origins, displays in
             var elsewhere = origins
-            elsewhere["dell"]?.y += 50
+            elsewhere["portrait"]?.y += 50
             return [placed(displays, elsewhere)]
         }
         expect(transaction.begin(), "begins")
@@ -443,7 +443,7 @@ func runArrangementChecks() -> Int {
     }
     check("A new valid topology just before rollback is preserved") {
         let (transaction, fake) = makeTransaction()
-        let below = placed(deskNow, ["dell": CGPoint(x: 0, y: 1152)])
+        let below = placed(deskNow, ["portrait": CGPoint(x: 0, y: 1152)])
         fake.react = { _, _ in [apart, apart, apart, below] }
         expect(transaction.begin(), "begins")
         expect(polls(transaction, 3).last == .external, "the new arrangement connects all displays")
@@ -455,7 +455,7 @@ func runArrangementChecks() -> Int {
         expect(transaction.begin(), "begins")
         expect(polls(transaction, 6) == nils(5) + [.rolledBack], "put back and checked again")
         expect(fake.writes.count == 2, "one rollback, got \(fake.writes.count) writes")
-        expect(fake.writes.last == ["mac": CGPoint(x: -1512, y: 85), "dell": CGPoint(x: 2048, y: -384)], "back to the baseline")
+        expect(fake.writes.last == ["laptop": CGPoint(x: -1512, y: 85), "portrait": CGPoint(x: 2048, y: -384)], "back to the baseline")
 
         let (stuck, stubborn) = makeTransaction()
         stubborn.react = { _, _ in [apart] }
@@ -492,20 +492,20 @@ func runArrangementChecks() -> Int {
         }
     }
     check("Only whole, reachable origins away from the main display's own go to the system") {
-        let whole = ArrangementOrigins.whole(["dell": CGPoint(x: 2048, y: -357.4), "mac": CGPoint(x: -1512.5, y: 446)])
-        expect(whole?["dell"]?.x == 2048 && whole?["dell"]?.y == -357, "rounded to whole points, got \(String(describing: whole?["dell"]))")
-        expect(whole?["mac"]?.x == -1513 && whole?["mac"]?.y == 446, "got \(String(describing: whole?["mac"]))")
+        let whole = ArrangementOrigins.whole(["portrait": CGPoint(x: 2048, y: -357.4), "laptop": CGPoint(x: -1512.5, y: 446)])
+        expect(whole?["portrait"]?.x == 2048 && whole?["portrait"]?.y == -357, "rounded to whole points, got \(String(describing: whole?["portrait"]))")
+        expect(whole?["laptop"]?.x == -1513 && whole?["laptop"]?.y == 446, "got \(String(describing: whole?["laptop"]))")
         expect(ArrangementOrigins.whole([:])?.isEmpty == true, "nothing asked, nothing refused")
         for (bad, why) in [(CGPoint(x: Double.nan, y: 0), "not a number"), (CGPoint(x: 0, y: Double.infinity), "infinite"),
                            (CGPoint(x: 1e9, y: 0), "out of reach"), (CGPoint(x: 0, y: -1e9), "out of reach upwards"),
                            (CGPoint(x: 0, y: 0), "the main display's own place"),
                            (CGPoint(x: 0.4, y: -0.4), "rounds to the main display's own place")] {
-            expect(ArrangementOrigins.whole(["dell": CGPoint(x: 2048, y: -357), "mac": bad]) == nil, why)
+            expect(ArrangementOrigins.whole(["portrait": CGPoint(x: 2048, y: -357), "laptop": bad]) == nil, why)
         }
     }
     check("Out of patience, a write that never settles is judged as it stands") {
         let (transaction, fake) = makeTransaction()
-        let here = placed(deskNow, ["dell": CGPoint(x: 2048, y: -380)]), there = placed(deskNow, ["dell": CGPoint(x: 2048, y: -379)])
+        let here = placed(deskNow, ["portrait": CGPoint(x: 2048, y: -380)]), there = placed(deskNow, ["portrait": CGPoint(x: 2048, y: -379)])
         fake.react = { _, _ in (0..<60).map { $0 % 2 == 0 ? here : there } }
         expect(transaction.begin(), "begins")
         expect(polls(transaction, 40) == nils(39) + [.different], "forty polls, then an answer without a settled arrangement")
@@ -513,7 +513,7 @@ func runArrangementChecks() -> Int {
     }
     check("Out of patience with displays left apart, they are still put back") {
         let (transaction, fake) = makeTransaction()
-        let far = placed(deskNow, ["dell": CGPoint(x: 2048, y: 3001)])
+        let far = placed(deskNow, ["portrait": CGPoint(x: 2048, y: 3001)])
         // Never two reads alike, and never whole: no settled answer comes.
         fake.react = { origins, displays in
             fake.writes.count == 1 ? (0..<60).map { $0 % 2 == 0 ? apart : far } : [placed(displays, origins)]
@@ -524,7 +524,7 @@ func runArrangementChecks() -> Int {
     }
     check("A rollback gets as long as the write had") {
         let (transaction, fake) = makeTransaction()
-        let here = placed(deskNow, ["dell": CGPoint(x: 2048, y: -380)]), there = placed(deskNow, ["dell": CGPoint(x: 2048, y: -379)])
+        let here = placed(deskNow, ["portrait": CGPoint(x: 2048, y: -380)]), there = placed(deskNow, ["portrait": CGPoint(x: 2048, y: -379)])
         fake.react = { origins, displays in
             fake.writes.count == 1 ? (0..<34).map { $0 % 2 == 0 ? here : there } + [apart]
                                    : (0..<10).map { $0 % 2 == 0 ? here : there } + [placed(displays, origins)]
@@ -538,7 +538,7 @@ func runArrangementChecks() -> Int {
     check("Displays that changed while a write settles are left as they are") {
         var mode = placed(deskNow, deskPlan.origins); mode[0].mode = "other"
         var mirrored = apart; mirrored[0].mirrored = true
-        for (after, why) in [(apart.filter { $0.id != "mac" }, "a display was unplugged"), (mode, "a mode changed"),
+        for (after, why) in [(apart.filter { $0.id != "laptop" }, "a display was unplugged"), (mode, "a mode changed"),
                              (mirrored, "mirroring began")] {
             let (transaction, fake) = makeTransaction()
             fake.react = { _, _ in [after] }
@@ -549,7 +549,7 @@ func runArrangementChecks() -> Int {
     }
     check("A display left of or above the main one lands where the picture has it") {
         // Each is its seam's first display: the seam's own numbers run the other way.
-        for (fixture, screen, main, link, by) in [(desk, "mac", "main", "h:mac:main", 10.0), (stack, "top", "bottom", "v:top:bottom", -15.0)] {
+        for (fixture, screen, main, link, by) in [(desk, "laptop", "main", "h:laptop:main", 10.0), (stack, "top", "bottom", "v:top:bottom", -15.0)] {
             let router = on(fixture)
             guard let found = drag(router, screen, main: main) else { continue }
             let plan = router.plan(found, to: router.position(of: found) + by)
@@ -580,7 +580,7 @@ func runArrangementChecks() -> Int {
         }
     }
     check("A plan made for another arrangement is not written") {
-        let fake = FakeArranger(placed(deskNow, ["dell": CGPoint(x: 2048, y: -374)]))
+        let fake = FakeArranger(placed(deskNow, ["portrait": CGPoint(x: 2048, y: -374)]))
         let transaction = ArrangementTransaction(journal: deskJournal, arranger: fake)
         expect(!transaction.begin() && fake.writes.isEmpty, "the arrangement changed under the plan")
     }
@@ -588,48 +588,48 @@ func runArrangementChecks() -> Int {
         let landed = placed(deskNow, deskPlan.origins)
         expect(deskJournal.outcome(after: landed) == .applied, "the write had landed")
         let completed = deskJournal.completing(BridgeConfiguration(), screens: nodes(landed, like: desk))
-        XCTAssertEqual(completed.pairs["h:main:dell"]?.offset ?? .nan, deskPlan.offset, accuracy: 1e-9)
+        XCTAssertEqual(completed.pairs["h:main:portrait"]?.offset ?? .nan, deskPlan.offset, accuracy: 1e-9)
         expect(deskJournal.outcome(after: deskNow) == .refused, "it had not")
         var elsewhere = deskPlan.origins
-        elsewhere["dell"]?.y += 50
+        elsewhere["portrait"]?.y += 50
         expect(deskJournal.outcome(after: placed(deskNow, elsewhere)) == .different, "someone moved it since")
-        expect(deskJournal.outcome(after: deskNow.filter { $0.id != "mac" }) == .broken, "a display is gone")
-        expect(deskJournal.outcome(after: placed(deskNow, ["dell": CGPoint(x: 1000, y: 0)])) == .broken, "displays on top of each other")
+        expect(deskJournal.outcome(after: deskNow.filter { $0.id != "laptop" }) == .broken, "a display is gone")
+        expect(deskJournal.outcome(after: placed(deskNow, ["portrait": CGPoint(x: 1000, y: 0)])) == .broken, "displays on top of each other")
         // A restore to an arrangement with other seams, read back untouched.
-        let restore = ArrangementJournal(baseline: deskNow, planned: ["dell": CGPoint(x: 2048, y: 3000)])
+        let restore = ArrangementJournal(baseline: deskNow, planned: ["portrait": CGPoint(x: 2048, y: 3000)])
         expect(restore.outcome(after: deskNow) == .refused, "nothing happened: a refusal, not damage")
     }
     check("An offset-only change needs no write") {
-        let journal = ArrangementJournal(baseline: deskNow, planned: ["dell": CGPoint(x: 2048, y: -384)],
-                                         seam: .init(link: "h:main:dell", origin: -130.9))
+        let journal = ArrangementJournal(baseline: deskNow, planned: ["portrait": CGPoint(x: 2048, y: -384)],
+                                         seam: .init(link: "h:main:portrait", origin: -130.9))
         let (transaction, fake) = makeTransaction(journal)
         expect(!journal.moves && transaction.begin() && fake.writes.isEmpty, "nothing to tell the system")
         expect(polls(transaction, 3).last == .applied, "and it counts as done")
     }
     check("Undo goes back to the snapshot, calibration included") {
-        let moved = placed(deskNow, ["dell": CGPoint(x: 2048, y: -344), "mac": CGPoint(x: -1512, y: 100)])
-        var snapshot = ArrangementSnapshot(displays: deskNow, calibrations: Calibrations(links: ["h:main:dell"], pairs: [:]))
+        let moved = placed(deskNow, ["portrait": CGPoint(x: 2048, y: -344), "laptop": CGPoint(x: -1512, y: 100)])
+        var snapshot = ArrangementSnapshot(displays: deskNow, calibrations: Calibrations(links: ["h:main:portrait"], pairs: [:]))
         let journal = snapshot.journal(from: moved)
         expect(journal.baseline == moved, "judged against what is there now")
-        expect(journal.planned == ["mac": CGPoint(x: -1512, y: 85), "dell": CGPoint(x: 2048, y: -384)], "every display but the main one goes back")
+        expect(journal.planned == ["laptop": CGPoint(x: -1512, y: 85), "portrait": CGPoint(x: 2048, y: -384)], "every display but the main one goes back")
         var config = BridgeConfiguration()
-        config.pairs["h:main:dell"] = PairCalibration(offset: 0.1)
-        config.pairs["h:mac:main"] = PairCalibration(offset: 3)
+        config.pairs["h:main:portrait"] = PairCalibration(offset: 0.1)
+        config.pairs["h:laptop:main"] = PairCalibration(offset: 3)
         let cleared = journal.completing(config, screens: desk)
-        expect(cleared.pairs["h:main:dell"] == nil, "a seam that had no calibration has none again")
-        expect(cleared.pairs["h:mac:main"] == PairCalibration(offset: 3), "other seams are left alone")
-        snapshot.calibrations.pairs["h:main:dell"] = PairCalibration(offset: 12)
-        expect(snapshot.journal(from: moved).completing(config, screens: desk).pairs["h:main:dell"] == PairCalibration(offset: 12),
+        expect(cleared.pairs["h:main:portrait"] == nil, "a seam that had no calibration has none again")
+        expect(cleared.pairs["h:laptop:main"] == PairCalibration(offset: 3), "other seams are left alone")
+        snapshot.calibrations.pairs["h:main:portrait"] = PairCalibration(offset: 12)
+        expect(snapshot.journal(from: moved).completing(config, screens: desk).pairs["h:main:portrait"] == PairCalibration(offset: 12),
                "a calibration it had comes back")
     }
     func snapshot(_ displays: [ArrangedDisplay], _ pairs: [String: PairCalibration] = [:]) -> ArrangementSnapshot {
-        ArrangementSnapshot(displays: displays, calibrations: Calibrations(links: ["h:mac:main", "h:main:dell"], pairs: pairs))
+        ArrangementSnapshot(displays: displays, calibrations: Calibrations(links: ["h:laptop:main", "h:main:portrait"], pairs: pairs))
     }
     check("Undo keeps one snapshot per step and drops the chain on external changes") {
         var undo = ArrangementUndo()
         let start = snapshot(deskNow)
         let moved = snapshot(placed(deskNow, deskPlan.origins))
-        let fine = snapshot(moved.displays, ["h:main:dell": PairCalibration(offset: 0.05)])
+        let fine = snapshot(moved.displays, ["h:main:portrait": PairCalibration(offset: 0.05)])
         undo.record(from: start, to: moved)
         undo.record(from: moved, to: fine)
         expect(undo.openingTarget(for: fine) == start, "restore includes every step")
@@ -637,7 +637,7 @@ func runArrangementChecks() -> Int {
         undo.didUndo(to: moved)
         expect(undo.target(for: moved) == start, "the previous step is still there")
         var outside = deskPlan.origins
-        outside["dell"]?.y += 1
+        outside["portrait"]?.y += 1
         let changed = snapshot(placed(deskNow, outside))
         expect(undo.target(for: changed) == nil, "never overwrite an external change")
         undo.invalidateIfChanged(changed)
@@ -659,19 +659,19 @@ func runArrangementChecks() -> Int {
     }
     check("No calibration and an automatic one without offset are the same") {
         let plain = snapshot(deskNow)
-        expect(plain.same(as: snapshot(deskNow, ["h:main:dell": PairCalibration()])), "an automatic pair without offset says nothing")
-        expect(plain.same(as: snapshot(deskNow, ["h:main:dell": PairCalibration(offset: 1e-12)])), "rounding dust")
-        expect(!plain.same(as: snapshot(deskNow, ["h:main:dell": PairCalibration(offset: 0.5)])), "an offset")
-        expect(!plain.same(as: snapshot(deskNow, ["h:main:dell": PairCalibration(alignment: "start")])), "an old alignment mode")
-        expect(!plain.same(as: snapshot(placed(deskNow, ["dell": CGPoint(x: 2048, y: -383)]))), "a display a point away")
+        expect(plain.same(as: snapshot(deskNow, ["h:main:portrait": PairCalibration()])), "an automatic pair without offset says nothing")
+        expect(plain.same(as: snapshot(deskNow, ["h:main:portrait": PairCalibration(offset: 1e-12)])), "rounding dust")
+        expect(!plain.same(as: snapshot(deskNow, ["h:main:portrait": PairCalibration(offset: 0.5)])), "an offset")
+        expect(!plain.same(as: snapshot(deskNow, ["h:main:portrait": PairCalibration(alignment: "start")])), "an old alignment mode")
+        expect(!plain.same(as: snapshot(placed(deskNow, ["portrait": CGPoint(x: 2048, y: -383)]))), "a display a point away")
     }
     check("A snapshot fits only the same displays in the same modes") {
         let kept = snapshot(deskNow)
         expect(kept.restorable(onto: placed(deskNow, deskPlan.origins)), "moved displays can be put back")
         var mode = deskNow; mode[0].mode = "other"
         var mirrored = deskNow; mirrored[0].mirrored = true
-        let otherMain = deskNow.map { ArrangedDisplay(id: $0.id, bounds: $0.bounds, main: $0.id == "dell", mode: $0.mode) }
-        for (changed, why) in [(mode, "a mode changed"), (deskNow.filter { $0.id != "mac" }, "a display is gone"),
+        let otherMain = deskNow.map { ArrangedDisplay(id: $0.id, bounds: $0.bounds, main: $0.id == "portrait", mode: $0.mode) }
+        for (changed, why) in [(mode, "a mode changed"), (deskNow.filter { $0.id != "laptop" }, "a display is gone"),
                                (otherMain, "another main display"), (mirrored, "mirroring")] {
             expect(!kept.restorable(onto: changed), why)
         }
@@ -684,7 +684,7 @@ func runArrangementChecks() -> Int {
         expect(ArrangementSet.signature(placed(deskNow, deskPlan.origins)) == signature, "wherever they are")
         var mode = deskNow; mode[0].mode = "other"
         expect(ArrangementSet.signature(mode) != signature, "another mode is another set")
-        let otherMain = deskNow.map { ArrangedDisplay(id: $0.id, bounds: $0.bounds, main: $0.id == "dell", mode: $0.mode) }
+        let otherMain = deskNow.map { ArrangedDisplay(id: $0.id, bounds: $0.bounds, main: $0.id == "portrait", mode: $0.mode) }
         expect(ArrangementSet.signature(otherMain) != signature, "another main display is another set")
         var mirrored = deskNow; mirrored[0].mirrored = true
         expect(ArrangementSet.signature([deskNow[0]]).isEmpty && ArrangementSet.signature(mirrored).isEmpty, "one display, or mirroring: no set")

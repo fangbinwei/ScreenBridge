@@ -2,7 +2,7 @@
   "version": "0.2.13",
   "date": "2026-12-04",
   "app": "dist/ScreenBridge.app (ad-hoc signed), correction enabled, corner 48 pt, tr = Mission Control",
-  "layout": "built-in left (-1512,0,1512,982); main Studio Display (0,0,2048,1152); DELL portrait right (2048,-291,1080,1920)",
+  "layout": "built-in left (-1512,0,1512,982); main landscape (0,0,2048,1152); portrait right (2048,-291,1080,1920)",
   "pointerProbes": {
     "relative-left": {
       "passed": true,

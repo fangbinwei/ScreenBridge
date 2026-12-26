@@ -12,11 +12,11 @@ func runDiagramChecks() -> Int {
     func node(_ id: String, _ x: Double, _ y: Double, _ w: Double, _ h: Double, _ mmW: Double, _ mmH: Double) -> ScreenNode {
         ScreenNode(id: id, bounds: CGRect(x: x, y: y, width: w, height: h), size: PhysicalSize(width: mmW, height: mmH))
     }
-    // The owner's desk, arranged with all three centers level.
+    // A short display on the left and a tall display on the right share the main display's center line.
     let main = node("main", 0, 0, 2048, 1152, 595, 335)
-    let mac = node("mac", -1512, 85, 1512, 982, 301, 196)
-    let dell = node("dell", 2048, -384, 1080, 1920, 336, 597)
-    let desk = [mac, main, dell]
+    let laptop = node("laptop", -1512, 85, 1512, 982, 301, 196)
+    let portrait = node("portrait", 2048, -384, 1080, 1920, 336, 597)
+    let desk = [laptop, main, portrait]
     func router(correct: Bool, offset: [String: Double] = [:], beyond: Bool = true) -> ScreenRouter {
         var config = BridgeConfiguration()
         config.correctCursor = correct
@@ -29,26 +29,26 @@ func runDiagramChecks() -> Int {
     }
     check("Without correction a line lands off level, more so far from the base point") {
         let diagram = router(correct: false).diagram(from: "main")
-        XCTAssertEqual(deviation(diagram, "mac", 1) ?? .nan, 17.5, accuracy: 0.6)    // lands low
-        XCTAssertEqual(deviation(diagram, "mac", 2) ?? .nan, 0, accuracy: 0.01)
-        XCTAssertEqual(deviation(diagram, "mac", 3) ?? .nan, -17.5, accuracy: 0.6)
-        XCTAssertEqual(deviation(diagram, "dell", 0) ?? .nan, -7.7, accuracy: 0.6)   // lands high
-        XCTAssertEqual(deviation(diagram, "dell", 2) ?? .nan, 0, accuracy: 0.01)
-        XCTAssertEqual(deviation(diagram, "dell", 4) ?? .nan, 7.7, accuracy: 0.6)
+        XCTAssertEqual(deviation(diagram, "laptop", 1) ?? .nan, 17.5, accuracy: 0.6)    // lands low
+        XCTAssertEqual(deviation(diagram, "laptop", 2) ?? .nan, 0, accuracy: 0.01)
+        XCTAssertEqual(deviation(diagram, "laptop", 3) ?? .nan, -17.5, accuracy: 0.6)
+        XCTAssertEqual(deviation(diagram, "portrait", 0) ?? .nan, -7.7, accuracy: 0.6)   // lands high
+        XCTAssertEqual(deviation(diagram, "portrait", 2) ?? .nan, 0, accuracy: 0.01)
+        XCTAssertEqual(deviation(diagram, "portrait", 4) ?? .nan, 7.7, accuracy: 0.6)
     }
     check("With correction every line is level, and a line beyond a short neighbor stops") {
         let diagram = router(correct: true).diagram(from: "main")
         for line in diagram.lines { XCTAssertEqual(line.deviation, 0, accuracy: 0.01) }
-        if diagram.lines.filter({ $0.screen == "mac" }).map(\.index).sorted() != [1, 2, 3] { XCTFail("MacBook lines") }
-        if diagram.lines.filter({ $0.screen == "dell" }).count != 5 || diagram.lines.filter({ $0.screen == "main" }).count != 5 {
-            XCTFail("Main and DELL carry all five")
+        if diagram.lines.filter({ $0.screen == "laptop" }).map(\.index).sorted() != [1, 2, 3] { XCTFail("laptop lines") }
+        if diagram.lines.filter({ $0.screen == "portrait" }).count != 5 || diagram.lines.filter({ $0.screen == "main" }).count != 5 {
+            XCTFail("Main and portrait displays carry all five")
         }
     }
     check("Displays sit where the arrangement and offsets put them, whatever the switch says") {
         let off = router(correct: false).diagram(from: "main"), on = router(correct: true).diagram(from: "main")
         if off.screens != on.screens || off.seams != on.seams { XCTFail("Placement depends on the correction switch") }
-        guard let m = on.screens.first(where: { $0.id == "main" }), let d = on.screens.first(where: { $0.id == "dell" }),
-              let l = on.screens.first(where: { $0.id == "mac" }) else { return XCTFail("Missing screens") }
+        guard let m = on.screens.first(where: { $0.id == "main" }), let d = on.screens.first(where: { $0.id == "portrait" }),
+              let l = on.screens.first(where: { $0.id == "laptop" }) else { return XCTFail("Missing screens") }
         if m.frame != CGRect(x: 0, y: 0, width: 595, height: 335) { XCTFail("Main frame \(m.frame)") }
         XCTAssertEqual(d.frame.midY, m.frame.midY, accuracy: 0.01)
         XCTAssertEqual(l.frame.midY, m.frame.midY, accuracy: 0.01)
@@ -60,13 +60,13 @@ func runDiagramChecks() -> Int {
             if seam.conflicting { XCTFail("A row of displays cannot conflict") }
         }
         // An offset moves the neighbor in the picture; corrected lines stay level.
-        let key = ScreenLink.key("main", "dell", vertical: false)
+        let key = ScreenLink.key("main", "portrait", vertical: false)
         let moved = router(correct: true, offset: [key: 10]).diagram(from: "main")
-        XCTAssertEqual(Double(moved.screens.first { $0.id == "dell" }?.frame.minY ?? .nan), d.frame.minY + 10, accuracy: 0.01)
+        XCTAssertEqual(Double(moved.screens.first { $0.id == "portrait" }?.frame.minY ?? .nan), d.frame.minY + 10, accuracy: 0.01)
         for line in moved.lines { XCTAssertEqual(line.deviation, 0, accuracy: 0.01) }
-        // The MacBook is the first display of its link: a positive offset lifts it.
-        let left = router(correct: true, offset: [ScreenLink.key("mac", "main", vertical: false): 10]).diagram(from: "main")
-        XCTAssertEqual(Double(left.screens.first { $0.id == "mac" }?.frame.minY ?? .nan), l.frame.minY - 10, accuracy: 0.01)
+        // The laptop is the first display of its link: a positive offset lifts it.
+        let left = router(correct: true, offset: [ScreenLink.key("laptop", "main", vertical: false): 10]).diagram(from: "main")
+        XCTAssertEqual(Double(left.screens.first { $0.id == "laptop" }?.frame.minY ?? .nan), l.frame.minY - 10, accuracy: 0.01)
         // A huge offset still gives a finite picture.
         let far = router(correct: true, offset: [key: 5000]).diagram(from: "main")
         if !far.bounds.width.isFinite || !far.bounds.height.isFinite || far.bounds.height < 5000 { XCTFail("Bounds \(far.bounds)") }
@@ -99,19 +99,19 @@ func runDiagramChecks() -> Int {
         let on = router(correct: true), diagram = on.diagram(from: "main")
         guard case .lands(let screen, let point, let off) = on.pointerPreview(from: "main", at: 576, toward: .right, in: diagram)
         else { return XCTFail("No landing to the right") }
-        if screen != "dell" { XCTFail("Landed on \(screen)") }
+        if screen != "portrait" { XCTFail("Landed on \(screen)") }
         XCTAssertEqual(off, 0, accuracy: 0.05)
         XCTAssertEqual(point.y, 167.5, accuracy: 0.2)
         // Uncorrected: the same row, off level away from the base point.
         let native = router(correct: false)
-        guard case .lands("dell", _, let drift) = native.pointerPreview(from: "main", at: 192, toward: .right, in: native.diagram(from: "main"))
+        guard case .lands("portrait", _, let drift) = native.pointerPreview(from: "main", at: 192, toward: .right, in: native.diagram(from: "main"))
         else { return XCTFail("No native landing") }
         XCTAssertEqual(drift, -7.7, accuracy: 0.6)
-        // Above the MacBook: nearest end as a candidate, or left to macOS when that is off.
-        guard case .nearestEnd("mac", let entry) = on.pointerPreview(from: "main", at: 20, toward: .left, in: diagram)
+        // Above the laptop: nearest end as a candidate, or left to macOS when that is off.
+        guard case .nearestEnd("laptop", let entry) = on.pointerPreview(from: "main", at: 20, toward: .left, in: diagram)
         else { return XCTFail("No nearest-end candidate") }
-        guard let frame = diagram.screens.first(where: { $0.id == "mac" })?.frame else { return XCTFail("No MacBook") }
-        if entry.y < frame.minY || entry.y > frame.minY + 5 { XCTFail("Entry not at the MacBook's top: \(entry) in \(frame)") }
+        guard let frame = diagram.screens.first(where: { $0.id == "laptop" })?.frame else { return XCTFail("No laptop") }
+        if entry.y < frame.minY || entry.y > frame.minY + 5 { XCTFail("Entry not at the laptop's top: \(entry) in \(frame)") }
         let strict = router(correct: true, beyond: false)
         if strict.pointerPreview(from: "main", at: 20, toward: .left, in: strict.diagram(from: "main")) != .leftToSystem {
             XCTFail("Beyond with the option off must be left to macOS")
@@ -133,7 +133,7 @@ func runDiagramChecks() -> Int {
         // Corrected: over the seam at the same physical height, and back to where it left.
         let edge = DiagramPointer(screen: "main", point: CGPoint(x: 2040, y: 200))
         let over = walk(on, edge, 20, 0)
-        if over.screen != "dell" || !dell.bounds.contains(over.point) { XCTFail("Not on the DELL: \(over)") }
+        if over.screen != "portrait" || !portrait.bounds.contains(over.point) { XCTFail("Not on the portrait display: \(over)") }
         XCTAssertEqual(level(over), level(edge), accuracy: 0.5)
         let back = walk(on, over, -20, 0)
         if back.screen != "main" || !main.bounds.contains(back.point) { XCTFail("Not back on main: \(back)") }
@@ -141,7 +141,7 @@ func runDiagramChecks() -> Int {
         // Uncorrected: the same global row, as macOS does it.
         let native = router(correct: false)
         let plain = walk(native, edge, 20, 0)
-        if plain.screen != "dell" { XCTFail("Native crossing: \(plain)") }
+        if plain.screen != "portrait" { XCTFail("Native crossing: \(plain)") }
         XCTAssertEqual(Double(plain.point.y), 200, accuracy: 0.01)
     }
     check("Past a neighbor's extent the demonstration pointer needs the same push as the real one, only leaving main") {
@@ -149,7 +149,7 @@ func runDiagramChecks() -> Int {
         func walk(_ r: ScreenRouter, _ p: DiagramPointer, _ dx: Double, _ dy: Double) -> DiagramPointer {
             r.step(p, by: CGPoint(x: dx, y: dy), main: "main", in: r.diagram(from: "main"))
         }
-        // Above the MacBook's top: a light touch stays at main's edge.
+        // Above the laptop's top: a light touch stays at main's edge.
         var pointer = walk(on, DiagramPointer(screen: "main", point: CGPoint(x: 5, y: 20)), -15, 0)
         if pointer.screen != "main" || pointer.point != CGPoint(x: 0, y: 20) { XCTFail("Light touch: \(pointer)") }
         // Backing off starts the push over.
@@ -157,10 +157,10 @@ func runDiagramChecks() -> Int {
         pointer = walk(on, pointer, 3, 0)
         pointer = walk(on, pointer, -23, 0)
         if pointer.screen != "main" { XCTFail("A push interrupted by moving back went through: \(pointer)") }
-        // Kept up, it goes through and enters at the MacBook's nearest end.
+        // Kept up, it goes through and enters at the laptop's nearest end.
         pointer = walk(on, pointer, -20, 0)
-        if pointer.screen != "mac" || !mac.bounds.contains(pointer.point) { XCTFail("Sustained push: \(pointer)") }
-        if pointer.point.y > mac.bounds.minY + 10 { XCTFail("Not at the MacBook's top: \(pointer)") }
+        if pointer.screen != "laptop" || !laptop.bounds.contains(pointer.point) { XCTFail("Sustained push: \(pointer)") }
+        if pointer.point.y > laptop.bounds.minY + 10 { XCTFail("Not at the laptop's top: \(pointer)") }
         // A push does not outlast the drag it was part of.
         var resting = walk(on, DiagramPointer(screen: "main", point: CGPoint(x: 0, y: 20)), -30, 0)
         resting.rest()
@@ -171,8 +171,8 @@ func runDiagramChecks() -> Int {
         var stuck = DiagramPointer(screen: "main", point: CGPoint(x: 0, y: 20))
         for _ in 0..<10 { stuck = walk(strict, stuck, -30, 0) }
         if stuck.screen != "main" { XCTFail("Crossed beyond with the option off: \(stuck)") }
-        // From the part of the DELL above main, back to main at a touch.
-        let above = DiagramPointer(screen: "dell", point: CGPoint(x: 2050, y: -300))
+        // From the part of the portrait display above main, back to main at a touch.
+        let above = DiagramPointer(screen: "portrait", point: CGPoint(x: 2050, y: -300))
         let home = walk(on, above, -10, 0)
         if home.screen != "main" || !main.bounds.contains(home.point) { XCTFail("Return from beyond: \(home)") }
         if home.point.y > 10 { XCTFail("Not at main's top: \(home)") }
@@ -200,13 +200,13 @@ func runDiagramChecks() -> Int {
     }
     check("A hand-entered size that does not follow the pixels survives saving and still converts") {
         var config = BridgeConfiguration()
-        config.sizes["dell"] = PhysicalSize(width: 400, height: 597)         // not 1080:1920
+        config.sizes["portrait"] = PhysicalSize(width: 400, height: 597)         // not 1080:1920
         let saved = BridgeConfiguration.load(try? JSONEncoder().encode(config))
-        guard let size = saved.sizes["dell"] else { return XCTFail("Size lost") }
+        guard let size = saved.sizes["portrait"] else { return XCTFail("Size lost") }
         if abs(size.width - 400) > 0.001 || abs(size.height - 597) > 0.001 { XCTFail("Size changed: \(size)") }
         var corrected = saved
         corrected.correctCursor = true
-        let stretched = ScreenNode(id: "dell", bounds: dell.bounds, size: size)
+        let stretched = ScreenNode(id: "portrait", bounds: portrait.bounds, size: size)
         if ScreenRouter(screens: [main, stretched], configuration: corrected).validation != nil { XCTFail("Stretched size refused") }
     }
     return count

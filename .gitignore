@@ -10,3 +10,7 @@ __pycache__/
 .dev.vars*
 .env
 .env.*
+
+# Local design notes and raw display captures
+/docs/superpowers/
+*.edid

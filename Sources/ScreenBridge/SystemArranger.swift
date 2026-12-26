@@ -24,7 +24,7 @@ private func readArrangement() -> [ArrangedDisplay] {
     }.sorted { $0.id < $1.id }
 }
 
-/// The system's display arrangement: what System Settings' 排列 shows and changes.
+/// Reads and applies the display layout used by System Settings.
 final class SystemArranger: DisplayArranger {
     func read() -> [ArrangedDisplay] { readArrangement() }
 

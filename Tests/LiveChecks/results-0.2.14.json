@@ -1,7 +1,7 @@
 {
   "version": "0.2.14",
-  "at": "2026-12-11T17:46:00Z",
-  "layout": "Studio Display main (0,0,2048,1152; 601x331 mm), DELL U2723QX portrait right (2048,-291,1080,1920; 341x598 mm), Built-in left",
+  "at": "2026-12-11",
+  "layout": "landscape main (0,0,2048,1152; 601x331 mm), portrait right (2048,-291,1080,1920; 341x598 mm), Built-in left",
   "configuration": {"correctCursor": true, "corner": 48},
   "reproductionBefore": {"probe": "back-probe from right display y=100, 25 x (-12,0)", "end": [2048, 100], "backOnMain": false},
   "results": [

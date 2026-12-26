@@ -51,7 +51,7 @@ final class Model: ObservableObject {
     /// wake, replug often report one display first). Resume once it recovers.
     /// Any other pause — by the user, a failure, or lost permission — clears it.
     @Published private(set) var waitingForDisplays = false
-    /// The user's own choice from the 启用/暂停 button, kept across launches.
+    /// Persist the requested state across launches, even during an automatic pause.
     /// Automatic pauses (failure, lost permission, unusable displays) leave it as is.
     private var wantsEnabled: Bool {
         get { defaults.bool(forKey: "resumeOnLaunch") }
@@ -603,8 +603,7 @@ final class Model: ObservableObject {
         return displays.first { $0.bounds == bounds }?.id
     }
     func displayName(_ id: String) -> String { displays.first { $0.id == id }?.name ?? tr("display.name") }
-    /// The menu bar icon is optional (HIG: people decide); without it, opening the app
-    /// from Applications, Spotlight or the Dock shows settings.
+    /// When the icon is hidden, reopening the app brings up settings.
     @Published var showMenuBarIcon: Bool {
         didSet { defaults.set(showMenuBarIcon, forKey: "showMenuBarIcon"); stateChanged?() }
     }
@@ -705,8 +704,7 @@ final class Model: ObservableObject {
         }
         stateChanged?()
     }
-    /// "Disable Screen Saver" must not outlive the corner that asked for it: one no
-    /// longer set to it, or one this app has handed to the system.
+    /// Release the hold if a corner changes action or returns to macOS control.
     private func releaseStaleScreenSaverHold() {
         let acting = HotCornerSupport.read(screens: nodes, configuration: config, system: systemCorners)
         ScreenSaverHold.shared.release(unlessHeldBy: Set(acting.targets.filter { $0.action == 6 }.map(\.corner)),
@@ -722,7 +720,7 @@ final class Model: ObservableObject {
         engine.router = router
     }
     func toggle() {
-        // While waiting for the displays, the button is "暂停": cancel the automatic resume.
+        // Pausing while displays reconnect cancels automatic resume.
         if enabled || waitingForDisplays { wantsEnabled = false; pause(); return }
         wantsEnabled = true
         if let error = validation { status = error; return }
@@ -751,8 +749,8 @@ final class Model: ObservableObject {
     private func refreshGuides() {
         guard canShowGuides else { return guides.hide() }
         let mainBounds = CGDisplayBounds(CGMainDisplayID())
-        // 校准预览: while a display is being moved the lines show where rows would continue
-        // once it is there, with correction, whatever the switches and the pause say.
+        // During a drag, preview the corrected landing positions for the proposed
+        // layout even if correction is off or protection is paused.
         if let previewRouter, let main = nodes.first(where: { $0.bounds == mainBounds }) {
             return guides.show(router: previewRouter, displays: displays, main: main.id)
         }

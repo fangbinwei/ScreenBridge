@@ -200,10 +200,9 @@ public struct CornerBarrier {
             let right = corner == .topRight || corner == .bottomRight
             let bottom = corner == .bottomLeft || corner == .bottomRight
             let x = right ? -delta.x : delta.x, y = bottom ? -delta.y : delta.y   // > 0 is inward
-            // A diagonal toward the neighbor is not a release (README 0.2.4), also when
-            // the device reports it as alternating single-axis events. Motion with
-            // an outward component stays in constrain(), which lets it slide inside
-            // the main display and releases once it leaves the band.
+            // A diagonal can arrive as alternating single-axis events. Reset inward
+            // travel on each outward step so the pointer can slide along the
+            // protected edge until it leaves the band.
             if x < 0 || y < 0 { inwardTravel = 0 } else { inwardTravel += x + y }
             guard escape || inwardTravel >= Self.releaseTravel else { return false }
             releasing = corner; active = nil; inwardTravel = 0

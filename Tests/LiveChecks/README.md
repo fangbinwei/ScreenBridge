@@ -27,9 +27,13 @@ Use `--down-exit` instead of `--stress` to check downward release. Both release 
 
 Default: 40 movements spaced 25 ms apart. Stress: 400 movements spaced 2 ms apart. WindowServer may coalesce events, so submitted movements and app callback counts can differ.
 
+## Archived test results
+
+The JSON reports retain test geometry and timing measurements. Display names have been generalized and wall-clock timestamps reduced to dates. Remove device identifiers and unrelated desktop information before sharing new results.
+
 ## 2026-09-28 results
 
-See `results-2026-09-28.json`. Both automated input methods passed on 0.2.4 even though the user reported physical-mouse escapes. Thus these probes do **not** reproduce that bug. Version 0.2.5 additionally updates the actual cursor using CGWarpMouseCursorPosition during protected holds, and passed 400 relative inputs with zero sampled escapes and normal crossing after release. Its session recorded 303 cursor warps and no failure. This is a regression check, not proof that the physical-mouse issue or perceived lag is resolved. Mission Control visibility was not independently verified by these scripts.
+See `results-2026-09-28.json`. Both automated input methods passed on 0.2.4 despite reports of escapes with a physical mouse. Thus these probes do **not** reproduce that bug. Version 0.2.5 additionally updates the actual cursor using CGWarpMouseCursorPosition during protected holds, and passed 400 relative inputs with zero sampled escapes and normal crossing after release. Its session recorded 303 cursor warps and no failure. This is a regression check, not proof that the physical-mouse issue or perceived lag is resolved. Mission Control visibility was not independently verified by these scripts.
 
 ## 0.2.7 release regression
 
@@ -55,7 +59,7 @@ python3 scripts/check-crossing.py
 
 This runs the 65 core checks, compiles the exact candidate engine and the relative-input probe, and runs eight acceptance-validator cases. The cases reject native/unadjusted landing heights, a missing reverse correction, a missing crossing, extra vertical motion, an invalid start, and failed pointer restoration.
 
-For the desktop acceptance, obtain an explicit hands-off acknowledgement, tell the user the test is starting, and quit the installed ScreenBridge first. Do not run this command while the user is using the mouse or trackpad:
+Before running the desktop test, get permission from anyone using the Mac, agree on a hands-off interval and quit the installed copy of ScreenBridge. Keep the mouse and trackpad idle throughout the run.
 
 ```sh
 python3 scripts/check-crossing.py --move-pointer
@@ -63,9 +67,9 @@ python3 scripts/check-crossing.py --move-pointer
 
 The runner refuses to start a second filter alongside a running ScreenBridge. It compares a baseline with correction disabled and a run with correction enabled. Both use the current display dimensions, default physical center alignment, and a point 30% down the main display. A display must be adjacent on the right at that height. The expected corrected height is calculated independently from physical display dimensions, not by the production Mapper. If it is indistinguishable from native height, the fixture is rejected. It checks the first corrected landing, immediate movement after crossing, no sampled reversal or extra vertical movement, reverse mapping, pointer restoration, and engine liveness through the entire test. Each engine has a 12-second fallback exit and the runner terminates it in `finally`.
 
-The result and traces are saved under `.build/live-checks/`. A failure or user interference requires investigation; never relabel it as a pass. After testing, restore the installed app's previous setting and tell the user they may use the mouse again. A passing harness run still requires installing and checking the final packaged app before release. Tests sample real desktop state under synthetic input; they do not establish physical-device acceleration, perceived smoothness, or absence of sub-frame flicker.
+Results and traces are saved under `.build/live-checks/`. Investigate failures and rerun interrupted tests. Restore the installed app's previous settings and let anyone waiting know the test has finished. A passing harness run still requires installing and checking the final packaged app before release. Tests sample real desktop state under synthetic input; they do not establish physical-device acceleration, perceived smoothness, or absence of sub-frame flicker.
 
-Current status: review findings fixed; 65 core checks and 8 acceptance-validator cases passed. With explicit hands-off confirmation, both native and corrected harness runs passed, then the installed 0.2.8 package passed. Each run had zero sampled stalls, backtracks, extra vertical changes, and return-height error. Corrected landing was 430.000 pt vs 430.192 pt expected. Packaged diagnostics confirm two corrections and no failure. The user subsequently reported physical-mouse jumps. The 0.2.8 physical session had 1303 stale-event discards after only 2 corrections. Its synthetic acceptance is insufficient; do not treat this version as fixed.
+Both the native and corrected harness runs passed, as did the installed 0.2.8 package. Each run had zero sampled stalls, backtracks, extra vertical changes, and return-height error. Corrected landing was 430.000 pt vs 430.192 pt expected. Packaged diagnostics confirm two corrections and no failure. A subsequent physical-mouse test still showed jumps, with 1303 stale-event discards after only 2 corrections. Its synthetic acceptance is insufficient; do not treat this version as fixed.
 
 ## 0.2.9 clock regression
 

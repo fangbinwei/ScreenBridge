@@ -116,10 +116,10 @@ func runDisplayChecks() -> Int {
         if HotCornerTarget.modifierLabel((1 << 17) | (1 << 18) | (1 << 19) | (1 << 20)) != "⌃⌥⇧⌘" { XCTFail("All four") }
     }
     check("A screen size can be given as its diagonal in inches") {
-        guard let studio = PhysicalSize(diagonalInches: 27, pixelWidth: 5120, pixelHeight: 2880) else { return XCTFail("27 inch") }
-        XCTAssertEqual(studio.width, 597.7, accuracy: 0.1)
-        XCTAssertEqual(studio.height, 336.2, accuracy: 0.1)
-        if studio.landscape != true { XCTFail("Landscape not recorded") }
+        guard let landscape = PhysicalSize(diagonalInches: 27, pixelWidth: 5120, pixelHeight: 2880) else { return XCTFail("27 inch") }
+        XCTAssertEqual(landscape.width, 597.7, accuracy: 0.1)
+        XCTAssertEqual(landscape.height, 336.2, accuracy: 0.1)
+        if landscape.landscape != true { XCTFail("Landscape not recorded") }
         guard let portrait = PhysicalSize(diagonalInches: 27, pixelWidth: 2160, pixelHeight: 3840) else { return XCTFail("Portrait") }
         XCTAssertEqual(portrait.width, 336.2, accuracy: 0.1)
         XCTAssertEqual(portrait.height, 597.7, accuracy: 0.1)

@@ -7,7 +7,7 @@ import BridgeCore
 
 private let paneWidth: CGFloat = 540
 
-/// 通用: the master switch, permission, menu bar icon, updates and displays.
+/// General settings for protection, permissions, the menu bar, updates and displays.
 struct GeneralPane: View {
     @ObservedObject var model: Model
     @ObservedObject var updates: UpdateChecker
@@ -231,7 +231,7 @@ struct CrossingPane: View {
     private func unreliable(_ display: Display) -> Bool {
         !display.sizeTrusted && model.config.sizes[display.id] == nil
     }
-    /// Listed whether or not the sizes were asked for: unreliable, or filled in by hand.
+    /// Always show the size editor for untrusted measurements and manual overrides.
     private func needsSizeRow(_ display: Display) -> Bool {
         unreliable(display) || model.config.sizes[display.id] != nil
     }
@@ -522,8 +522,7 @@ struct CrossingPane: View {
     }
 }
 
-/// 触发角: the four corners around a screen, like System Settings' Hot Corners, plus
-/// the protection band and trigger area with a live on-screen preview.
+/// Hot corner controls with a live preview of the protection band and trigger area.
 struct CornersPane: View {
     @ObservedObject var model: Model
     var body: some View {

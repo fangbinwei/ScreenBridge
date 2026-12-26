@@ -2,7 +2,7 @@ import Foundation
 import CoreGraphics
 import BridgeCore
 
-/// Regression checks for the 0.2.12 code review findings.
+/// Regression checks for corner protection, crossing behavior and calibration.
 func runReviewChecks() -> Int {
     var count = 0
     func check(_ name: String, _ body: () -> Void) {
@@ -153,13 +153,13 @@ func runReviewChecks() -> Int {
         if decoded?.landscape != nil { XCTFail("Legacy JSON should decode without orientation") }
     }
     check("A released corner crossing is corrected, so the pointer can move straight back") {
-        // Reported layout: 27-inch landscape main, taller portrait neighbor on the right.
+        // A landscape main display with a taller portrait neighbor on the right.
         let m = ScreenNode(id: "main", bounds: main, size: PhysicalSize(width: 601.4, height: 330.6))
-        let dell = ScreenNode(id: "dell", bounds: CGRect(x: 2048, y: -291, width: 1080, height: 1920),
+        let portrait = ScreenNode(id: "portrait", bounds: CGRect(x: 2048, y: -291, width: 1080, height: 1920),
                               size: PhysicalSize(width: 340.8, height: 598.4))
         var corrected = BridgeConfiguration(); corrected.correctCursor = true
-        corrected.pairs[ScreenLink.key("main", "dell", vertical: false)] = PairCalibration(alignment: "center")
-        let router = ScreenRouter(screens: [m, dell], configuration: corrected)
+        corrected.pairs[ScreenLink.key("main", "portrait", vertical: false)] = PairCalibration(alignment: "center")
+        let router = ScreenRouter(screens: [m, portrait], configuration: corrected)
         // Beyond the main display's physical height (top and bottom of the taller
         // neighbor, including above its logical top) a return enters at the nearest
         // end of the main edge, clear of the corner's touch reach.
@@ -188,10 +188,10 @@ func runReviewChecks() -> Int {
     }
     check("Alignment guides use the same mapping as a crossing; auto alignment follows the arrangement") {
         let m = ScreenNode(id: "main", bounds: main, size: PhysicalSize(width: 597, height: 336))
-        let dell = ScreenNode(id: "dell", bounds: CGRect(x: 2048, y: -354, width: 1080, height: 1920),
+        let portrait = ScreenNode(id: "portrait", bounds: CGRect(x: 2048, y: -354, width: 1080, height: 1920),
                               size: PhysicalSize(width: 336, height: 597))
         var config = BridgeConfiguration(); config.correctCursor = true
-        let router = ScreenRouter(screens: [m, dell], configuration: config)
+        let router = ScreenRouter(screens: [m, portrait], configuration: config)
         guard let link = router.links.first else { return XCTFail("No link") }
         for y in [100.0, 576, 1000] {
             guard let guide = router.counterpart(of: y, on: link),
@@ -202,9 +202,9 @@ func runReviewChecks() -> Int {
         // Following the arrangement: the middle of the shared edge maps to itself,
         // and moving the neighbor in the arrangement moves the landing with it.
         config.pairs[link.id] = PairCalibration(alignment: "auto")
-        let system = ScreenRouter(screens: [m, dell], configuration: config)
+        let system = ScreenRouter(screens: [m, portrait], configuration: config)
         XCTAssertEqual(system.counterpart(of: 576, on: link) ?? .nan, 576, accuracy: 0.001)
-        let lowered = ScreenNode(id: "dell", bounds: CGRect(x: 2048, y: -300, width: 1080, height: 1920), size: dell.size)
+        let lowered = ScreenNode(id: "portrait", bounds: CGRect(x: 2048, y: -300, width: 1080, height: 1920), size: portrait.size)
         let moved = ScreenRouter(screens: [m, lowered], configuration: config)
         guard let movedLink = moved.links.first else { return XCTFail("No link after move") }
         XCTAssertEqual(moved.counterpart(of: 576, on: movedLink) ?? .nan, 576, accuracy: 0.001)
@@ -213,9 +213,9 @@ func runReviewChecks() -> Int {
     }
     check("Without position correction a return beyond the shared edge still enters the main display") {
         let m = ScreenNode(id: "main", bounds: main, size: PhysicalSize(width: 597, height: 336))
-        let dell = ScreenNode(id: "dell", bounds: CGRect(x: 2048, y: -354, width: 1080, height: 1920),
+        let portrait = ScreenNode(id: "portrait", bounds: CGRect(x: 2048, y: -354, width: 1080, height: 1920),
                               size: PhysicalSize(width: 336, height: 597))
-        let native = ScreenRouter(screens: [m, dell], configuration: BridgeConfiguration())   // correction off
+        let native = ScreenRouter(screens: [m, portrait], configuration: BridgeConfiguration())   // correction off
         // Above and below the main display's logical range macOS would stop at the edge.
         for (y, expected) in [(-100.0, 5.0), (-354.0, 5.0), (1300.0, 1146.0)] {
             guard case .beyond(let entered) = native.cross(previous: CGPoint(x: 2049, y: y), proposed: CGPoint(x: 2048, y: y),
@@ -235,7 +235,7 @@ func runReviewChecks() -> Int {
         for correct in [false, true] {
             var config = BridgeConfiguration(); config.correctCursor = correct
             // Portrait display on the LEFT, sticking out above and below.
-            let left = ScreenNode(id: "dell", bounds: CGRect(x: -1080, y: -354, width: 1080, height: 1920),
+            let left = ScreenNode(id: "portrait", bounds: CGRect(x: -1080, y: -354, width: 1080, height: 1920),
                                   size: PhysicalSize(width: 336, height: 597))
             let router = ScreenRouter(screens: [left, m], configuration: config)
             for (y, expected) in [(-200.0, 5.0), (1400.0, 1146.0)] {
@@ -276,14 +276,14 @@ func runReviewChecks() -> Int {
         let round = BridgeConfiguration.load(try? JSONEncoder().encode(config))
         XCTAssertEqual(round.trigger, 12)
         let m = ScreenNode(id: "main", bounds: main, size: PhysicalSize(width: 597, height: 336))
-        let dell = ScreenNode(id: "dell", bounds: CGRect(x: 2048, y: -354, width: 1080, height: 1920),
+        let portrait = ScreenNode(id: "portrait", bounds: CGRect(x: 2048, y: -354, width: 1080, height: 1920),
                               size: PhysicalSize(width: 336, height: 597))
-        let router = ScreenRouter(screens: [m, dell], configuration: config)
+        let router = ScreenRouter(screens: [m, portrait], configuration: config)
         guard case .beyond(let entered) = router.cross(previous: CGPoint(x: 2049, y: -100), proposed: CGPoint(x: 2048, y: -100),
                                                      delta: CGPoint(x: -4, y: 0)) else { return XCTFail("No return") }
         XCTAssertEqual(entered.y, 13)
         var bad = config; bad.trigger = 0
-        if ScreenRouter(screens: [m, dell], configuration: bad).validation == nil { XCTFail("0 pt trigger area accepted") }
+        if ScreenRouter(screens: [m, portrait], configuration: bad).validation == nil { XCTFail("0 pt trigger area accepted") }
     }
     check("Corner actions are this app's own settings, absent until imported") {
         let legacy = BridgeConfiguration.load(#"{"sizes":{},"pairs":{},"corner":48,"correctCursor":true}"#.data(using: .utf8))
@@ -399,9 +399,9 @@ func runReviewChecks() -> Int {
     }
     check("A saved alignment mode converts to an automatic offset with the same landing") {
         let m = ScreenNode(id: "main", bounds: main, size: PhysicalSize(width: 597, height: 336))
-        let dell = ScreenNode(id: "dell", bounds: CGRect(x: 2048, y: -354, width: 1080, height: 1920),
+        let portrait = ScreenNode(id: "portrait", bounds: CGRect(x: 2048, y: -354, width: 1080, height: 1920),
                               size: PhysicalSize(width: 336, height: 597))
-        let links = Topology.links([m, dell])
+        let links = Topology.links([m, portrait])
         guard let link = links.first else { return XCTFail("No link") }
         for mode in ["center", "start", "end"] {
             var saved = BridgeConfiguration(); saved.correctCursor = true
@@ -409,8 +409,8 @@ func runReviewChecks() -> Int {
             saved.pairs["h:gone:away"] = PairCalibration(alignment: "center", offset: 7)
             let converted = saved.convertingAlignments(for: links)
             if converted.pairs[link.id]?.alignment != "auto" { XCTFail("\(mode) not converted") }
-            let before = ScreenRouter(screens: [m, dell], configuration: saved)
-            let after = ScreenRouter(screens: [m, dell], configuration: converted)
+            let before = ScreenRouter(screens: [m, portrait], configuration: saved)
+            let after = ScreenRouter(screens: [m, portrait], configuration: converted)
             for y in [100.0, 576, 1000] {
                 XCTAssertEqual(after.counterpart(of: y, on: link) ?? .nan, before.counterpart(of: y, on: link) ?? .nan, accuracy: 0.001)
             }
@@ -422,8 +422,8 @@ func runReviewChecks() -> Int {
         var auto = BridgeConfiguration(); auto.pairs[link.id] = PairCalibration(alignment: "auto", offset: 2)
         if auto.convertingAlignments(for: links) != auto { XCTFail("Automatic pair changed") }
         // The neighbor's movement in a picture drawn around the main display.
-        XCTAssertEqual(link.neighborShift(offset: 5, main: "main"), 5)     // dell is second: lower
-        XCTAssertEqual(link.neighborShift(offset: 5, main: "dell"), -5)    // main is first: higher
+        XCTAssertEqual(link.neighborShift(offset: 5, main: "main"), 5)     // portrait is second: lower
+        XCTAssertEqual(link.neighborShift(offset: 5, main: "portrait"), -5)    // main is first: higher
         XCTAssertEqual(link.neighborShift(offset: 5, main: "other"), 5)
     }
     check("The edge a crossing leaves by comes from where the two displays are") {

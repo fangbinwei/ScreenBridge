@@ -1,19 +1,11 @@
 import SwiftUI
 import BridgeCore
 
-/// The displays drawn to physical scale with the alignment guides on them, at the top
-/// of the 跨屏 pane. Straight lines across a seam mean the pointer lands level; bent
-/// ones show how far off macOS's point-for-point crossing is. A drawn pointer can be
-/// dragged about the displays: it shows where it would land leaving the display it is
-/// on, and dragged over a seam it lands there, as the real one would.
+/// Draws displays to physical scale. A bend in a guide shows how far the
+/// pointer would jump at a seam. Dragging the pointer previews that crossing.
 ///
-/// A neighbor display can be dragged along its seam to where it sits on the desk: the
-/// picture shows the move while it lasts (`candidate`, `previewDiagram`), and letting
-/// go makes it. A press on the pointer drags the pointer; elsewhere on a display that
-/// can be dragged, the display.
-///
-/// Everything drawn comes from BridgeCore (`CrossingDiagram`, `pointerPreview`,
-/// `ArrangementPlan`), the same code the engine and the on-screen guides use.
+/// Dragging a display previews a new arrangement until release. The preview,
+/// on-screen guides and live pointer routing share the same BridgeCore geometry.
 struct CrossingDiagramView<Editor: View>: View {
     let diagram: CrossingDiagram
     let router: ScreenRouter

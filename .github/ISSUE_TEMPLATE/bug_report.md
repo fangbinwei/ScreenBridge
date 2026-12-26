@@ -3,8 +3,8 @@ name: "Bug report · 问题反馈"
 about: "Help reproduce a problem in the app or website · 帮助复现应用或官网的问题"
 ---
 
-<!-- Security issue? See SECURITY.md. Remove private data such as display UUIDs. -->
-<!-- 安全问题请参阅 SECURITY.md。提交前请删除显示器 UUID 和个人信息。 -->
+<!-- Security issue? See SECURITY.md. Remove private data such as display UUIDs, serial numbers and raw EDID data. -->
+<!-- 安全问题请参阅 SECURITY.md。提交前请删除显示器 UUID、序列号、原始 EDID 和个人信息。 -->
 
 ### What happened? · 发生了什么？
 

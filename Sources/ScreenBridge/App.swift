@@ -239,7 +239,7 @@ enum ScreenBridgeApp {
     }
 }
 
-/// The settings window's toolbar panes: 通用, 跨屏, 触发角.
+/// The toolbar tabs in the settings window.
 final class SettingsTabs: NSTabViewController {
     private let model: Model
     init(model: Model, updates: UpdateChecker) {

@@ -42,7 +42,7 @@
       "cornerBarrierHolds": 303,
       "corrections": 0,
       "cursorWarps": 303,
-      "endedAt": "2026-09-27T16:27:42Z",
+      "endedAt": "2026-09-27",
       "failed": false,
       "failureReason": "",
       "holds": 303,
@@ -135,7 +135,7 @@
     "0.2.7-production-session": {
       "cornerBarrierHolds": 160,
       "corrections": 0,
-      "endedAt": "2026-09-27T16:48:58Z",
+      "endedAt": "2026-09-27",
       "failed": false,
       "failureReason": "",
       "holds": 160,
@@ -148,7 +148,7 @@
       "version": "0.2.7"
     },
     "0.2.8-harness-crossing": {
-      "at": "2026-09-27T17:14:53.134609+00:00",
+      "at": "2026-09-27",
       "scope": "synthetic relative input on the real desktop",
       "engineSHA256": "86929c93b7afb013483a686b7d170f5815a570470c7a289dc27a0149aa7f24d5",
       "results": [
@@ -225,7 +225,7 @@
     "0.2.8-packaged-session": {
       "cornerBarrierHolds": 0,
       "corrections": 2,
-      "endedAt": "2026-09-27T17:16:06Z",
+      "endedAt": "2026-09-27",
       "failed": false,
       "failureReason": "",
       "holds": 0,
@@ -240,7 +240,7 @@
     "0.2.8-physical-mouse-reported-jump": {
       "cornerBarrierHolds": 0,
       "corrections": 2,
-      "endedAt": "2026-09-27T17:19:45Z",
+      "endedAt": "2026-09-27",
       "failed": false,
       "failureReason": "",
       "holds": 0,
