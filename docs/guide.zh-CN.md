@@ -44,4 +44,6 @@
 
 跨屏和触发角可以离线使用。应用不记录指针轨迹或按键。停止跟踪时，统计次数和耗时会保存在本机的 `~/Library/Logs/ScreenBridge/last-session.json`。检查更新时，应用读取官网的 [版本文件](https://screenbridge.nicelittle.app/appcast.json)，在本机比较版本。请求不包含已安装版本、屏幕排列、偏好设置或诊断数据。
 
+官网使用 [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/) 汇总网页浏览量和访问来源。点击应用下载链接后会打开安装说明，链接指向 GitHub Releases。应用不会上报安装或启动情况。
+
 需要[反馈问题](../CONTRIBUTING.md)时，请先遮住截图和日志中的个人信息。

@@ -44,4 +44,6 @@ Choose an action for a corner of the main display in **Hot Corners**, then slide
 
 Pointer alignment and hot corners work offline. ScreenBridge doesn’t record keystrokes or pointer paths. When tracking stops, it saves counters and timing data locally in `~/Library/Logs/ScreenBridge/last-session.json`. Update checks fetch the [version file](https://screenbridge.nicelittle.app/appcast.json) and compare versions on your Mac. The request doesn’t include your installed version, display layout, preferences or diagnostics.
 
+The website uses [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/) for aggregate page views and referrals. Selecting the app download shows the installation guide and links directly to GitHub Releases. The app doesn’t report installations or launches.
+
 Remove personal information from screenshots and logs before [reporting a problem](../CONTRIBUTING.md).

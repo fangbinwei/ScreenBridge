@@ -77,3 +77,13 @@ python3 scripts/render-site.py --repository fangbinwei/ScreenBridge \
 Verify canonical and language links, both downloads and the checksum after deployment. Compare the live feed with the generated one using `curl -fsS -A ScreenBridge https://screenbridge.nicelittle.app/appcast.json | cmp - dist/pages/appcast.json`. Check for updates from an older build. If needed, revert the Pages deployment and publish a corrected release with a higher version and build number. Keep previous release assets available.
 
 部署后核对规范网址、语言切换、两份下载和校验值。用上面的命令核对线上版本文件，再从旧版应用手动检查更新。如有问题，回退 Pages 部署，使用更高版本号和构建号发布修复版，并保留旧版下载。
+
+## Site metrics · 官网数据
+
+Enable Web Analytics once in the Pages project's Metrics tab. Pages adds the script on deployment. Check the live HTML for exactly one beacon. Keep the template and the app free of tracking code. Use Search Console for queries, clicks and indexing. The sitemap contains only the two localized homepages.
+
+在 Pages 项目的「指标」中启用 Web Analytics，下次部署时会自动插入脚本。核对线上 HTML 中只有一份统计脚本，模板和应用无需添加埋点。在 Google Search Console 查看搜索词、点击和收录状态。站点地图只列出两个语言版本的主页。
+
+Compare views of `/en/install` and `/zh-Hans/install` with views of `/`, `/en/` and `/zh-Hans/` over the same period. Direct visits, reloads and blocked scripts affect this estimate. Check GitHub's cumulative `universal.zip` download count separately. It covers all sources, including repeat downloads. Neither metric counts completed installs.
+
+在同一时间段内，对照两个安装说明页和三个首页路径的浏览量，估算下载意向。直接访问、刷新、拦截统计脚本都会影响结果。GitHub 的 `universal.zip` 累计下载次数另计，包含其他渠道和重复下载。两项数据都无法确认实际安装量。

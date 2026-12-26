@@ -1,6 +1,7 @@
 """Exercise the bilingual renderer without network access or a macOS build."""
 import json
 import os
+import shutil
 from unittest.mock import patch
 from pathlib import Path
 import subprocess
@@ -110,6 +111,66 @@ class WebsiteTests(unittest.TestCase):
                 (self.out / name).touch()
             self.render(*args)
             self.assertFalse(feed.exists(), args)
+
+    def test_install_guides_are_only_on_the_live_release(self):
+        release = ('--repository', REPO, '--release', 'v' + VERSION)
+        self.render(*release, '--base-url', BASE)
+        for lang in ('en', 'zh-Hans'):
+            guide = self.read(lang + '/install.html')
+            self.assertIn('<meta name="robots" content="noindex">', guide)
+            self.assertIn('id="install-steps"', guide)
+            self.assertIn('href="' + BASE + lang + '/"', guide)
+            self.assertIn(f'ScreenBridge-{VERSION}-universal.zip" download', guide)
+            self.assertNotIn('install', self.read('sitemap.xml'))
+        for args in (release, ('--repository', REPO, '--base-url', BASE), ()):
+            self.render(*args)
+            self.assertFalse(list(self.out.rglob('install.html')))
+            self.assertNotIn('history.pushState', self.read())
+
+    @unittest.skipUnless(shutil.which('node'), 'Node.js needed for browser history tests')
+    def test_download_keeps_the_native_link_and_guide_history(self):
+        self.render('--repository', REPO, '--release', 'v' + VERSION, '--base-url', BASE)
+        # Run the rendered handlers with a minimal DOM. No network or actual downloads.
+        html = self.read('zh-Hans/index.html')
+        handlers = html[html.index('const home='):html.index('const clamp =')]
+        harness = """
+        const assert = require('node:assert/strict');
+        for (const direct of [false, true]) {
+          const initial='/tools/zh-Hans/', target=initial+'install';
+          const location={pathname: direct ? target : initial};
+          const elements={}, on={}, install={
+            open: !direct,
+            querySelector: s=>{assert.equal(s,'a.btn[download]'); return {addEventListener:(k,f)=>on[k]=f}},
+            showModal:()=>{install.open=true}, close:()=>{install.open=false; on.close()},
+            addEventListener:(k,f)=>on[k]=f
+          };
+          const $=s=>s.includes('canonical') ? {href:'https://example.org'+initial} : (elements[s]??={});
+          const addEventListener=(k,f)=>on[k]=f;
+          let pushes=0;
+          const history={
+            pushState(state,_,path){pushes++; this.state=state; location.pathname=path},
+            replaceState(state,_,path){this.state=state; location.pathname=path},
+            back(){this.state=null; location.pathname=initial; on.popstate()}
+          };
+        """ + handlers + """
+          if(!direct){
+            on.click({button:0,metaKey:true});
+            assert.equal(location.pathname,initial);
+            on.click({button:0}); on.click({button:0});
+          }
+          assert.equal(pushes,direct?0:1);
+          assert.equal(install.open,true);
+          assert.equal(location.pathname,target);
+          assert.equal(elements['#install-steps'].hidden,false);
+          install.close();
+          assert.equal(location.pathname,initial);
+          assert.equal(elements['#install-steps'].hidden,true);
+          location.pathname=target; on.popstate();
+          assert.equal(install.open,true);
+          history.back(); assert.equal(install.open,false);
+        }
+        """
+        subprocess.run(['node', '-e', harness], check=True)
 
     def test_invalid_inputs(self):
         for args in [('--repository', '../example'), ('--release', 'v'+VERSION),

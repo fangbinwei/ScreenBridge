@@ -84,6 +84,9 @@ dialog .close{position:absolute;top:15px;right:15px;width:40px;height:40px;borde
 dialog .close:hover{background:#0001}
 dialog .btn{margin:14px 0;padding:13px}
 dialog p{margin-top:16px;color:var(--soft);font-size:15px}
+dialog ol{margin:16px 0 0;padding-left:1.4em;font-size:15px}
+dialog li+li{margin-top:7px}
+dialog li::marker{color:var(--blue);font-weight:700}
 dialog small{display:block;margin-top:10px;color:var(--soft)}
 dialog a:not(.btn),footer button{text-decoration:underline;text-underline-offset:4px}
 footer .repo{margin-left:clamp(12px,3vw,35px)}
@@ -423,7 +426,12 @@ footer .brand svg{width:32px;height:32px}
 <small>{{signing}}</small><!--end-->
 <!--if release--><small><a href="{{notesUrl}}">{{notes}}</a> · <a href="{{checksumsUrl}}">SHA-256</a></small><!--end-->
 <!--if sourceOnly--><a class="btn" href="{{repository}}">{{viewSource}}</a><!--end-->
-<p>{{installHelp}}</p>
+<p id="install-brief">{{installHelp}}</p>
+<!--if publicRelease--><ol id="install-steps" hidden>
+<li>{{installExtract}}</li>
+<li>{{installReplace}}</li>
+<li>{{installAccess}}</li>
+</ol><!--end-->
 <small>{{privacy}}</small>
 <details id="build"><summary>{{build}}</summary>
 <!--if app--><a href="{{sourceUrl}}" download>{{source}}</a><!--end-->
@@ -448,6 +456,35 @@ footer .brand svg{width:32px;height:32px}
     if(event.clientX<bounds.left || event.clientX>bounds.right ||
        event.clientY<bounds.top || event.clientY>bounds.bottom)install.close();
   });
+  <!--if publicRelease-->
+  // The guide is a real, shareable page. Keep the GitHub link native, even
+  // without JavaScript or Web Analytics. Never start a download on page load.
+  const home=new URL($('link[rel="canonical"]').href).pathname;
+  const guide=home+'install';
+  function showGuide() {
+    const visible=location.pathname===guide;
+    $('#install-brief').hidden=visible;
+    $('#install-steps').hidden=!visible;
+    if(visible&&!install.open)install.showModal();
+    if(!visible&&install.open)install.close();
+  }
+  install.querySelector('a.btn[download]').addEventListener('click',event=>{
+    if(event.defaultPrevented||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||
+       event.button!==0||location.pathname===guide)return;
+    history.pushState({fromDownload:true},'',guide);
+    showGuide();
+  });
+  addEventListener('popstate',showGuide);
+  install.addEventListener('close',()=>{
+    if(location.pathname!==guide)return;
+    if(history.state?.fromDownload)history.back();
+    else {
+      history.replaceState(null,'',home);
+      showGuide();
+    }
+  });
+  if(location.pathname===guide)showGuide();
+  <!--end-->
   const clamp = (x,a,b) => Math.max(a,Math.min(b,x));
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   const point = (svg,event) => new DOMPoint(event.clientX,event.clientY).matrixTransform(svg.getScreenCTM().inverse());

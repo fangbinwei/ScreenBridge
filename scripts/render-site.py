@@ -29,7 +29,7 @@ def read_messages(lang, required):
 
 def render(template, lang, messages, root, base, repository, tag, downloads, version):
     other = next(code for code in LANGUAGES if code != lang)
-    sections = {'app': bool(downloads or tag), 'repo': bool(repository),
+    sections = {'app': bool(downloads or tag), 'repo': bool(repository), 'publicRelease': bool(base and tag),
                 'release': bool(tag), 'sourceOnly': bool(repository and not tag)}
     def section(match):
         return match[2] if sections[match[1]] else ''
@@ -128,10 +128,20 @@ def main():
             if not (args.output / archive).is_file():
                 parser.error('Missing ' + archive)
     for lang, page in [('en', 'index.html'), ('zh-Hans', 'playground.html')]:
-        for root, path in [('', args.output / page), ('../', args.output / lang / 'index.html')]:
+        localized = args.output / lang / 'index.html'
+        for root, path in [('', args.output / page), ('../', localized)]:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(render(template, lang, catalogs[lang], root, base, repository,
                                    args.release, args.downloads, version), encoding='utf-8')
+        # Pages serves install.html at /<language>/install. A direct visit or
+        # reload opens the guide without requesting a second download.
+        guide = args.output / lang / 'install.html'
+        if base and args.release:
+            content = localized.read_text(encoding='utf-8').replace(
+                '<head>', '<head>\n<meta name="robots" content="noindex">', 1)
+            guide.write_text(content, encoding='utf-8')
+        else:
+            guide.unlink(missing_ok=True)
     if base:
         paths = ''.join(f'<url><loc>{html.escape(base)}{lang}/</loc></url>' for lang in LANGUAGES)
         (args.output / 'sitemap.xml').write_text(
