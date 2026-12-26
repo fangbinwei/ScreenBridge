@@ -1,0 +1,88 @@
+"""Exercise the bilingual renderer without network access or a macOS build."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from xml.etree import ElementTree
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = (ROOT / 'VERSION').read_text().splitlines()[0]
+BASE = 'https://example.org/tools/'
+REPO = 'example/ScreenBridge'
+
+
+class WebsiteTests(unittest.TestCase):
+    def setUp(self):
+        work = tempfile.TemporaryDirectory()
+        self.addCleanup(work.cleanup)
+        self.out = Path(work.name)
+
+    def render(self, *args, fails=False):
+        command = [sys.executable, str(ROOT / 'scripts/render-site.py'), '--output', str(self.out), *args]
+        result = subprocess.run(command, capture_output=True, text=True)
+        self.assertEqual(result.returncode != 0, fails, result.stderr)
+        if fails:
+            return
+        for name, lang in [('index.html', 'en'), ('en/index.html', 'en'),
+                           ('playground.html', 'zh-Hans'), ('zh-Hans/index.html', 'zh-Hans')]:
+            page = (self.out / name).read_text(encoding='utf-8')
+            self.assertIn(f'<html lang="{lang}">', page)
+            self.assertNotIn('{{', page)
+            self.assertNotIn('<!--if ', page)
+            self.assertEqual(page.count('aria-haspopup="dialog" aria-controls="get"'), 2)
+            self.assertLess(page.index('<main>'), page.index('<h1>'))
+            self.assertLess(page.index('</main>'), page.index('<footer'))
+
+    def read(self, name='index.html'):
+        return (self.out / name).read_text(encoding='utf-8')
+
+    def test_preview(self):
+        self.render()
+        self.assertIn('noindex', self.read())
+        self.assertNotIn('.zip"', self.read())
+        self.assertIn('href="../en/index.html"', self.read('zh-Hans/index.html'))
+
+    def test_local_packages(self):
+        self.render('--downloads', fails=True)
+        for name in ('ScreenBridge.zip', 'ScreenBridge-source.zip'):
+            (self.out / name).touch()
+        self.render('--downloads')
+        self.assertIn('href="ScreenBridge.zip"', self.read())
+        self.assertIn('href="../ScreenBridge-source.zip"', self.read('en/index.html'))
+
+    def test_source_only(self):
+        self.render('--repository', REPO, '--base-url', BASE)
+        self.assertIn('href="https://github.com/example/ScreenBridge"', self.read())
+        self.assertNotIn('releases/download', self.read())
+        self.assertNotIn('downloadUrl', self.read())
+
+    def test_pages(self):
+        self.render('--repository', REPO, '--release', 'v' + VERSION, '--base-url', BASE)
+        asset = f'https://github.com/{REPO}/releases/download/v{VERSION}/'
+        for lang, other in [('en', 'zh-Hans'), ('zh-Hans', 'en')]:
+            page = self.read(lang + '/index.html')
+            self.assertNotIn('noindex', page)
+            self.assertIn(f'rel="canonical" href="{BASE}{lang}/"', page)
+            self.assertIn(f'hreflang="{other}" href="{BASE}{other}/"', page)
+            self.assertIn(f'href="../{other}/"', page)
+            for name in (f'ScreenBridge-{VERSION}-universal.zip', f'ScreenBridge-{VERSION}-source.zip', 'SHA256SUMS'):
+                self.assertIn(f'href="{asset}{name}"', page)
+            schema = json.loads(page.split('application/ld+json">')[1].split('</script>')[0])
+            self.assertEqual(schema['softwareVersion'], VERSION)
+        self.assertIn(BASE + 'sitemap.xml', self.read('robots.txt'))
+        urls = ElementTree.fromstring(self.read('sitemap.xml'))
+        self.assertEqual([row[0].text for row in urls], [BASE + 'en/', BASE + 'zh-Hans/'])
+        self.assertFalse(list(self.out.rglob('*.zip')))
+
+    def test_invalid_inputs(self):
+        for args in [('--repository', '../example'), ('--release', 'v'+VERSION),
+                     ('--repository', REPO, '--release', 'v0.0'),
+                     ('--downloads', '--repository', REPO), ('--base-url', 'http://example.org'),
+                     ('--base-url', 'https://test@example.org/')]:
+            self.render(*args, fails=True)
+
+
+if __name__ == '__main__':
+    unittest.main()

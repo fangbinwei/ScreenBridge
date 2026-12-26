@@ -1,23 +1,51 @@
 #!/bin/bash
-# Package the local build and its source alongside the static demo.
+# Both ZIPs must describe the same clean checkout. For a public Pages site use
+# scripts/render-site.py --repository OWNER/REPO --release vX.Y.Z instead.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 app=dist/ScreenBridge.app
 out=dist/site
-files=(LICENSE NOTICE README.md README.zh-CN.md CHANGELOG.md docs/localization.md Package.swift Resources Sources Tests/BridgeCoreTests Tests/ScreenBridgeTests Tests/LiveChecks/*.swift Tests/LiveChecks/*.c Tests/LiveChecks/README.md scripts site)
-if [[ -n "$(git status --porcelain --untracked-files=all -- "${files[@]}")" ]]; then
-    echo 'Commit source changes first. 源码中还有未提交的改动，下载包将与当前提交不符。' >&2
+commit=$(git rev-parse --verify HEAD)
+check_tree() {
+    local status
+    status=$(git status --porcelain --untracked-files=all)
+    if [[ -n $status || $(git rev-parse HEAD) != "$commit" ]]; then
+        echo 'Commit source changes first. 请先提交源码改动，确保安装包与源码一致。' >&2
+        exit 1
+    fi
+}
+check_tree
+version=$(sed -n '1p' VERSION)
+build=$(sed -n '2p' VERSION)
+verify() {
+    local bundle="$1" info="$1/Contents/Info.plist"
+    codesign --verify --deep --strict "$bundle"
+    if [[ $(/usr/libexec/PlistBuddy -c 'Print :ScreenBridgeCommit' "$info") != "$commit" ||
+          $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info") != "$version" ||
+          $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$info") != "$build" ]]; then
+        echo 'Stale build. Run bash scripts/build-app.sh --universal for this commit.' >&2
+        exit 1
+    fi
+    lipo -verify_arch x86_64 arm64 "$bundle/Contents/MacOS/ScreenBridge"
+    cmp LICENSE "$bundle/Contents/Resources/LICENSE"
+    cmp NOTICE "$bundle/Contents/Resources/NOTICE"
+}
+verify "$app"
+stage=$(mktemp -d dist/.site.XXXXXXXX)
+trap 'rm -rf "$stage"' EXIT
+mkdir "$stage/site"
+ditto -c -k --norsrc --noextattr --keepParent "$app" "$stage/site/ScreenBridge.zip"
+unzip -q "$stage/site/ScreenBridge.zip" -d "$stage"
+verify "$stage/ScreenBridge.app"
+git archive --format=zip --prefix=ScreenBridge/ -o "$stage/site/ScreenBridge-source.zip" "$commit" -- \
+    .gitignore LICENSE NOTICE README.md README.zh-CN.md CHANGELOG.md CONTRIBUTING.md SECURITY.md \
+    VERSION docs/localization.md docs/releasing.md docs/assets Package.swift Resources Sources \
+    Tests/BridgeCoreTests Tests/ScreenBridgeTests Tests/LiveChecks/*.swift Tests/LiveChecks/*.c Tests/LiveChecks/README.md scripts site
+python3 scripts/render-site.py --output "$stage/site" --downloads "$@"
+check_tree
+if [[ -e $out ]]; then mv "$out" "$stage/old"; fi
+if ! mv "$stage/site" "$out"; then
+    if [[ -d $stage/old ]]; then mv "$stage/old" "$out"; fi
     exit 1
 fi
-codesign --verify --deep --strict "$app"
-mkdir -p "$out"
-# A plain unzip must not leave AppleDouble files in the sealed bundle.
-stage=$(mktemp -d "${TMPDIR:-/tmp}/ScreenBridge-site.XXXXXX")
-trap 'rm -rf "$stage"' EXIT
-ditto -c -k --norsrc --noextattr --keepParent "$app" "$stage/ScreenBridge.zip"
-unzip -q "$stage/ScreenBridge.zip" -d "$stage"
-codesign --verify --deep --strict "$stage/ScreenBridge.app"
-mv "$stage/ScreenBridge.zip" "$out/ScreenBridge.zip"
-git archive --format=zip --prefix=ScreenBridge/ -o "$out/ScreenBridge-source.zip" HEAD -- "${files[@]}"
-python3 scripts/render-site.py --output "$out" --downloads "$@"
 echo "$out/index.html"

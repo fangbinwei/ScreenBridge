@@ -2,10 +2,15 @@
 
 [English README](README.md) · [中文说明](README.zh-CN.md)
 
-## Unreleased · 尚未发布
+## 0.5.0 · Unreleased · 尚未发布
 
 - The app follows your Mac’s preferred languages. English and Simplified Chinese are available in the app, on the website and in the README.
 - 应用跟随 Mac 的语言偏好。设置、菜单栏、对齐提示、官网与 README 均已支持简体中文和英文。
+
+- Watch a three-step calibration demo, and get tips when you first open Displays for a new setup.
+- 新接入的显示器首次打开「跨屏」时会提示如何拖动。可随时观看分步校准演示。
+- Build for the current Mac with Command Line Tools or for both architectures with full Xcode. Installation now keeps the previous copy until macOS accepts the launch request.
+- 命令行工具可构建本机版本，完整 Xcode 可构建通用版。安装时保留旧版，直到系统接受启动请求。
 
 ## Release highlights
 

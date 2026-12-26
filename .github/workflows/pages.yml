@@ -1,0 +1,51 @@
+name: Cloudflare Pages
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: screenbridge-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: cloudflare-pages
+    env:
+      PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+      BASE_URL: ${{ vars.PUBLIC_SITE_URL }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Require the latest published release and both downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -n "$PROJECT" && test -n "$BASE_URL" || { echo "Missing Pages configuration"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/release.json"
+          version=${GITHUB_REF_NAME#v}
+          jq -e --arg tag "$GITHUB_REF_NAME" --arg version "$version" '
+            .tag_name == $tag and
+            ([.assets[] | select(.state == "uploaded" and .size > 0) | .name] |
+              contains(["ScreenBridge-\($version)-universal.zip", "ScreenBridge-\($version)-source.zip", "SHA256SUMS"]))
+          ' "$RUNNER_TEMP/release.json"
+      - name: Render only the static pages
+        run: |
+          python3 scripts/render-site.py --repository "$GITHUB_REPOSITORY" --release "$GITHUB_REF_NAME" \
+            --base-url "$BASE_URL" --output dist/pages
+      - name: Install Wrangler
+        run: npm install --prefix "$RUNNER_TEMP/tools" --no-audit --no-fund --ignore-scripts wrangler@4.177.0
+      - name: Upload to the production branch
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" || exit 1
+          "$RUNNER_TEMP/tools/node_modules/.bin/wrangler" pages deploy dist/pages \
+            --project-name "$PROJECT" --branch main --commit-hash "$GITHUB_SHA"

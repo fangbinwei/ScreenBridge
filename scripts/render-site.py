@@ -4,7 +4,7 @@ import html
 import json
 import re
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 SITE = Path(__file__).resolve().parents[1] / 'site'
 LANGUAGES = {'en': 'English', 'zh-Hans': '简体中文'}
@@ -26,16 +26,46 @@ def read_messages(lang, required):
     return messages
 
 
-def render(template, lang, messages, root, base):
+def render(template, lang, messages, root, base, repository, tag, downloads, version):
     other = next(code for code in LANGUAGES if code != lang)
-    data = dict(messages, lang=lang, other=other, root=root, language=LANGUAGES[other])
+    sections = {'app': bool(downloads or tag), 'repo': bool(repository),
+                'release': bool(tag), 'sourceOnly': bool(repository and not tag)}
+    def section(match):
+        return match[2] if sections[match[1]] else ''
+    template = re.sub(r'<!--if (\w+)-->(.*?)<!--end-->', section, template, flags=re.S)
+    data = dict(messages, lang=lang, other=other, root=root, language=LANGUAGES[other],
+                languageUrl=root + other + ('/' if base else '/index.html'),
+                version=version, repository=repository)
+    if tag:
+        assets = f'{repository}/releases/download/{tag}/'
+        data.update(appUrl=assets + f'ScreenBridge-{version}-universal.zip',
+                    sourceUrl=assets + f'ScreenBridge-{version}-source.zip',
+                    notesUrl=f'{repository}/releases/tag/{tag}', checksumsUrl=assets + 'SHA256SUMS')
+    elif downloads:
+        data.update(appUrl=root + 'ScreenBridge.zip', sourceUrl=root + 'ScreenBridge-source.zip')
+    else:
+        data['download'] = messages['instructions']
     prefix = html.escape(base) if base else root
     suffix = '' if base else 'index.html'
-    links = [f'<link rel="canonical" href="{prefix}{lang}/{suffix}">']
+    canonical = f'{prefix}{lang}/{suffix}'
+    links = [f'<link rel="canonical" href="{canonical}">']
     for code in LANGUAGES:
         links.append(f'<link rel="alternate" hreflang="{code}" href="{prefix}{code}/{suffix}">')
     if not base:
         links.append('<meta name="robots" content="noindex">')
+    else:
+        links.extend(['<meta property="og:type" content="website">',
+                      f'<meta property="og:url" content="{canonical}">',
+                      f'<meta property="og:title" content="{html.escape(data["title"])}">',
+                      f'<meta property="og:description" content="{html.escape(data["description"])}">'])
+        product = {'@context': 'https://schema.org', '@type': 'SoftwareApplication',
+                   'name': 'ScreenBridge', 'applicationCategory': 'UtilitiesApplication',
+                   'operatingSystem': 'macOS 13+', 'inLanguage': lang, 'url': base + lang + '/',
+                   'description': data['description']}
+        if sections['app']:
+            product.update(softwareVersion=version, downloadUrl=urljoin(base + lang + '/', data['appUrl']))
+        schema = json.dumps(product, ensure_ascii=False).replace('<', r'\u003c')
+        links.append(f'<script type="application/ld+json">{schema}</script>')
 
     def substitute(match):
         js, key = match.groups()
@@ -55,30 +85,51 @@ def render(template, lang, messages, root, base):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, default=Path('dist/preview'))
-    parser.add_argument('--downloads', action='store_true', help='Link the two archives in the output folder')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--downloads', action='store_true', help='Link the two archives in the output folder')
+    mode.add_argument('--repository', metavar='OWNER/REPO', help='Link to GitHub from a static host')
+    parser.add_argument('--release', metavar='vX.Y.Z', help='Link to a published GitHub release')
     parser.add_argument('--base-url', default='', help='Public HTTPS site root including any path prefix')
     args = parser.parse_args()
     base = args.base_url
     if base:
         url = urlsplit(base)
-        if url.scheme != 'https' or not url.netloc or url.query or url.fragment:
-            parser.error('Expected an absolute HTTPS base URL without query or fragment')
+        if (url.scheme != 'https' or not url.hostname or url.username is not None or url.query
+                or url.fragment or any(c.isspace() for c in base) or '\\' in base):
+            parser.error('Expected an absolute HTTPS base URL without credentials, query or fragment')
         base = base.rstrip('/') + '/'
+    version = (SITE.parent / 'VERSION').read_text(encoding='utf-8').splitlines()[0]
+    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
+        parser.error('Invalid VERSION')
+    repository = ''
+    if args.repository:
+        if not re.fullmatch(r'[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9_.-]*', args.repository):
+            parser.error('Expected a GitHub repository in OWNER/REPO format')
+        repository = 'https://github.com/' + args.repository
+    if args.release is not None and (not repository or args.release != 'v' + version):
+        parser.error('--release requires --repository and the tag matching VERSION')
     template = (SITE / 'template.html').read_text(encoding='utf-8')
-    required = {key for _, key in TOKEN.findall(template)} - {'lang', 'other', 'root', 'language', 'metadata'}
+    generated = {'lang', 'other', 'root', 'language', 'metadata', 'languageUrl', 'repository',
+                 'version', 'sourceUrl', 'appUrl', 'notesUrl', 'checksumsUrl'}
+    required = {key for _, key in TOKEN.findall(template)} - generated
     catalogs = {lang: read_messages(lang, required | {'instructions'}) for lang in LANGUAGES}
     if args.downloads:
         for archive in ('ScreenBridge.zip', 'ScreenBridge-source.zip'):
             if not (args.output / archive).is_file():
                 parser.error('Missing ' + archive)
-    else:
-        template = re.sub(r'^.*href="{{root}}ScreenBridge.*? download>.*\n', '', template, flags=re.M)
-        template = template.replace('{{download}}', '{{instructions}}')
-    # Keep the previous Chinese playground URL working alongside the default English page.
     for lang, page in [('en', 'index.html'), ('zh-Hans', 'playground.html')]:
         for root, path in [('', args.output / page), ('../', args.output / lang / 'index.html')]:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(render(template, lang, catalogs[lang], root, base), encoding='utf-8')
+            path.write_text(render(template, lang, catalogs[lang], root, base, repository,
+                                   args.release, args.downloads, version), encoding='utf-8')
+    if base:
+        paths = ''.join(f'<url><loc>{html.escape(base)}{lang}/</loc></url>' for lang in LANGUAGES)
+        (args.output / 'sitemap.xml').write_text(
+            f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{paths}</urlset>\n', encoding='utf-8')
+        (args.output / 'robots.txt').write_text(f'User-agent: *\nAllow: /\nSitemap: {base}sitemap.xml\n', encoding='utf-8')
+    else:
+        for name in ('sitemap.xml', 'robots.txt'):
+            (args.output / name).unlink(missing_ok=True)
 
 
 if __name__ == '__main__':

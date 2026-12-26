@@ -1,7 +1,7 @@
 {
   "layoutTitle": "Match the layout[br]to [mark]your desk.[/mark]",
   "cornerTitle": "Get your [mark]hot corners[/mark] back.",
-  "buildInstructions": "Quit ScreenBridge if it’s running. In Terminal, switch to the project folder and run {command}. You’ll find the app in {folder}.",
+  "buildInstructions": "Install the Xcode Command Line Tools with Swift 6.2 or later. Quit ScreenBridge. In Terminal, switch to the source folder and run {command}. The app will be in {folder}.",
   "title": "ScreenBridge for Mac — Keep Your Pointer Aligned Across Displays",
   "description": "Stop your pointer from jumping between Mac displays. Match the layout to your desk and keep using hot corners next to another screen.",
   "nav": "Main navigation",
@@ -36,8 +36,8 @@
   "close": "Close",
   "install": "Install ScreenBridge",
   "app": "Download ScreenBridge",
-  "signing": "This test build is signed locally and hasn’t been notarized by Apple.",
-  "installHelp": "Drag ScreenBridge.app to your Applications folder and open it. Grant access in System Settings → Privacy & Security → Accessibility. Turn on ScreenBridge in General, then try moving the pointer between displays.",
+  "signing": "This build hasn’t been notarized by Apple. macOS may block it on first launch. Only open software you trust.",
+  "installHelp": "Move ScreenBridge.app to Applications and open it. Grant Accessibility access so it can reposition the pointer, then turn on ScreenBridge in General.",
   "build": "Build from source",
   "source": "Download source code",
   "rightLevel": "On the right display, level with the starting point",
@@ -50,5 +50,9 @@
   "aligned": "Aligned",
   "approach": "Moving toward the top-right corner…",
   "slips": "The pointer slips past the corner onto the next screen.",
-  "instructions": "Installation"
+  "instructions": "Installation",
+  "platform": "macOS 13 or later · Apple silicon and Intel",
+  "viewSource": "View on GitHub",
+  "notes": "Release notes",
+  "privacy": "The app works offline. It does not record keystrokes or pointer paths. macOS handles file and window drags."
 }

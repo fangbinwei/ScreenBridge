@@ -1,7 +1,7 @@
 {
   "layoutTitle": "桌上怎么摆，[br]图里就[mark]怎么放。[/mark]",
   "cornerTitle": "被挡住的触发角，[br][mark]又能用了。[/mark]",
-  "buildInstructions": "在终端进入源码目录，退出正在运行的 ScreenBridge，运行 {command}。构建完成后，在 {folder} 目录里找到应用。",
+  "buildInstructions": "安装包含 Swift 6.2 或更高版本的 Xcode 命令行工具，退出 ScreenBridge。在终端进入源码目录，运行 {command}，即可在 {folder} 目录里找到应用。",
   "title": "ScreenBridge · 两块屏幕，就像一块。",
   "description": "让鼠标在两块屏幕之间顺着手势移动。试着跨过屏缝、摆放显示器，或触发主屏角落。",
   "nav": "页面导航",
@@ -36,8 +36,8 @@
   "close": "关闭",
   "install": "安装 ScreenBridge",
   "app": "下载 ScreenBridge",
-  "signing": "本地测试包使用本机签名，未经 Apple 公证。",
-  "installHelp": "将 ScreenBridge.app 拖到「应用程序」后打开。按提示授予辅助功能权限，在「通用」里启用 ScreenBridge，再试着把鼠标移到另一块屏幕。",
+  "signing": "此版本未经 Apple 公证，macOS 可能会阻止首次打开。请确认来源可信后再使用。",
+  "installHelp": "把 ScreenBridge.app 拖到「应用程序」并打开。授予辅助功能权限，让它能调整指针位置，然后在「通用」里启用 ScreenBridge。",
   "build": "从源码构建",
   "source": "下载源码",
   "rightLevel": "右屏，指针沿直线移动",
@@ -50,5 +50,9 @@
   "aligned": "已对齐",
   "approach": "鼠标正移向主屏右上角…",
   "slips": "指针经过右上角，滑进了旁边的屏幕。",
-  "instructions": "安装说明"
+  "instructions": "安装说明",
+  "platform": "macOS 13 及以上版本 · 支持 Apple 芯片和 Intel Mac",
+  "viewSource": "在 GitHub 查看源码",
+  "notes": "更新日志",
+  "privacy": "应用离线运行，不记录按键或指针轨迹。拖动文件或窗口时，仍由 macOS 处理。"
 }

@@ -2,7 +2,11 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-ScreenBridge is a Mac menu bar app that keeps your pointer on course as you move between displays. It also lets you use hot corners along the edge where two displays meet.
+**Move between Mac displays as if they were one.** ScreenBridge is a menu bar app that keeps the pointer on a straight path across displays of different sizes and makes hot corners easier to reach.
+
+![The pointer drops at the seam by default and travels straight across with ScreenBridge.](docs/assets/crossing.gif)
+
+[Install](#install) · [Build from source](#build-from-source) · [Contribute](CONTRIBUTING.md) · [Report a security issue](SECURITY.md)
 
 ## Why does my pointer jump up or down when I move between screens?
 
@@ -21,13 +25,17 @@ Click the curved left arrow (**Undo Last Change**) to undo one adjustment. Click
 
 ScreenBridge runs on **macOS 13 or later** on Apple silicon and Intel Macs. It follows your Mac’s preferred languages and supports English and Simplified Chinese. You can set a language just for ScreenBridge in **System Settings → General → Language & Region → Applications**, then reopen the app.
 
-If you have a test build, unzip it and move `ScreenBridge.app` to Applications before granting access. Local builds are signed locally and haven’t been notarized by Apple. You can also [build from source](#build-from-source).
+Download the universal ZIP from this repository’s **Releases** page when available, or [build from source](#build-from-source). The test builds are signed locally and haven’t been notarized by Apple. macOS may block them on first launch. Only run a build you trust. Unzip it and move `ScreenBridge.app` to Applications before granting access.
+
+**Updates.** Subscribe to Releases on GitHub for notifications. The app works offline and doesn’t check for updates. Quit ScreenBridge before replacing your copy.
 
 ScreenBridge needs **Privacy & Security → Accessibility** access to track and reposition the pointer. If access looks enabled but the app still asks for it after a rebuild, quit ScreenBridge, remove the old entry from Accessibility, then add and enable the copy you actually use. Reopen it and turn on **Enable ScreenBridge**.
 
 Closing Settings leaves the app running. If you hide its menu bar icon, open ScreenBridge from Spotlight. It remembers whether you left it on. It doesn’t add itself to your login items.
 
 ## Fine-tune your displays
+
+![Display settings for a laptop, a main display and a portrait display.](docs/assets/displays-en.png)
 
 - **Check the path.** Drag the arrow in the diagram to preview a crossing. The first time you open **Displays** for a new setup, click **Watch Calibration Demo** below the diagram. After you adjust the layout or close Settings, you can replay it from **How to Calibrate…**, or turn on **Show alignment guides** to check the actual screens. If all the lines are off by the same amount, move the display a little. If only the outer lines drift apart, check the diagonal size under **Displays → Display Sizes**. Pointer alignment is on by default when the display sizes are reliable. Otherwise, enter the sizes and turn on **Align the pointer across displays**.
 - **Move a display.** Drag a side-by-side display up or down, or a stacked display left or right. The main display stays put. Displays attached farther along the same chain may move together. Hold Option to skip snapping to edges and centers. Press Esc to cancel a drag.
@@ -53,14 +61,15 @@ If a display change temporarily makes protection unavailable, ScreenBridge pause
 
 ## Build from source
 
-Use Swift 5.9 or later with the Xcode command line tools. There are no third-party dependencies. Run these commands from the project root. Quit the running app before replacing it.
+Use Swift 6.2 or later. The app has no third-party dependencies. With full Xcode selected, the default build targets Apple silicon and Intel. With only the Command Line Tools, it builds for your Mac. You can also request `--native` or require both architectures with `--universal`. From the project root, run
 
 ```sh
 swift run MappingChecks
-swift test
 bash scripts/build-app.sh
 open dist/ScreenBridge.app
 ```
+
+For the full test suite, select full Xcode and run `swift test`.
 
 The build uses the local ScreenBridge Local Signing identity if available, otherwise an ad hoc signature. Set `SCREENBRIDGE_SIGN_IDENTITY` to select a different identity. Use `bash scripts/build-app.sh --install` to replace the copy in Applications and launch it.
 
@@ -68,10 +77,10 @@ To inspect the current layout without changing it, run `dist/ScreenBridge.app/Co
 
 ### Preview the website
 
-Run `python3 scripts/render-site.py` and open `dist/preview/index.html`. In a clean Git checkout, build the app and run `bash scripts/build-site.sh` for the complete site in `dist/site/` with the app and a source archive of the current commit. Both commands generate local files only.
+Run `python3 scripts/render-site.py` and open `dist/preview/index.html`. In a clean Git checkout with full Xcode, run `bash scripts/build-app.sh --universal` followed by `bash scripts/build-site.sh` for the complete site in `dist/site/` with the app and a source archive of the current commit. Both commands generate local files only.
 
 ### Contributing
 
 `Sources/BridgeCore` handles display geometry, routing and undo. `Sources/ScreenBridge` contains the menu bar app, settings, display transactions and pointer tracking. `Sources/PointerTransport` provides the IOKit bridge. Mapping checks and unit tests use simulated layouts. They can’t tell you how a physical mouse feels on a specific desk.
 
-[Change history](CHANGELOG.md) · [Localization guide](docs/localization.md) · [Apache License 2.0](LICENSE) · [NOTICE](NOTICE)
+[Release guide](docs/releasing.md) · [Change history](CHANGELOG.md) · [Localization guide](docs/localization.md) · [Apache License 2.0](LICENSE) · [NOTICE](NOTICE)

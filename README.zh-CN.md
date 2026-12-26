@@ -2,7 +2,11 @@
 
 [English](README.md) · **简体中文**
 
-ScreenBridge 是一款 Mac 菜单栏工具。它让鼠标在不同屏幕之间沿直线移动，也让被邻屏挡住的触发角重新可用。
+**两块屏幕，就像一块。** ScreenBridge 是一款 Mac 菜单栏工具。即使屏幕尺寸和缩放比例不同，鼠标也能顺着原来的方向滑过去，被邻屏挡住的触发角也能照常用。
+
+![系统默认情况下，指针跨屏时向下跳。开启 ScreenBridge 后，指针沿直线移动。](docs/assets/crossing.gif)
+
+[安装](#安装) · [从源码构建](#从源码构建) · [参与贡献](CONTRIBUTING.md) · [报告安全问题](SECURITY.md)
 
 ## 鼠标跨屏时，为什么会突然跳一下？
 
@@ -21,7 +25,9 @@ ScreenBridge 是一款 Mac 菜单栏工具。它让鼠标在不同屏幕之间�
 
 支持 **macOS 13 及以上版本**，兼容 Apple 芯片和 Intel Mac。应用跟随系统语言，提供简体中文和英文。想单独设置 ScreenBridge 的语言，可在「系统设置 → 通用 → 语言与地区 → 应用程序」中更改，然后重新打开应用。
 
-如果下载了测试包，先解压，把 `ScreenBridge.app` 拖到「应用程序」，再授予权限。本地测试包使用本机签名，未经 Apple 公证。也可以[从源码构建](#从源码构建)。
+版本发布后，可从本仓库的 **Releases** 页面下载通用版 ZIP，也可以[从源码构建](#从源码构建)。测试包使用本地签名，未经 Apple 公证，macOS 可能会阻止首次打开。请确认来源可信后再使用。解压后，先把 `ScreenBridge.app` 拖到「应用程序」，再授予权限。
+
+**获取更新**　在 GitHub 上订阅本仓库的 Releases 即可收到发版通知。ScreenBridge 离线运行，不会自动检查更新。替换旧版前请先退出应用。
 
 ScreenBridge 需要「隐私与安全性 → 辅助功能」权限才能监听鼠标并移动指针。如果更新后开关已经打开却仍提示未授权，先退出应用，在「辅助功能」里移除旧条目，重新添加你实际使用的那份应用并允许访问。重新打开应用，开启「启用 ScreenBridge」。
 
@@ -37,6 +43,8 @@ ScreenBridge 需要「隐私与安全性 → 辅助功能」权限才能监听�
 程序根据 macOS 排列识别共享边缘：鼠标可以自然从 A 到 B、再从 B 到 C；不会越过 B 直接从 A 传送到 C。不相接或仅角点接触的屏幕没有直接跨屏入口。镜像显示不参与校正。
 
 ## 跨屏位置校正和校准
+
+![「跨屏」设置中的笔记本、主屏与竖屏排列示例](docs/assets/displays-zh-Hans.png)
 
 「设置 › 跨屏」顶部是一张按真实尺寸（毫米）画的示意图，实时反映下面的设置：
 
@@ -79,14 +87,15 @@ ScreenBridge 需要「隐私与安全性 → 辅助功能」权限才能监听�
 
 ## 从源码构建
 
-需要 Swift 5.9 或更高版本和 Xcode 命令行工具，无第三方依赖。在项目根目录运行以下命令，覆盖正在使用的版本前请先退出应用。
+请使用 Swift 6.2 或更高版本，应用无第三方依赖。选用完整 Xcode 时，默认构建兼容 Apple 芯片和 Intel Mac 的通用版本。仅安装命令行工具时默认构建本机版本。也可以指定 `--native` 构建本机版本，或指定 `--universal` 要求构建通用版本。在项目根目录运行以下命令。
 
 ```sh
 swift run MappingChecks
-swift test
 bash scripts/build-app.sh
 open dist/ScreenBridge.app
 ```
+
+运行完整单元测试需要选用完整 Xcode，然后执行 `swift test`。
 
 脚本优先使用本机的 ScreenBridge Local Signing 证书，找不到时使用临时签名。也可通过 `SCREENBRIDGE_SIGN_IDENTITY` 指定签名身份。运行 `bash scripts/build-app.sh --install` 会替换「应用程序」里的版本并启动。配置保存在 `local.screenbridge.app` 偏好设置域。
 
@@ -94,7 +103,7 @@ open dist/ScreenBridge.app
 
 ### 本地预览官网
 
-运行 `python3 scripts/render-site.py`，打开 `dist/preview/zh-Hans/index.html`。如果需要下载包，在干净的 Git 工作区构建应用后运行 `bash scripts/build-site.sh`。生成的 `dist/site/` 包含双语官网、应用压缩包和当前提交的源码压缩包。两种方式都只生成本地文件。
+运行 `python3 scripts/render-site.py`，打开 `dist/preview/zh-Hans/index.html`。如果需要下载包，在干净的 Git 工作区中选用完整 Xcode，先运行 `bash scripts/build-app.sh --universal`，再运行 `bash scripts/build-site.sh`。生成的 `dist/site/` 包含双语官网、应用压缩包和当前提交的源码压缩包。两种方式都只生成本地文件。
 
 ## 代码结构
 
@@ -113,4 +122,4 @@ open dist/ScreenBridge.app
 - `Tests/BridgeCoreTests`：179 项坐标、多屏路由、排列、事件顺序和触发角检查，无需 XCTest。
 - `Tests/ScreenBridgeTests` 使用模拟显示器和独立偏好设置，覆盖尺寸变化、延迟提交、中断恢复、边界输入和触发角，不写入系统排列。
 
-[更新记录](CHANGELOG.md) · [本地化指南](docs/localization.md) · [Apache License 2.0](LICENSE) · [NOTICE](NOTICE)
+[发布指南](docs/releasing.md) · [更新记录](CHANGELOG.md) · [本地化指南](docs/localization.md) · [Apache License 2.0](LICENSE) · [NOTICE](NOTICE)

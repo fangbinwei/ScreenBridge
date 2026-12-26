@@ -78,10 +78,11 @@ dialog::backdrop{background:#12172966;backdrop-filter:blur(4px)}
 dialog h2{font-size:26px;padding-right:34px}
 dialog .close{position:absolute;top:15px;right:15px;width:40px;height:40px;border-radius:50%;font:26px/1 system-ui}
 dialog .close:hover{background:#0001}
-dialog .btn{margin:22px 0 16px;padding:13px}
+dialog .btn{margin:14px 0;padding:13px}
 dialog p{margin-top:16px;color:var(--soft);font-size:15px}
-dialog small{display:block;color:var(--soft)}
+dialog small{display:block;margin-top:10px;color:var(--soft)}
 dialog a:not(.btn),footer button{text-decoration:underline;text-underline-offset:4px}
+footer .repo{margin-left:clamp(12px,3vw,35px)}
 footer button{margin-left:auto;margin-right:clamp(12px,3vw,35px)}
 footer button:hover{color:var(--blue)}
 #offset{width:68px;background:white;border:2px solid var(--ink);border-radius:8px;text-align:center;font:inherit;font-variant-numeric:tabular-nums;padding:5px 0}
@@ -183,7 +184,7 @@ footer .brand svg{width:32px;height:32px}
 <rect x="2" y="3" width="31" height="23" rx="5" fill="#315ce9"/><path d="M14 26v5h-4 14-4v-5" fill="none" stroke-linecap="round"/>
 <rect x="18" y="14" width="25" height="19" rx="4" fill="#ffcf4c"/><path d="M25 37h11m-6-4v4" fill="none" stroke-linecap="round"/>
 </g>
-<path id="apple" fill="currentColor" d="M17.4 12.5c0-2 1.6-3.2 2.2-3.6a4.9 4.9 0 0 0-4.1-2.2c-1.7-.1-3 1-3.9 1s-2.2-1-3.7-1C5.3 6.8 3 9 3 12.6c0 2.5.9 4.8 2.1 6.6 1 1.5 2.1 3.2 3.7 3.1 1.5-.1 1.9-1 3.8-1 1.7 0 2.2.9 3.7.9s2.5-1.4 3.5-3c.7-1 1.1-2.1 1.3-2.6-1.1-.4-3.7-1.6-3.7-4.1ZM15 5.1c.8-1 1.4-2.3 1.3-3.6-1.2 0-2.7.8-3.6 1.8-.8.9-1.5 2.2-1.3 3.5 1.4.1 2.7-.7 3.6-1.7Z"/>
+<path id="download" d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
 <g id="pal" stroke-linejoin="round">
  <path d="M0 0 47 32 28 33 38 50 27 56 17 36 5 49Z" fill="#17191e" stroke="white" stroke-width="5"/>
  <ellipse cx="12" cy="22" rx="4" ry="6.6" fill="white"/><ellipse cx="22" cy="22" rx="4" ry="6.6" fill="white"/>
@@ -192,11 +193,12 @@ footer .brand svg{width:32px;height:32px}
 <path id="again" d="M4 10a8.5 8.5 0 1 1 .6 6M4 4v6h6" stroke="currentColor" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
 <path id="spark" d="M0-14 Q2-2 12 0 Q2 2 0 14 Q-2 2-12 0 Q-2-2 0-14Z" stroke="#17191e" stroke-width="2.7" fill="#ffcf4c"/>
 </defs></svg>
+<main>
 <div class="intro">
 <header class="wrap">
 <a class="brand" href="#top"><svg viewBox="0 0 46 40" aria-hidden="true"><use href="#brandmark"/></svg>ScreenBridge</a>
 <nav aria-label="{{nav}}"><a href="#cross">{{try}}</a><a href="#arrange">{{layout}}</a><a href="#corners">{{corners}}</a></nav>
-<div class="tools"><a class="lang" lang="{{other}}" hreflang="{{other}}" href="{{root}}{{other}}/index.html">{{language}}</a><button class="btn" aria-haspopup="dialog" aria-controls="get"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#apple"/></svg>{{download}}</button></div>
+<div class="tools"><a class="lang" lang="{{other}}" hreflang="{{other}}" href="{{languageUrl}}">{{language}}</a><button class="btn" aria-haspopup="dialog" aria-controls="get"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#download"/></svg>{{download}}</button></div>
 </header>
 <section class="hero" id="cross">
 <h1><span class="first">{{first}}</span><span class="tag">{{tag}}<svg viewBox="-9 -12 70 80" aria-hidden="true"><use href="#pal"/><path d="M-7 9l-10 2M-4-5l-7-9M9-6l3-9" fill="none" stroke="#17191e" stroke-width="4" stroke-linecap="round"/></svg></span><span class="dot">{{dot}}</span></h1>
@@ -317,7 +319,7 @@ footer .brand svg{width:32px;height:32px}
 </figure>
 </section>
 </div>
-<main class="wrap">
+<div class="wrap">
 <section class="detail" id="arrange">
 <div class="text">
 <h2>{{layoutTitle}}</h2>
@@ -394,19 +396,26 @@ footer .brand svg{width:32px;height:32px}
 <figcaption class="stats" id="corner-state" aria-live="polite">{{protected}}</figcaption>
 </figure>
 </section>
+</div>
 </main>
 <footer class="wrap">
 <a href="#top" class="brand"><svg viewBox="0 0 46 40" aria-hidden="true"><use href="#brandmark"/></svg>ScreenBridge</a>
+<!--if repo--><a class="repo" href="{{repository}}">GitHub</a><!--end-->
 <button aria-haspopup="dialog" aria-controls="get">{{download}}</button>
 <a href="#top">{{back}}</a>
 </footer>
 <dialog id="get" aria-labelledby="get-title">
 <form method="dialog"><button class="close" aria-label="{{close}}" autofocus>×</button></form>
 <h2 id="get-title">{{install}}</h2>
-<a class="btn" href="{{root}}ScreenBridge.zip" download>{{app}}</a><small>{{signing}}</small>
+<small>{{platform}}</small>
+<!--if app--><a class="btn" href="{{appUrl}}" download>{{app}} · {{version}}</a>
+<small>{{signing}}</small><!--end-->
+<!--if release--><small><a href="{{notesUrl}}">{{notes}}</a> · <a href="{{checksumsUrl}}">SHA-256</a></small><!--end-->
+<!--if sourceOnly--><a class="btn" href="{{repository}}">{{viewSource}}</a><!--end-->
 <p>{{installHelp}}</p>
+<small>{{privacy}}</small>
 <details id="build"><summary>{{build}}</summary>
-<a href="{{root}}ScreenBridge-source.zip" download>{{source}}</a>
+<!--if app--><a href="{{sourceUrl}}" download>{{source}}</a><!--end-->
 <p>{{buildInstructions}}</p></details>
 </dialog>
 <script>
