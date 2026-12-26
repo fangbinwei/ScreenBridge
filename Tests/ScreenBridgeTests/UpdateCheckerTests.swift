@@ -19,6 +19,7 @@ private final class FeedFixture: URLProtocol {
         let fixture = request.value(forHTTPHeaderField: "X-Fixture")!
         var url = request.url!
         var status = 200
+        var headers = [String: String]()
         var body = #"{"version":"1.10.0","url":"https://example.org/fake"}"#
         switch fixture {
         case "wrongHost": url = URL(string: "https://example.org/appcast.json")!
@@ -35,10 +36,14 @@ private final class FeedFixture: URLProtocol {
         case "beta": body = #"{"version":"1.2.0-beta.1"}"#
         case "empty": body = "{}"
         case "huge": body += String(repeating: " ", count: 4096)
+        case "declaredHuge": headers["Content-Length"] = "4097"
+        case "limit":
+            body += String(repeating: " ", count: 4096 - body.utf8.count)
+            headers["Content-Length"] = "4096"
         case "offline": client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return
         default: break
         }
-        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
+        let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
@@ -76,11 +81,13 @@ final class UpdateCheckerTests: XCTestCase {
     func testVersionOnlyFeedCannotSupplyDownloadURL() async throws {
         let latest = try await load("good")
         XCTAssertEqual(latest.number, "1.10.0")
+        let atLimit = try await load("limit")
+        XCTAssertEqual(atLimit, latest)
         XCTAssertEqual(latest.releaseURL.absoluteString, "https://github.com/fangbinwei/ScreenBridge/releases/tag/v1.10.0")
     }
 
     func testUnavailableOrInvalidFeed() async {
-        for name in ["wrongHost", "maintenance", "redirect", "html", "beta", "empty", "huge", "offline"] {
+        for name in ["wrongHost", "maintenance", "redirect", "html", "beta", "empty", "huge", "declaredHuge", "offline"] {
             do {
                 _ = try await load(name)
                 XCTFail("Accepted " + name)
@@ -137,6 +144,7 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertNil(restarted.available)
         await restarted.checkNow()?.value
         XCTAssertEqual(restarted.available?.number, feed)
+        XCTAssertTrue(restarted.showingSkippedVersion)
         XCTAssertNil(restarted.menuUpdate)
         date.addTimeInterval(86400)
         feed = "1.0.0"
@@ -181,7 +189,7 @@ final class UpdateCheckerTests: XCTestCase {
         settings.set(Date.distantFuture, forKey: "updates.lastAttempt")
         let checker = UpdateChecker(defaults: settings, version: "1.0.0", fetch: { throw URLError(.timedOut) })
         await checker.checkIfDue()?.value
-        XCTAssertEqual(checker.status, .failed)
+        XCTAssertEqual(checker.status, .idle)
         XCTAssertEqual(checker.available?.number, "2.0.0")
         XCTAssertNil(checker.checkIfDue())
         let development = UpdateChecker(defaults: settings, version: nil)
@@ -191,5 +199,57 @@ final class UpdateCheckerTests: XCTestCase {
         await newer.checkNow()?.value
         XCTAssertEqual(newer.status, .current)
         XCTAssertNil(newer.available)
+    }
+
+    @MainActor func testRetryAfterOfflineLaunchThenResumeDailySchedule() async {
+        var date = Date()
+        var calls = 0
+        settings.set(true, forKey: "updates.automatic")
+        func app() -> UpdateChecker {
+            UpdateChecker(defaults: settings, version: "0.9.0", now: { date }) {
+                calls += 1
+                if calls == 1 { throw URLError(.notConnectedToInternet) }
+                return ReleaseVersion("1.0.0")!
+            }
+        }
+        let first = app()
+        await first.checkIfDue()?.value
+        XCTAssertEqual(first.status, .idle)
+        let restarted = app()
+        date.addTimeInterval(3599)
+        XCTAssertNil(restarted.checkIfDue())
+        date.addTimeInterval(1)
+        await restarted.checkIfDue()?.value
+        XCTAssertEqual(restarted.menuUpdate?.number, "1.0.0")
+        date.addTimeInterval(3600)
+        XCTAssertNil(restarted.checkIfDue())
+        XCTAssertEqual(calls, 2)
+    }
+
+    @MainActor func testOptOutDuringManualFailureClearsCachedBadge() async {
+        settings.set(true, forKey: "updates.automatic")
+        settings.set("2.0.0", forKey: "updates.latest")
+        let checker = UpdateChecker(defaults: settings, version: "1.0.0", fetch: { throw URLError(.timedOut) })
+        XCTAssertNotNil(checker.menuUpdate)
+        let pending = checker.checkNow()
+        checker.setAutomatic(false)
+        await pending?.value
+        XCTAssertEqual(checker.status, .failed)
+        XCTAssertNil(checker.menuUpdate)
+        XCTAssertNil(checker.available)
+    }
+
+    @MainActor func testUnrelatedBuildCannotCheckOfficialFeed() async {
+        settings.set(true, forKey: "updates.automatic")
+        settings.set("2.0.0", forKey: "updates.latest")
+        for repo in ["", "other/ScreenBridge", "../invalid", "https://example.org"] {
+            let checker = UpdateChecker(defaults: settings, version: "1.0.0", repository: repo)
+            checker.setAutomatic(true)
+            XCTAssertFalse(checker.canCheck)
+            XCTAssertFalse(checker.automatic)
+            XCTAssertNil(checker.menuUpdate)
+            XCTAssertNil(checker.checkIfDue())
+            XCTAssertNil(checker.checkNow())
+        }
     }
 }

@@ -23,16 +23,16 @@ struct ReleaseVersion: Comparable {
         lhs.components.lexicographicallyPrecedes(rhs.components)
     }
 
-    // Never open a URL supplied by the feed. CI stamps its repository into the app.
+    // The feed supplies only a version number, never a destination.
     var releaseURL: URL {
-        let repo = Bundle.main.object(forInfoDictionaryKey: "ScreenBridgeRepository") as? String
-            ?? "fangbinwei/ScreenBridge"
-        return URL(string: "https://github.com")!.appendingPathComponent(repo)
+        URL(string: "https://github.com")!.appendingPathComponent(UpdateFeed.repository)
             .appendingPathComponent("releases/tag/v" + number)
     }
 }
 
 enum UpdateFeed {
+    // A fork must set its own release source before enabling update checks.
+    static let repository = "fangbinwei/ScreenBridge"
     static let endpoint = URL(string: "https://screenbridge.nicelittle.app/appcast.json")!
     private static let byteLimit = 4096
 
@@ -49,6 +49,7 @@ enum UpdateFeed {
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
         config.urlCache = nil
+        config.waitsForConnectivity = true
         config.timeoutIntervalForResource = 15
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
@@ -84,11 +85,13 @@ final class UpdateChecker: ObservableObject {
     }
     var onAvailabilityChange: (() -> Void)?
     /// Looking up a skipped release manually should not restore its menu badge.
-    var menuUpdate: ReleaseVersion? {
-        guard let available, available.number != defaults.string(forKey: "updates.skipped") else { return nil }
-        return available
+    var showingSkippedVersion: Bool {
+        guard let available else { return false }
+        return available.number == defaults.string(forKey: "updates.skipped")
     }
+    var menuUpdate: ReleaseVersion? { automatic && !showingSkippedVersion ? available : nil }
     let installed: ReleaseVersion?
+    let canCheck: Bool
     private let defaults: UserDefaults
     private let fetch: () async throws -> ReleaseVersion
     private let now: () -> Date
@@ -96,16 +99,24 @@ final class UpdateChecker: ObservableObject {
     private var request: Task<Void, Never>?
     private var manual = false
     private let day: TimeInterval = 24 * 60 * 60
+    private let retry: TimeInterval = 60 * 60
 
-    init(defaults: UserDefaults,
-         version: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+    convenience init(defaults: UserDefaults) {
+        self.init(defaults: defaults,
+                  version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                  repository: Bundle.main.object(forInfoDictionaryKey: "ScreenBridgeRepository") as? String ?? "")
+    }
+
+    init(defaults: UserDefaults, version: String?,
+         repository: String = UpdateFeed.repository,
          now: @escaping () -> Date = Date.init,
          fetch: @escaping () async throws -> ReleaseVersion = UpdateFeed.fetch) {
         self.defaults = defaults
         self.now = now
         self.fetch = fetch
         installed = version.flatMap(ReleaseVersion.init)
-        automatic = defaults.bool(forKey: "updates.automatic")
+        canCheck = installed != nil && repository.lowercased() == UpdateFeed.repository.lowercased()
+        automatic = canCheck && defaults.bool(forKey: "updates.automatic")
         if automatic { restoreNotice() }
     }
 
@@ -123,27 +134,28 @@ final class UpdateChecker: ObservableObject {
     }
 
     func setAutomatic(_ enabled: Bool) {
-        guard enabled != automatic else { return }
+        guard canCheck, enabled != automatic else { return }
         automatic = enabled
         defaults.set(enabled, forKey: "updates.automatic")
         if enabled {
+            if status == .failed { status = .idle }
             restoreNotice()
             checkIfDue()
         } else {
             timer?.invalidate()
             timer = nil
+            available = nil
             if !manual {
                 if request != nil { defaults.removeObject(forKey: "updates.lastAttempt") }
                 request?.cancel()
                 request = nil
                 status = .idle
-                available = nil
             }
         }
     }
 
     func skip() {
-        guard let available else { return }
+        guard let available, status != .checking else { return }
         defaults.set(available.number, forKey: "updates.skipped")
         self.available = nil
         status = .skipped
@@ -156,8 +168,9 @@ final class UpdateChecker: ObservableObject {
         guard automatic, installed != nil else { return nil }
         if let last = defaults.object(forKey: "updates.lastAttempt") as? Date {
             let elapsed = now().timeIntervalSince(last)
-            if elapsed >= 0, elapsed < day {
-                schedule(after: day - elapsed)
+            let interval = defaults.bool(forKey: "updates.retry") ? retry : day
+            if elapsed >= 0, elapsed < interval {
+                schedule(after: interval - elapsed)
                 return nil
             }
         }
@@ -175,7 +188,7 @@ final class UpdateChecker: ObservableObject {
     func checkNow() -> Task<Void, Never>? { start(manually: true) }
 
     private func start(manually: Bool) -> Task<Void, Never>? {
-        guard let installed else { return nil }
+        guard canCheck, let installed else { return nil }
         // A user can ask for results while a background check is in flight.
         if let request {
             if manually { manual = true }
@@ -184,7 +197,9 @@ final class UpdateChecker: ObservableObject {
         manual = manually
         status = .checking
         defaults.set(now(), forKey: "updates.lastAttempt")
-        if automatic { schedule(after: day) }
+        // An interrupted or failed check at login should not cost a whole day.
+        defaults.set(true, forKey: "updates.retry")
+        if automatic { schedule(after: retry) }
         request = Task { [weak self, fetch] in
             guard !Task.isCancelled else { return }
             let latest = try? await fetch()
@@ -193,9 +208,11 @@ final class UpdateChecker: ObservableObject {
             defer { self.manual = false }
             guard let latest else {
                 // Keep any previously verified release visible during an outage.
-                self.status = .failed
+                self.status = self.manual ? .failed : .idle
                 return
             }
+            self.defaults.removeObject(forKey: "updates.retry")
+            if self.automatic { self.schedule(after: self.day) }
             self.defaults.set(latest.number, forKey: "updates.latest")
             let skipped = self.defaults.string(forKey: "updates.skipped") == latest.number
             self.available = latest > installed && (self.manual || !skipped) ? latest : nil

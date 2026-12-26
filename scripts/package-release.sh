@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(sed -n '1p' VERSION)
-if [[ ${1:-} != "v$version" || ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+part='(0|[1-9][0-9]{0,8})'
+if [[ ${1:-} != "v$version" || ! $version =~ ^$part\.$part\.$part$ ]]; then
     echo "Expected tag v$version from VERSION." >&2
     exit 1
 fi

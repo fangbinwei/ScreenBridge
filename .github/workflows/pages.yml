@@ -43,6 +43,10 @@ jobs:
             echo "PUBLIC_SITE_URL does not match the app’s update endpoint." >&2
             exit 1
           }
+          grep -Fiq "static let repository = \"$GITHUB_REPOSITORY\"" Sources/ScreenBridge/UpdateChecker.swift || {
+            echo "The release repository does not match the app’s update source." >&2
+            exit 1
+          }
       - name: Install Wrangler
         run: npm install --prefix "$RUNNER_TEMP/tools" --no-audit --no-fund --ignore-scripts wrangler@4.177.0
       - name: Upload to the production branch
@@ -54,3 +58,15 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" || exit 1
           "$RUNNER_TEMP/tools/node_modules/.bin/wrangler" pages deploy dist/pages \
             --project-name "$PROJECT" --branch main --commit-hash "$GITHUB_SHA"
+      - name: Check the public update feed without following redirects
+        run: |
+          for attempt in {1..6}; do
+            code=$(curl -sS -A ScreenBridge -H 'Accept: application/json' --max-time 10 \
+              -o "$RUNNER_TEMP/live.json" -w '%{http_code}' "${BASE_URL%/}/appcast.json") || code=0
+            if [[ "$code" == 200 ]] && cmp -s dist/pages/appcast.json "$RUNNER_TEMP/live.json"; then
+              exit 0
+            fi
+            if [[ "$attempt" != 6 ]]; then sleep 10; fi
+          done
+          echo "Pages deployed but the public update feed did not match this release (HTTP $code)." >&2
+          exit 1

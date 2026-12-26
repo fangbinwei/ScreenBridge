@@ -37,7 +37,7 @@ Closing Settings leaves the app running. If you hide its menu bar icon, open Scr
 
 ## Updates
 
-Choose **Check for Updates** from the menu bar or **Settings → General**. To check daily while the app is running, turn on **Automatically check for updates** in General. It’s off by default. A dot next to the menu bar icon indicates a new version. If you hide the icon, you can still see updates in General.
+Choose **Check for Updates** from the menu bar or **Settings → General**. To check daily while the app is running, turn on **Automatically check for updates** in General. It’s off by default. If a check fails, the app retries after an hour. A dot next to the menu bar icon indicates a new version. If you hide the icon, you can still see updates in General.
 
 **View on GitHub** opens the release notes and downloads in your browser. Quit ScreenBridge before replacing your copy. The app never downloads or installs updates itself. **Skip This Version** silences reminders for that release only. You can still find it with a manual check.
 

@@ -32,9 +32,9 @@ On macOS 14 or later, run `syspolicy_check distribution dist/ScreenBridge.app` o
 
 ## Update checks · 更新检查
 
-Use a higher stable `X.Y.Z` for every published fix. The app compares those three numbers, ignoring the build number. Only a matching `--release` with `--base-url` generates `appcast.json`. The app fetches this file from `https://screenbridge.nicelittle.app/appcast.json` without redirects. The feed only supplies a version. The app opens the matching GitHub release tag using the repository recorded in the build (`GITHUB_REPOSITORY`, locally `fangbinwei/ScreenBridge`). If you fork this project, change the feed endpoint in `UpdateChecker.swift` and the repository before distribution.
+Use a higher stable `X.Y.Z` for every published fix. The app compares those three numbers, ignoring the build number. Only a matching `--release` with `--base-url` generates `appcast.json`. The app fetches this file from `https://screenbridge.nicelittle.app/appcast.json` without redirects. The feed only supplies a version. The app only checks for updates when the build’s repository (`GITHUB_REPOSITORY`, locally `fangbinwei/ScreenBridge`) matches the release source in `UpdateChecker.swift`. For a fork, change both the endpoint and repository in that file and set `GITHUB_REPOSITORY` when building locally. Pages checks both values before upload and verifies a direct HTTP 200 with the exact feed after upload. A failed post-deployment check does not roll back the deployment.
 
-每次发布修复都要提高正式版本号 `X.Y.Z`。应用比较这三个数字，只改构建号不会触发提醒。只有同时提供匹配的 `--release` 和 `--base-url` 才生成 `appcast.json`。应用从官网根目录直接读取版本文件，不跟随重定向。文件只提供版本号。应用根据构建时写入的仓库名（CI 使用 `GITHUB_REPOSITORY`，本地默认为 `fangbinwei/ScreenBridge`）打开对应的 GitHub 发布页。分发自己的分支时，请先修改 `UpdateChecker.swift` 的版本文件地址和构建使用的仓库名。
+每次发布修复都要提高正式版本号 `X.Y.Z`。应用比较这三个数字，只改构建号不会触发提醒。只有同时提供匹配的 `--release` 和 `--base-url` 才生成 `appcast.json`。应用从官网根目录直接读取版本文件，不跟随重定向。文件只提供版本号。构建时写入的仓库名（CI 使用 `GITHUB_REPOSITORY`，本地默认为 `fangbinwei/ScreenBridge`）必须与 `UpdateChecker.swift` 中的仓库一致，应用才会检查更新。分发自己的分支时，请同时修改该文件内的版本文件地址与仓库名，本地构建也需设置 `GITHUB_REPOSITORY`。Pages 上传前会核对两项配置，上传后会检查官网是否直接返回 HTTP 200 和本次生成的版本文件。上线后检查失败不会自动回退部署。
 
 ## GitHub
 
@@ -68,6 +68,6 @@ python3 scripts/render-site.py --repository fangbinwei/ScreenBridge \
   --base-url https://screenbridge.nicelittle.app/ --release "v$(head -1 VERSION)" --output dist/pages
 ```
 
-Verify canonical and language links, both downloads and the checksum after deployment. Compare the live feed with the generated one using `curl -fsS https://screenbridge.nicelittle.app/appcast.json | cmp - dist/pages/appcast.json`. Check for updates from an older build. If needed, revert the Pages deployment and publish a corrected release with a higher version and build number. Keep previous release assets available.
+Verify canonical and language links, both downloads and the checksum after deployment. Compare the live feed with the generated one using `curl -fsS -A ScreenBridge https://screenbridge.nicelittle.app/appcast.json | cmp - dist/pages/appcast.json`. Check for updates from an older build. If needed, revert the Pages deployment and publish a corrected release with a higher version and build number. Keep previous release assets available.
 
 部署后核对规范网址、语言切换、两份下载和校验值。用上面的命令核对线上版本文件，再从旧版应用手动检查更新。如有问题，回退 Pages 部署，使用更高版本号和构建号发布修复版，并保留旧版下载。

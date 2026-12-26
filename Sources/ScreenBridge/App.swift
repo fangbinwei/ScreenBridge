@@ -85,7 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         let update = updates.menuUpdate
         if let version = update {
-            add(menu, tr("updates.available", version.number) + "…", #selector(showUpdates), "")
+            add(menu, tr("menu.updateAvailable", version.number), #selector(showUpdates), "")
         } else {
             add(menu, tr("menu.checkUpdates"), #selector(checkUpdates), "")
         }
@@ -94,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.title = update == nil ? "" : "•"
         item.button?.imagePosition = update == nil ? .imageOnly : .imageLeading
         item.button?.toolTip = update.map { tr("updates.available", $0.number) }
+        item.button?.setAccessibilityLabel(update.map { "ScreenBridge, " + tr("updates.available", $0.number) } ?? "ScreenBridge")
         item.button?.appearsDisabled = !model.enabled
         item.isVisible = model.showMenuBarIcon
     }

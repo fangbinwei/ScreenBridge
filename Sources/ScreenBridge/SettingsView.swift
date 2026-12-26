@@ -13,7 +13,7 @@ struct GeneralPane: View {
     @ObservedObject var updates: UpdateChecker
 
     private var updateMessage: String? {
-        guard updates.installed != nil else { return tr("updates.development") }
+        guard updates.canCheck else { return tr("updates.development") }
         switch updates.status {
         case .idle: return nil
         case .checking: return tr("updates.checking")
@@ -25,8 +25,9 @@ struct GeneralPane: View {
 
     private var height: CGFloat {
         let rows = CGFloat(model.displays.count) * 42
-        let extra: CGFloat = (model.trusted ? 0 : 64) + (updates.available == nil ? 0 : 48)
-        return min(362 + rows + extra, (NSScreen.main?.visibleFrame.height ?? 900) - 110)
+        let extra: CGFloat = (model.trusted ? 0 : 74) + (updates.available == nil ? 0 : 48)
+            + (model.validation == nil ? 0 : 48)
+        return min(372 + rows + extra, (NSScreen.main?.visibleFrame.height ?? 900) - 110)
     }
     private var running: Binding<Bool> {
         Binding(get: { model.enabled || model.waitingForDisplays }, set: { _ in model.toggle() })
@@ -58,7 +59,7 @@ struct GeneralPane: View {
             Section {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("ScreenBridge " + (updates.installed?.number ?? ""))
+                        Text(updates.installed.map { "ScreenBridge " + $0.number } ?? "ScreenBridge")
                         if let message = updateMessage {
                             Text(message).font(.callout).foregroundStyle(.secondary)
                         }
@@ -66,14 +67,18 @@ struct GeneralPane: View {
                     .frame(minHeight: 34, alignment: .leading)
                     Spacer()
                     Button(tr("updates.check")) { updates.checkNow() }
-                        .disabled(updates.installed == nil || updates.status == .checking)
+                        .disabled(!updates.canCheck || updates.status == .checking)
                 }
                 if let version = updates.available {
                     HStack {
                         Label(tr("updates.available", version.number), systemImage: "arrow.down.circle")
                         Spacer()
-                        Button(tr("updates.skip")) { updates.skip() }
-                            .disabled(updates.status == .checking)
+                        if updates.showingSkippedVersion {
+                            Text(tr("updates.alreadySkipped")).foregroundStyle(.secondary)
+                        } else {
+                            Button(tr("updates.skip")) { updates.skip() }
+                                .disabled(updates.status == .checking)
+                        }
                         Link(tr("updates.release"), destination: version.releaseURL)
                     }
                 }
@@ -82,7 +87,7 @@ struct GeneralPane: View {
                     Text(tr(model.showMenuBarIcon ? "updates.hint" : "updates.hintHidden"))
                 }
                 .toggleStyle(.switch)
-                .disabled(updates.installed == nil)
+                .disabled(!updates.canCheck)
             }
             Section(tr("general.displays")) {
                 ForEach(model.displays) { screen in

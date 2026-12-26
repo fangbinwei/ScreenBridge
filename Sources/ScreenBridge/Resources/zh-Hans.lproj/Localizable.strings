@@ -144,6 +144,7 @@
 "menu.selectAll" = "全选";
 "menu.settings" = "设置…";
 "menu.undo" = "撤销";
+"menu.updateAvailable" = "发现新版本 %1$@…";
 "menu.wait" = "○ 等待显示器恢复";
 "menu.window" = "窗口";
 "move.down" = "往下移";
@@ -212,12 +213,13 @@
 "tab.corners" = "触发角";
 "tab.displays" = "跨屏";
 "tab.general" = "通用";
+"updates.alreadySkipped" = "已跳过";
 "updates.automatic" = "自动检查更新";
 "updates.available" = "发现新版本 %1$@";
 "updates.check" = "检查更新";
 "updates.checking" = "正在检查更新…";
 "updates.current" = "已是最新版本。";
-"updates.development" = "请打开构建好的应用来检查更新。";
+"updates.development" = "此构建版本不支持检查更新。";
 "updates.failed" = "暂时无法检查更新，请稍后重试。";
 "updates.hint" = "每天从官网获取版本号。有新版本时，菜单栏图标旁会出现圆点。";
 "updates.hintHidden" = "每天从官网获取版本号。菜单栏图标已隐藏，新版本会显示在这里。";

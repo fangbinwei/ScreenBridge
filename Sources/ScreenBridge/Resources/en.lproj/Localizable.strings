@@ -144,6 +144,7 @@
 "menu.selectAll" = "Select All";
 "menu.settings" = "Settings…";
 "menu.undo" = "Undo";
+"menu.updateAvailable" = "Version %1$@ Available…";
 "menu.wait" = "○ Waiting for displays";
 "menu.window" = "Window";
 "move.down" = "Move down";
@@ -212,12 +213,13 @@
 "tab.corners" = "Hot Corners";
 "tab.displays" = "Displays";
 "tab.general" = "General";
+"updates.alreadySkipped" = "Skipped";
 "updates.automatic" = "Automatically check for updates";
 "updates.available" = "Version %1$@ available";
 "updates.check" = "Check for Updates";
 "updates.checking" = "Checking for updates…";
 "updates.current" = "You’re up to date.";
-"updates.development" = "Open the built app to check for updates.";
+"updates.development" = "Update checks aren’t available in this build.";
 "updates.failed" = "Couldn’t check for updates. Try again later.";
 "updates.hint" = "Checks daily. A dot next to the menu bar icon means an update is available.";
 "updates.hintHidden" = "Checks the website daily. New versions appear here while the menu bar icon is hidden.";
