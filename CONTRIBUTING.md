@@ -33,12 +33,24 @@ For website changes, run `python3 scripts/render-site.py` and try both keyboard 
 
 ## Local builds · 本地构建
 
+### Test alongside a release · 切换开发版
+
+Double-click [dev.command](scripts/dev.command) in Finder or run `./scripts/dev.command`. It builds and signs `dist/ScreenBridge Dev.app` before quitting the copy in Applications. Quit Dev from its menu to restore the previously running release. Closing Settings leaves Dev running. For a build without switching, use `bash scripts/build-app.sh --dev`.
+
+在访达中双击 [dev.command](scripts/dev.command)，或运行 `./scripts/dev.command`。脚本先构建并签名 `dist/ScreenBridge Dev.app`，再退出「应用程序」中正在运行的正式版。从菜单栏退出 Dev 后，脚本会重新打开原来的正式版。只关设置窗口会继续运行 Dev。只编译、不切换时用 `bash scripts/build-app.sh --dev`。
+
+Dev starts paused with its own Accessibility permission, preferences and logs. Its first normal launch copies display calibration once. Update checks are disabled. **Both versions share the physical macOS display arrangement.** To practice without moving displays, use `./scripts/dev.command --dry-arrange`.
+
+Dev 首次启动时处于暂停状态，单独申请辅助功能权限，使用独立的偏好设置和日志，不检查更新。首次正常启动时会复制一次屏幕校准。**两个版本共用 macOS 的显示器排列。** 如果只想试拖、不改变系统排列，请用 `./scripts/dev.command --dry-arrange`。
+
+### Build options · 构建选项
+
 With full Xcode selected, `bash scripts/build-app.sh` builds for Apple silicon and Intel. With just the Command Line Tools, it builds for your Mac. Use `--native` for your architecture or `--universal` to require both. The script uses the local ScreenBridge Local Signing identity if available and falls back to ad hoc signing. Set `SCREENBRIDGE_SIGN_IDENTITY` to select a different identity.
 
 选用完整 Xcode 后，`bash scripts/build-app.sh` 默认构建兼容 Apple 芯片和 Intel 的通用版本。仅安装命令行工具时，默认构建本机版本。可用 `--native` 指定本机架构，或用 `--universal` 要求同时构建两种架构。脚本优先使用本地的 ScreenBridge Local Signing 签名证书，找不到时使用临时签名。可通过 `SCREENBRIDGE_SIGN_IDENTITY` 指定其他证书。
 
-To inspect the current layout without changing it, run `dist/ScreenBridge.app/Contents/MacOS/ScreenBridge --diagnose`. To try layout changes with temporary preferences, quit ScreenBridge and run `open dist/ScreenBridge.app --args --dry-arrange`. Displays snap back when you release the mouse. Quit and reopen normally to exit practice mode.
+To inspect the layout without switching apps, run `/Applications/ScreenBridge.app/Contents/MacOS/ScreenBridge --diagnose` with the release installed.
 
-运行 `dist/ScreenBridge.app/Contents/MacOS/ScreenBridge --diagnose` 可只读查看屏幕排列。想用临时偏好设置试拖，先退出应用，再运行 `open dist/ScreenBridge.app --args --dry-arrange`。松手后，屏幕会回到原位。退出并正常打开应用即可结束模拟。
+已安装正式版时，运行 `/Applications/ScreenBridge.app/Contents/MacOS/ScreenBridge --diagnose` 可只读查看屏幕排列，无需切换应用。
 
 [User guide](docs/guide.md) · [使用指南](docs/guide.zh-CN.md) · [Release guide · 发布指南](docs/releasing.md)

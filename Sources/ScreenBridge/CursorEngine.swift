@@ -519,7 +519,7 @@ private final class CursorSession {
             "maxCallbackMS": maxCallbackMS, "failed": failed,
             "cornerBarrierHolds": barrierHolds, "releasedCrossings": releasedCrossings, "failureReason": failureReason ?? "",
             "endedAt": ISO8601DateFormatter().string(from: Date())]
-        let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/ScreenBridge")
+        let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/" + AppEdition.name)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let data = try JSONSerialization.data(withJSONObject: values, options: [.prettyPrinted, .sortedKeys])

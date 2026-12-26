@@ -68,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         NSApp.mainMenu = mainMenu()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.image = NSImage(systemSymbolName: "display.2", accessibilityDescription: "ScreenBridge")
+        item.button?.image = NSImage(systemSymbolName: "display.2", accessibilityDescription: AppEdition.name)
         model.stateChanged = { [weak self] in self?.refreshMenu() }
         updates.onAvailabilityChange = { [weak self] in self?.refreshMenu() }
         refreshMenu()
@@ -86,15 +86,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let update = updates.menuUpdate
         if let version = update {
             add(menu, tr("menu.updateAvailable", version.number), #selector(showUpdates), "")
-        } else {
+        } else if updates.canCheck {
             add(menu, tr("menu.checkUpdates"), #selector(checkUpdates), "")
         }
         add(menu, tr("menu.quit"), #selector(quit), "q")
         item.menu = menu
-        item.button?.title = update == nil ? "" : "•"
-        item.button?.imagePosition = update == nil ? .imageOnly : .imageLeading
-        item.button?.toolTip = update.map { tr("updates.available", $0.number) }
-        item.button?.setAccessibilityLabel(update.map { "ScreenBridge, " + tr("updates.available", $0.number) } ?? "ScreenBridge")
+        let badge = AppEdition.isDev ? "DEV" : (update == nil ? "" : "•")
+        item.button?.title = badge
+        item.button?.imagePosition = badge.isEmpty ? .imageOnly : .imageLeading
+        item.button?.toolTip = update.map { tr("updates.available", $0.number) } ?? AppEdition.name
+        item.button?.setAccessibilityLabel(update.map { AppEdition.name + ", " + tr("updates.available", $0.number) } ?? AppEdition.name)
         item.button?.appearsDisabled = !model.enabled
         item.isVisible = model.showMenuBarIcon
     }
@@ -119,9 +120,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return entry
         }
         let main = NSMenu()
-        main.addItem(submenu("ScreenBridge", [
-            item(tr("menu.about"), #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
-            item(tr("menu.checkUpdates"), #selector(checkUpdates), "", self),
+        var appItems = [item(tr("menu.about"), #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "")]
+        if updates.canCheck {
+            appItems.append(item(tr("menu.checkUpdates"), #selector(checkUpdates), "", self))
+        }
+        main.addItem(submenu(AppEdition.name, appItems + [
             .separator(),
             item(tr("menu.settings"), #selector(showSettings), ",", self),
             .separator(),
@@ -154,6 +157,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // HIG › Settings › macOS: toolbar panes, the title names the pane, the last
             // pane is restored, minimize and zoom are dimmed, the window fits its pane.
             window = NSWindow(contentViewController: SettingsTabs(model: model, updates: updates))
+            if AppEdition.isDev { window.subtitle = AppEdition.name }
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             window.center()
@@ -197,9 +201,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
     @objc func toggle() { model.toggle() }
-    @objc func quit() { model.pause(); NSApp.terminate(nil) }
+    @objc func quit() { NSApp.terminate(nil) }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
-    func applicationWillTerminate(_ notification: Notification) { model.pause() }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        model.cancelArrangement()
+        model.pause()
+        // A display write already submitted to macOS must finish or roll back
+        // before another instance takes ownership of the pointer.
+        guard model.arranging else { return .terminateNow }
+        let timer = Timer(timeInterval: 0.1, target: self, selector: #selector(finishQuit(_:)),
+                          userInfo: nil, repeats: true)
+        RunLoop.main.add(timer, forMode: .common)
+        return .terminateLater
+    }
+    @objc private func finishQuit(_ timer: Timer) {
+        guard !model.arranging else { return }
+        timer.invalidate()
+        NSApp.reply(toApplicationShouldTerminate: true)
+    }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showSettings(); return true
     }
@@ -232,10 +251,34 @@ enum ScreenBridgeApp {
             print("Accessibility: \(AXIsProcessTrusted())")
             return
         }
+        guard let session = SessionLock() else {
+            fputs("Another ScreenBridge session is active or the session lock is unavailable.\n", stderr)
+            exit(1)
+        }
+        // Published versions through 0.5.0 predate the shared lock. Give those
+        // copies priority if opened directly while a developer session is running.
+        var observer: NSKeyValueObservation?
+        if AppEdition.isDev {
+            // Menu bar apps can be missing from didLaunchApplicationNotification.
+            observer = NSWorkspace.shared.observe(\.runningApplications) { workspace, _ in
+                guard workspace.runningApplications.contains(where: {
+                    $0.bundleIdentifier == AppEdition.releaseID && !$0.isTerminated
+                }) else { return }
+                DispatchQueue.main.async { NSApp.terminate(nil) }
+            }
+            guard NSRunningApplication.runningApplications(withBundleIdentifier: AppEdition.releaseID).isEmpty else {
+                fputs("Quit ScreenBridge first or use scripts/dev.command.\n", stderr)
+                exit(1)
+            }
+            if !CommandLine.arguments.contains("--dry-arrange") {
+                let saved = UserDefaults.standard.persistentDomain(forName: AppEdition.releaseID)
+                AppEdition.seedCalibration(into: .standard, from: saved?["configuration"] as? Data)
+            }
+        }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
-        withExtendedLifetime(delegate) { app.run() }
+        withExtendedLifetime((session, observer, delegate)) { app.run() }
     }
 }
 

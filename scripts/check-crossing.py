@@ -95,7 +95,8 @@ def main():
          '-Wno-deprecated-declarations', '-o', OUT / 'CrossingProbe'])
     run([OUT / 'CrossingProbe', '--self-check'])
     compile_base = engine_link_flags()
-    compile_tail = ['Sources/ScreenBridge/Localization.swift', 'Sources/ScreenBridge/CornerActions.swift',
+    compile_tail = ['Sources/ScreenBridge/AppEdition.swift', 'Sources/ScreenBridge/Localization.swift',
+                    'Sources/ScreenBridge/CornerActions.swift',
                     'Sources/ScreenBridge/HotCornerSupport.swift', 'Tests/LiveChecks/EngineHarness.swift',
                     '-framework', 'IOKit']
     # In-memory trace in test builds only; emit after stopping, not in callbacks.
@@ -120,7 +121,8 @@ def main():
     if not args.move_pointer:
         print('Prepared. No pointer movement; the installed application was not changed.')
         return 0
-    if subprocess.run(['pgrep', '-x', 'ScreenBridge'], capture_output=True).returncode == 0:
+    if any(subprocess.run(['pgrep', '-x', name], capture_output=True).returncode == 0
+           for name in ('ScreenBridge', 'ScreenBridgeDev')):
         raise RuntimeError('Quit ScreenBridge before running: two event filters would invalidate the result.')
     report = {'at': datetime.now(timezone.utc).isoformat(), 'scope': 'synthetic relative input on the real desktop',
               'engineSHA256': hashlib.sha256((OUT / 'EngineHarness').read_bytes()).hexdigest(), 'results': []}

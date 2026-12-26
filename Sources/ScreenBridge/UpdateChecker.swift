@@ -104,18 +104,19 @@ final class UpdateChecker: ObservableObject {
     convenience init(defaults: UserDefaults) {
         self.init(defaults: defaults,
                   version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
-                  repository: Bundle.main.object(forInfoDictionaryKey: "ScreenBridgeRepository") as? String ?? "")
+                  repository: Bundle.main.object(forInfoDictionaryKey: "ScreenBridgeRepository") as? String ?? "",
+                  development: AppEdition.isDev)
     }
 
     init(defaults: UserDefaults, version: String?,
-         repository: String = UpdateFeed.repository,
+         repository: String = UpdateFeed.repository, development: Bool = false,
          now: @escaping () -> Date = Date.init,
          fetch: @escaping () async throws -> ReleaseVersion = UpdateFeed.fetch) {
         self.defaults = defaults
         self.now = now
         self.fetch = fetch
         installed = version.flatMap(ReleaseVersion.init)
-        canCheck = installed != nil && repository.lowercased() == UpdateFeed.repository.lowercased()
+        canCheck = !development && installed != nil && repository.lowercased() == UpdateFeed.repository.lowercased()
         automatic = canCheck && defaults.bool(forKey: "updates.automatic")
         if automatic { restoreNotice() }
     }

@@ -39,7 +39,8 @@ jobs:
       - name: Build both architectures and test installation in isolation
         run: |
           bash scripts/build-app.sh --universal
-          bash scripts/test-install.sh
+          bash scripts/build-app.sh --dev --universal
+          bash scripts/test-install.sh --dev
       - name: Package and verify downloads
         run: bash scripts/package-release.sh "v$VERSION"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

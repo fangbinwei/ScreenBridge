@@ -1,0 +1,71 @@
+import XCTest
+import BridgeCore
+@testable import ScreenBridge
+
+final class AppEditionTests: XCTestCase {
+    private let suite = "ScreenBridgeDevTests." + UUID().uuidString
+    private lazy var dev = UserDefaults(suiteName: suite)!
+
+    override func tearDown() {
+        dev.removePersistentDomain(forName: suite)
+        super.tearDown()
+    }
+
+    func testOnlyCalibrationIsCopiedAndOnlyOnce() throws {
+        var source = BridgeConfiguration()
+        source.sizes["panel"] = PhysicalSize(width: 600, height: 320)
+        source.pairs["seam"] = PairCalibration(offset: 12)
+        source.crossBeyond = false
+        source.correctCursor = true
+        source.corners = ["1": CornerSetting(action: 3)]
+        source.corner = 70
+        let original = try JSONEncoder().encode(source)
+        AppEdition.seedCalibration(into: dev, from: original)
+
+        let copy = BridgeConfiguration.load(dev.data(forKey: "configuration"))
+        XCTAssertEqual(source.sizes, copy.sizes)
+        XCTAssertEqual(source.pairs, copy.pairs)
+        XCTAssertTrue(copy.correctCursor)
+        XCTAssertFalse(copy.crossBeyond)
+        XCTAssertNil(copy.corners)
+        XCTAssertEqual(copy.corner, BridgeConfiguration().corner)
+        XCTAssertFalse(dev.bool(forKey: "resumeOnLaunch"))
+        XCTAssertNil(dev.object(forKey: "arrangement.journal"))
+        let edit = try JSONEncoder().encode(BridgeConfiguration())
+        dev.set(edit, forKey: "configuration")
+        AppEdition.seedCalibration(into: dev, from: original)
+        XCTAssertEqual(dev.data(forKey: "configuration"), edit)
+        dev.removeObject(forKey: "configuration")
+        AppEdition.seedCalibration(into: dev, from: original)
+        XCTAssertNil(dev.data(forKey: "configuration"))
+    }
+
+    func testInvalidSourceDoesNotOverwriteOrImportPreferencesLater() throws {
+        AppEdition.seedCalibration(into: dev, from: Data("{}".utf8))
+        XCTAssertNil(dev.data(forKey: "configuration"))
+        AppEdition.seedCalibration(into: dev, from: try JSONEncoder().encode(BridgeConfiguration()))
+        XCTAssertNil(dev.data(forKey: "configuration"))
+    }
+
+    @MainActor
+    func testDevCannotUseReleaseFeedEvenWithSavedPreference() {
+        dev.set(true, forKey: "updates.automatic")
+        dev.set("9.0.0", forKey: "updates.latest")
+        let updates = UpdateChecker(defaults: dev, version: "0.5.0", development: true)
+        updates.setAutomatic(true)
+        XCTAssertFalse(updates.canCheck)
+        XCTAssertFalse(updates.automatic)
+        XCTAssertNil(updates.menuUpdate)
+        XCTAssertNil(updates.checkIfDue())
+        XCTAssertNil(updates.checkNow())
+    }
+
+    func testOnlyOneInteractiveSessionCanOwnTheLock() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        try withExtendedLifetime(XCTUnwrap(SessionLock(url: url))) {
+            XCTAssertNil(SessionLock(url: url))
+        }
+        XCTAssertNotNil(SessionLock(url: url))
+    }
+}

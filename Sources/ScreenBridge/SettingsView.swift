@@ -59,7 +59,7 @@ struct GeneralPane: View {
             Section {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(updates.installed.map { "ScreenBridge " + $0.number } ?? "ScreenBridge")
+                        Text(updates.installed.map { AppEdition.name + " " + $0.number } ?? AppEdition.name)
                         if let message = updateMessage {
                             Text(message).font(.callout).foregroundStyle(.secondary)
                         }

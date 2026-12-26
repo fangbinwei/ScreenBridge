@@ -20,7 +20,10 @@ trap cleanup EXIT
 check_app "$1"
 ditto "$1" "$new"
 codesign --verify --deep --strict "$new"
-if pgrep -x ScreenBridge >/dev/null; then echo 'Quit ScreenBridge before installing.' >&2; exit 1; fi
+if pgrep -x ScreenBridge >/dev/null || pgrep -x ScreenBridgeDev >/dev/null; then
+    echo 'Quit ScreenBridge and ScreenBridge Dev before installing.' >&2
+    exit 1
+fi
 if [[ -e $dest || -L $dest ]]; then
     check_app "$dest" || { echo "Unexpected app at $dest. Leaving it untouched." >&2; exit 1; }
     mv "$dest" "$old"

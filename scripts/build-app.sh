@@ -1,25 +1,37 @@
 #!/bin/bash
-# Build a universal app with Xcode or a native one with Command Line Tools.
+# --dev builds a separately signed, native test copy and never installs it.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 install=false
+dev=false
 arch=auto
 for arg in "$@"; do
     case "$arg" in
         --install) install=true ;;
+        --dev) dev=true ;;
         --native|--universal)
             [[ $arch == auto ]] || { echo "Choose one architecture option." >&2; exit 2; }
             arch=${arg#--} ;;
-        *) echo "Usage: bash scripts/build-app.sh [--native|--universal] [--install]" >&2; exit 2 ;;
+        *) echo "Usage: bash scripts/build-app.sh [--native|--universal] [--dev|--install]" >&2; exit 2 ;;
     esac
 done
-APP="$PWD/dist/ScreenBridge.app"
-for pid in $(pgrep -x ScreenBridge || true); do
+name=ScreenBridge
+executable=ScreenBridge
+identifier=local.screenbridge.app
+if $dev; then
+    if $install; then echo 'Dev cannot replace the installed application.' >&2; exit 2; fi
+    name="ScreenBridge Dev"
+    executable=ScreenBridgeDev
+    identifier+=.dev
+    if [[ $arch == auto ]]; then arch=native; fi
+fi
+APP="$PWD/dist/$name.app"
+for pid in $(pgrep -x "$executable" || true); do
     if ! $install && [[ "$(ps -p "$pid" -o comm=)" == /Applications/ScreenBridge.app/Contents/MacOS/ScreenBridge ]] &&
         [[ ! "$APP" -ef /Applications/ScreenBridge.app ]]; then
         continue
     fi
-    echo 'Quit ScreenBridge before replacing the running app. 请先退出正在运行的 ScreenBridge 再覆盖应用。' >&2
+    echo "Quit $name before replacing it. 请先退出正在运行的 $name。" >&2
     exit 1
 done
 
@@ -57,30 +69,35 @@ bin="$(swift build -c release --product ScreenBridge "${archs[@]}" --show-bin-pa
 mkdir -p dist
 work=$(mktemp -d "$PWD/dist/.build.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
-app="$work/ScreenBridge.app"
+app="$work/$name.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$bin" "$app/Contents/MacOS/ScreenBridge"
+cp "$bin" "$app/Contents/MacOS/$executable"
 # Remove the linker's debug map, which records absolute source and object paths.
 # Strip only the bundle copy. SwiftPM keeps its symbols for local debugging.
-xcrun strip -S -no_code_signature_warning "$app/Contents/MacOS/ScreenBridge"
+xcrun strip -S -no_code_signature_warning "$app/Contents/MacOS/$executable"
 if [[ $arch == universal ]]; then
-    slices=$(lipo -archs "$app/Contents/MacOS/ScreenBridge")
+    slices=$(lipo -archs "$app/Contents/MacOS/$executable")
     [[ " $slices " == *" arm64 "* && " $slices " == *" x86_64 "* ]] || {
         echo "Expected a universal build. Found $slices" >&2
         exit 1
     }
 fi
-cp Resources/AppIcon.icns LICENSE NOTICE "$app/Contents/Resources/"
+cp LICENSE NOTICE "$app/Contents/Resources/"
+if $dev; then
+    swift scripts/make-icon.swift --dev "$app/Contents/Resources/AppIcon.icns"
+else
+    cp Resources/AppIcon.icns "$app/Contents/Resources/"
+fi
 cp -R Sources/ScreenBridge/Resources/*.lproj "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
-<key>CFBundleExecutable</key><string>ScreenBridge</string>
+<key>CFBundleExecutable</key><string>$executable</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
-<key>CFBundleIdentifier</key><string>local.screenbridge.app</string>
-<key>CFBundleName</key><string>ScreenBridge</string>
+<key>CFBundleIdentifier</key><string>$identifier</string>
+<key>CFBundleName</key><string>$name</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>$build</string>

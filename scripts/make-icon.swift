@@ -5,9 +5,11 @@
 import AppKit
 
 let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-let iconset = root.appendingPathComponent(".build/AppIcon.iconset")
-try? FileManager.default.removeItem(at: iconset)
+let dev = CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--dev"
+guard dev || CommandLine.arguments.count == 1 else { exit(2) }
+let iconset = root.appendingPathComponent(".build/\(UUID().uuidString).iconset")
 try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
+defer { try? FileManager.default.removeItem(at: iconset) }
 
 func color(_ rgb: Int) -> CGColor {
     CGColor(srgbRed: CGFloat(rgb >> 16) / 255,
@@ -69,6 +71,23 @@ func render(_ pixels: Int) -> Data {
     context.addPath(shape)
     context.strokePath()
     artwork(in: body, pixels: pixels, context: context)
+    if dev {
+        let small = pixels < 32
+        let badge = NSRect(x: (small ? 570 : 424) * scale, y: 58 * scale,
+                           width: (small ? 388 : 534) * scale, height: (small ? 368 : 285) * scale)
+        context.addPath(CGPath(roundedRect: badge, cornerWidth: 85 * scale,
+                               cornerHeight: 85 * scale, transform: nil))
+        context.setFillColor(CGColor(srgbRed: 0.85, green: 0.20, blue: 0.13, alpha: 1))
+        context.setStrokeColor(paper)
+        context.setLineWidth(28 * scale)
+        context.drawPath(using: .fillStroke)
+        let label = NSAttributedString(string: small ? "D" : "DEV", attributes: [
+            .font: NSFont.systemFont(ofSize: (small ? 292 : 201) * scale, weight: .black),
+            .foregroundColor: NSColor.white
+        ])
+        label.draw(at: NSPoint(x: badge.midX - label.size().width / 2,
+                               y: badge.midY - label.size().height / 2))
+    }
     NSGraphicsContext.restoreGraphicsState()
     return rep.representation(using: .png, properties: [:])!
 }
@@ -79,7 +98,8 @@ for points in [16, 32, 128, 256, 512] {
         try render(points * factor).write(to: iconset.appendingPathComponent(name))
     }
 }
-let output = root.appendingPathComponent("Resources/AppIcon.icns")
+let output = dev ? URL(fileURLWithPath: CommandLine.arguments[2])
+                 : root.appendingPathComponent("Resources/AppIcon.icns")
 try FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
 let process = Process()
 process.executableURL = URL(fileURLWithPath: "/usr/bin/iconutil")
