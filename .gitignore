@@ -4,3 +4,9 @@ dist/
 __pycache__/
 *.pyc
 .swiftpm/
+.claude/
+.superpowers/
+.wrangler/
+.dev.vars*
+.env
+.env.*

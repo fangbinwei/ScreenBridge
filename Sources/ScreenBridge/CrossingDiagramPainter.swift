@@ -62,9 +62,17 @@ struct DiagramLayout {
                 area.contains(box) && !occupied.contains { $0.intersects(box) }
             }
             // In a dense layout, use the closest free space in the bottom strip.
-            let box = options.first(where: available) ?? stride(from: CGFloat.zero, through: size.width - w, by: 4)
-                .lazy.map { CGRect(x: $0, y: size.height, width: w, height: h) }
-                .filter(available).min { abs($0.minX - x) < abs($1.minX - x) }
+            func freeStrip() -> CGRect? {
+                var result: CGRect?
+                for left in stride(from: CGFloat.zero, through: size.width - w, by: 4) {
+                    let box = CGRect(x: left, y: size.height, width: w, height: h)
+                    if !available(box) { continue }
+                    if let current = result, abs(current.minX - x) <= abs(left - x) { continue }
+                    result = box
+                }
+                return result
+            }
+            let box = options.first(where: available) ?? freeStrip()
                 ?? CGRect(x: x, y: size.height, width: w, height: h)
             occupied.append(box)
             centers[id] = CGPoint(x: box.midX, y: box.midY)
