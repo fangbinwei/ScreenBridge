@@ -58,7 +58,11 @@ app="$work/ScreenBridge.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/ScreenBridge"
 if [[ $arch == universal ]]; then
-    lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/ScreenBridge"
+    slices=$(lipo -archs "$app/Contents/MacOS/ScreenBridge")
+    [[ " $slices " == *" arm64 "* && " $slices " == *" x86_64 "* ]] || {
+        echo "Expected a universal build. Found $slices" >&2
+        exit 1
+    }
 fi
 cp Resources/AppIcon.icns LICENSE NOTICE "$app/Contents/Resources/"
 cp -R Sources/ScreenBridge/Resources/*.lproj "$app/Contents/Resources/"

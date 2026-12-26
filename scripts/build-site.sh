@@ -26,7 +26,11 @@ verify() {
         echo 'Stale build. Run bash scripts/build-app.sh --universal for this commit.' >&2
         exit 1
     fi
-    lipo -verify_arch x86_64 arm64 "$bundle/Contents/MacOS/ScreenBridge"
+    slices=$(lipo -archs "$bundle/Contents/MacOS/ScreenBridge")
+    [[ " $slices " == *" arm64 "* && " $slices " == *" x86_64 "* ]] || {
+        echo "Expected a universal build. Found $slices" >&2
+        exit 1
+    }
     cmp LICENSE "$bundle/Contents/Resources/LICENSE"
     cmp NOTICE "$bundle/Contents/Resources/NOTICE"
 }
