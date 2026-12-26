@@ -4,6 +4,9 @@
 
 ## 0.5.0 · Unreleased · 尚未发布
 
+- Check for updates from the menu bar or General. Optional daily checks show a dot when a release is available. You can skip individual versions. Downloads stay in your browser.
+- 在菜单栏或「通用」中检查更新。开启每日自动检查后，发现新版时菜单栏会出现圆点。可以跳过某一版，也可以在浏览器中查看和下载。
+
 - The app follows your Mac’s preferred languages. English and Simplified Chinese are available in the app, on the website and in the README.
 - 应用跟随 Mac 的语言偏好。设置、菜单栏、对齐提示、官网与 README 均已支持简体中文和英文。
 

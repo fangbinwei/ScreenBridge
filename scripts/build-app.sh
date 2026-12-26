@@ -34,7 +34,10 @@ else
 fi
 version=$(sed -n '1p' VERSION)
 build=$(sed -n '2p' VERSION)
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $build =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid VERSION' >&2; exit 1; }
+part='(0|[1-9][0-9]{0,8})'
+[[ $version =~ ^$part\.$part\.$part$ && $build =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid VERSION' >&2; exit 1; }
+repository=${GITHUB_REPOSITORY:-fangbinwei/ScreenBridge}
+[[ $repository =~ ^[A-Za-z0-9-]+/[A-Za-z0-9_-][A-Za-z0-9_.-]*$ ]] || { echo 'Invalid GitHub repository' >&2; exit 1; }
 
 # An extracted source archive can be inside an unrelated repository.
 revision() {
@@ -79,6 +82,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>$build</string>
 <key>ScreenBridgeCommit</key><string>$commit</string>
+<key>ScreenBridgeRepository</key><string>$repository</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSUIElement</key><true/>
 <key>NSHighResolutionCapable</key><true/>

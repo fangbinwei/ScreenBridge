@@ -37,7 +37,7 @@
   "install": "Install ScreenBridge",
   "app": "Download ScreenBridge",
   "signing": "This build hasn’t been notarized by Apple. macOS may block it on first launch. Only open software you trust.",
-  "installHelp": "Move ScreenBridge.app to Applications and open it. Grant Accessibility access so it can reposition the pointer, then turn on ScreenBridge in General.",
+  "installHelp": "Move ScreenBridge.app to Applications and open it. In General, click Open System Settings. Allow ScreenBridge under Privacy & Security → Accessibility, then return to General to enable it.",
   "build": "Build from source",
   "source": "Download source code",
   "rightLevel": "On the right display, level with the starting point",
@@ -54,5 +54,5 @@
   "platform": "macOS 13 or later · Apple silicon and Intel",
   "viewSource": "View on GitHub",
   "notes": "Release notes",
-  "privacy": "The app works offline. It does not record keystrokes or pointer paths. macOS handles file and window drags."
+  "privacy": "Pointer correction works offline. ScreenBridge only goes online for manual or opt-in daily update checks. It doesn’t record keystrokes or pointer paths."
 }

@@ -1,8 +1,8 @@
 # ScreenBridge releases · 发布指南
 
-A release is a tag on an audited commit. GitHub hosts the downloads. Cloudflare Pages serves the HTML, sitemap and robots.txt. The app itself stays offline.
+A release is a tag on an audited commit. GitHub hosts the downloads. Cloudflare Pages serves the website and a static version file. No update server or Worker is required.
 
-每次发布使用一个经过验证的 Git 标签。安装包和源码压缩包由 GitHub Releases 托管，Cloudflare Pages 只提供静态网页、站点地图和 robots.txt。应用本身离线运行。
+每次发布使用一个经过验证的 Git 标签。GitHub Releases 托管安装包和源码，Cloudflare Pages 提供静态网页和版本文件，无需部署更新服务器或 Worker。
 
 ## Local checks · 本地检查
 
@@ -26,6 +26,16 @@ bash scripts/package-release.sh "v$(head -1 VERSION)"
 
 本地预览在 `dist/site/`，其中两个下载链接均指向本地文件。发布产物在 `dist/release/`，以本版的 `SHA256SUMS` 为准。下载的源码包仍可编译应用。制作正式发布包需要干净的 Git 检出，切换提交后要重新构建。另用一台 Mac 检查浏览器下载后的首次启动、辅助功能授权、旧版升级、校准、撤销和热插拔。安装脚本的模拟测试不能代替 Gatekeeper 检查。
 
+On macOS 14 or later, run `syspolicy_check distribution dist/ScreenBridge.app` on the release build. The current ad hoc build fails distribution assessment. Keep the warning visible. For standard distribution, follow [Apple’s signing and notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) and retest the downloaded ZIP.
+
+在 macOS 14 或更高版本运行 `syspolicy_check distribution dist/ScreenBridge.app` 检查发布包。当前临时签名版本无法通过分发检查，请保留下载警告。面向普通用户分发前，按 [Apple 的说明](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) 完成签名和公证，再测试实际下载的 ZIP。
+
+## Update checks · 更新检查
+
+Use a higher stable `X.Y.Z` for every published fix. The app compares those three numbers, ignoring the build number. Only a matching `--release` with `--base-url` generates `appcast.json`. The app fetches this file from `https://screenbridge.nicelittle.app/appcast.json` without redirects. The feed only supplies a version. The app opens the matching GitHub release tag using the repository recorded in the build (`GITHUB_REPOSITORY`, locally `fangbinwei/ScreenBridge`). If you fork this project, change the feed endpoint in `UpdateChecker.swift` and the repository before distribution.
+
+每次发布修复都要提高正式版本号 `X.Y.Z`。应用比较这三个数字，只改构建号不会触发提醒。只有同时提供匹配的 `--release` 和 `--base-url` 才生成 `appcast.json`。应用从官网根目录直接读取版本文件，不跟随重定向。文件只提供版本号。应用根据构建时写入的仓库名（CI 使用 `GITHUB_REPOSITORY`，本地默认为 `fangbinwei/ScreenBridge`）打开对应的 GitHub 发布页。分发自己的分支时，请先修改 `UpdateChecker.swift` 的版本文件地址和构建使用的仓库名。
+
 ## GitHub
 
 Enable private vulnerability reporting and protect release tags. Check the repository's visibility, default branch and workflow permissions. Branch pushes, pull requests and manual **Build and release** runs only verify. **Pushing a matching vX.Y.Z tag triggers a real release** after tests pass. Tag the intended main commit. The dedicated publish job needs contents write permission. CI uses an ad hoc signature. State the lack of notarization in the release notes and keep the website warning until the signing process changes.
@@ -41,7 +51,7 @@ Use one [Direct Upload project](https://developers.cloudflare.com/pages/get-star
 | Location · 位置 | Name | Value · 内容 |
 | --- | --- | --- |
 | GitHub repository variable | `CLOUDFLARE_PAGES_PROJECT` | Exact Pages project name. Leave unset to skip deployment. 留空则跳过部署。 |
-| GitHub environment `cloudflare-pages` variable | `PUBLIC_SITE_URL` | Actual HTTPS root, e.g. `https://screenbridge.example.org/`. 使用实际生效的官网地址。 |
+| GitHub environment `cloudflare-pages` variable | `PUBLIC_SITE_URL` | `https://screenbridge.nicelittle.app/` |
 | Same environment secret | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID · 账户 ID |
 | Same environment secret | `CLOUDFLARE_API_TOKEN` | Pages Edit for that account only. No DNS permission. 仅限该账户的 Pages 编辑权限，无需 DNS 权限。 |
 
@@ -54,10 +64,10 @@ For local previews, replace the example repository and URL. Omit `--release` for
 本地演练时替换示例仓库和地址。去掉 `--release` 即可预览只提供源码的页面。绑定前先核对 DNS，通过 Pages 自定义域名入口添加地址，确认生效后再使用正式域名。
 
 ```sh
-python3 scripts/render-site.py --repository example/ScreenBridge \
-  --base-url https://screenbridge.example.org/ --release "v$(head -1 VERSION)" --output dist/pages
+python3 scripts/render-site.py --repository fangbinwei/ScreenBridge \
+  --base-url https://screenbridge.nicelittle.app/ --release "v$(head -1 VERSION)" --output dist/pages
 ```
 
-Verify canonical and language links, both downloads and the checksum after deployment. If needed, revert the Pages deployment and publish a corrected release with a higher build number. Keep previous release assets available.
+Verify canonical and language links, both downloads and the checksum after deployment. Compare the live feed with the generated one using `curl -fsS https://screenbridge.nicelittle.app/appcast.json | cmp - dist/pages/appcast.json`. Check for updates from an older build. If needed, revert the Pages deployment and publish a corrected release with a higher version and build number. Keep previous release assets available.
 
-部署后核对规范网址、语言切换、两份下载和校验值。如有问题，回退 Pages 部署，使用更高构建号发布修复版，并保留旧版下载。
+部署后核对规范网址、语言切换、两份下载和校验值。用上面的命令核对线上版本文件，再从旧版应用手动检查更新。如有问题，回退 Pages 部署，使用更高版本号和构建号发布修复版，并保留旧版下载。

@@ -1,0 +1,206 @@
+import Combine
+import Foundation
+
+/// Only stable tags can be published. Keep this grammar in sync with render-site.py.
+struct ReleaseVersion: Comparable {
+    let number: String
+    private let components: [Int]
+
+    init?(_ number: String) {
+        let fields = number.split(separator: ".", omittingEmptySubsequences: false)
+        guard fields.count == 3 else { return nil }
+        var components: [Int] = []
+        for field in fields {
+            guard field.utf8.count <= 9, let value = Int(field), value >= 0,
+                  String(value) == field else { return nil }
+            components.append(value)
+        }
+        self.number = number
+        self.components = components
+    }
+
+    static func < (lhs: Self, rhs: Self) -> Bool {
+        lhs.components.lexicographicallyPrecedes(rhs.components)
+    }
+
+    // Never open a URL supplied by the feed. CI stamps its repository into the app.
+    var releaseURL: URL {
+        let repo = Bundle.main.object(forInfoDictionaryKey: "ScreenBridgeRepository") as? String
+            ?? "fangbinwei/ScreenBridge"
+        return URL(string: "https://github.com")!.appendingPathComponent(repo)
+            .appendingPathComponent("releases/tag/v" + number)
+    }
+}
+
+enum UpdateFeed {
+    static let endpoint = URL(string: "https://screenbridge.nicelittle.app/appcast.json")!
+    private static let byteLimit = 4096
+
+    private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                        completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    static func fetch() async throws -> ReleaseVersion {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.urlCache = nil
+        config.timeoutIntervalForResource = 15
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        return try await read(from: session)
+    }
+
+    static func read(from session: URLSession) async throws -> ReleaseVersion {
+        var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("ScreenBridge", forHTTPHeaderField: "User-Agent")
+        let (bytes, response) = try await session.bytes(for: request, delegate: NoRedirect())
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200, http.url == endpoint,
+              http.expectedContentLength <= byteLimit else { throw URLError(.badServerResponse) }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < byteLimit else { throw URLError(.dataLengthExceedsMaximum) }
+            data.append(byte)
+        }
+        struct Feed: Decodable { let version: String }
+        let feed = try JSONDecoder().decode(Feed.self, from: data)
+        guard let version = ReleaseVersion(feed.version) else { throw URLError(.cannotParseResponse) }
+        return version
+    }
+}
+
+@MainActor
+final class UpdateChecker: ObservableObject {
+    enum Status: Equatable { case idle, checking, current, failed, skipped }
+    @Published private(set) var status: Status = .idle
+    @Published private(set) var automatic: Bool
+    @Published private(set) var available: ReleaseVersion? {
+        didSet { onAvailabilityChange?() }
+    }
+    var onAvailabilityChange: (() -> Void)?
+    /// Looking up a skipped release manually should not restore its menu badge.
+    var menuUpdate: ReleaseVersion? {
+        guard let available, available.number != defaults.string(forKey: "updates.skipped") else { return nil }
+        return available
+    }
+    let installed: ReleaseVersion?
+    private let defaults: UserDefaults
+    private let fetch: () async throws -> ReleaseVersion
+    private let now: () -> Date
+    private var timer: Timer?
+    private var request: Task<Void, Never>?
+    private var manual = false
+    private let day: TimeInterval = 24 * 60 * 60
+
+    init(defaults: UserDefaults,
+         version: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+         now: @escaping () -> Date = Date.init,
+         fetch: @escaping () async throws -> ReleaseVersion = UpdateFeed.fetch) {
+        self.defaults = defaults
+        self.now = now
+        self.fetch = fetch
+        installed = version.flatMap(ReleaseVersion.init)
+        automatic = defaults.bool(forKey: "updates.automatic")
+        if automatic { restoreNotice() }
+    }
+
+    private func restoreNotice() {
+        if let installed, let value = defaults.string(forKey: "updates.latest"),
+           let cached = ReleaseVersion(value), cached > installed,
+           value != defaults.string(forKey: "updates.skipped") {
+            available = cached
+        }
+    }
+
+    deinit {
+        timer?.invalidate()
+        request?.cancel()
+    }
+
+    func setAutomatic(_ enabled: Bool) {
+        guard enabled != automatic else { return }
+        automatic = enabled
+        defaults.set(enabled, forKey: "updates.automatic")
+        if enabled {
+            restoreNotice()
+            checkIfDue()
+        } else {
+            timer?.invalidate()
+            timer = nil
+            if !manual {
+                if request != nil { defaults.removeObject(forKey: "updates.lastAttempt") }
+                request?.cancel()
+                request = nil
+                status = .idle
+                available = nil
+            }
+        }
+    }
+
+    func skip() {
+        guard let available else { return }
+        defaults.set(available.number, forKey: "updates.skipped")
+        self.available = nil
+        status = .skipped
+    }
+
+    /// One timer, also for apps that stay open for days. A sleeping Mac runs
+    /// an overdue timer when its main run loop resumes.
+    @discardableResult
+    func checkIfDue() -> Task<Void, Never>? {
+        guard automatic, installed != nil else { return nil }
+        if let last = defaults.object(forKey: "updates.lastAttempt") as? Date {
+            let elapsed = now().timeIntervalSince(last)
+            if elapsed >= 0, elapsed < day {
+                schedule(after: day - elapsed)
+                return nil
+            }
+        }
+        return start(manually: false)
+    }
+
+    private func schedule(after interval: TimeInterval) {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
+            Task { @MainActor in self?.checkIfDue() }
+        }
+    }
+
+    @discardableResult
+    func checkNow() -> Task<Void, Never>? { start(manually: true) }
+
+    private func start(manually: Bool) -> Task<Void, Never>? {
+        guard let installed else { return nil }
+        // A user can ask for results while a background check is in flight.
+        if let request {
+            if manually { manual = true }
+            return request
+        }
+        manual = manually
+        status = .checking
+        defaults.set(now(), forKey: "updates.lastAttempt")
+        if automatic { schedule(after: day) }
+        request = Task { [weak self, fetch] in
+            guard !Task.isCancelled else { return }
+            let latest = try? await fetch()
+            guard !Task.isCancelled, let self else { return }
+            self.request = nil
+            defer { self.manual = false }
+            guard let latest else {
+                // Keep any previously verified release visible during an outage.
+                self.status = .failed
+                return
+            }
+            self.defaults.set(latest.number, forKey: "updates.latest")
+            let skipped = self.defaults.string(forKey: "updates.skipped") == latest.number
+            self.available = latest > installed && (self.manual || !skipped) ? latest : nil
+            self.status = latest <= installed ? .current : (self.available == nil ? .skipped : .idle)
+        }
+        return request
+    }
+}

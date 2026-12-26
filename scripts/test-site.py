@@ -76,6 +76,18 @@ class WebsiteTests(unittest.TestCase):
         self.assertEqual([row[0].text for row in urls], [BASE + 'en/', BASE + 'zh-Hans/'])
         self.assertFalse(list(self.out.rglob('*.zip')))
 
+    def test_update_feed_only_for_public_releases(self):
+        feed = self.out / 'appcast.json'
+        release = ('--repository', REPO, '--release', 'v' + VERSION)
+        self.render(*release, '--base-url', BASE)
+        self.assertEqual(json.loads(self.read('appcast.json')), {'version': VERSION})
+        for args in (('--repository', REPO, '--base-url', BASE), release, (), ('--downloads',)):
+            feed.write_text('stale')
+            for name in ('ScreenBridge.zip', 'ScreenBridge-source.zip'):
+                (self.out / name).touch()
+            self.render(*args)
+            self.assertFalse(feed.exists(), args)
+
     def test_invalid_inputs(self):
         for args in [('--repository', '../example'), ('--release', 'v'+VERSION),
                      ('--repository', REPO, '--release', 'v0.0'),

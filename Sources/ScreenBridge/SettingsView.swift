@@ -7,9 +7,27 @@ import BridgeCore
 
 private let paneWidth: CGFloat = 540
 
-/// 通用: the master switch, permission, displays, menu bar icon.
+/// 通用: the master switch, permission, menu bar icon, updates and displays.
 struct GeneralPane: View {
     @ObservedObject var model: Model
+    @ObservedObject var updates: UpdateChecker
+
+    private var updateMessage: String? {
+        guard updates.installed != nil else { return tr("updates.development") }
+        switch updates.status {
+        case .idle: return nil
+        case .checking: return tr("updates.checking")
+        case .current: return tr("updates.current")
+        case .failed: return tr("updates.failed")
+        case .skipped: return tr("updates.skipped")
+        }
+    }
+
+    private var height: CGFloat {
+        let rows = CGFloat(model.displays.count) * 42
+        let extra: CGFloat = (model.trusted ? 0 : 64) + (updates.available == nil ? 0 : 48)
+        return min(362 + rows + extra, (NSScreen.main?.visibleFrame.height ?? 900) - 110)
+    }
     private var running: Binding<Bool> {
         Binding(get: { model.enabled || model.waitingForDisplays }, set: { _ in model.toggle() })
     }
@@ -31,6 +49,41 @@ struct GeneralPane: View {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                 }
             }
+            Section {
+                Toggle(isOn: $model.showMenuBarIcon) {
+                    Text(tr("general.icon"))
+                    Text(tr("general.spotlight"))
+                }.toggleStyle(.switch)
+            }
+            Section {
+                HStack {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("ScreenBridge " + (updates.installed?.number ?? ""))
+                        if let message = updateMessage {
+                            Text(message).font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(minHeight: 34, alignment: .leading)
+                    Spacer()
+                    Button(tr("updates.check")) { updates.checkNow() }
+                        .disabled(updates.installed == nil || updates.status == .checking)
+                }
+                if let version = updates.available {
+                    HStack {
+                        Label(tr("updates.available", version.number), systemImage: "arrow.down.circle")
+                        Spacer()
+                        Button(tr("updates.skip")) { updates.skip() }
+                            .disabled(updates.status == .checking)
+                        Link(tr("updates.release"), destination: version.releaseURL)
+                    }
+                }
+                Toggle(isOn: Binding(get: { updates.automatic }, set: updates.setAutomatic)) {
+                    Text(tr("updates.automatic"))
+                    Text(tr(model.showMenuBarIcon ? "updates.hint" : "updates.hintHidden"))
+                }
+                .toggleStyle(.switch)
+                .disabled(updates.installed == nil)
+            }
             Section(tr("general.displays")) {
                 ForEach(model.displays) { screen in
                     Label {
@@ -41,15 +94,9 @@ struct GeneralPane: View {
                     }
                 }
             }
-            Section {
-                Toggle(isOn: $model.showMenuBarIcon) {
-                    Text(tr("general.icon"))
-                    Text(tr("general.spotlight"))
-                }.toggleStyle(.switch)
-            }
         }
         .formStyle(.grouped)
-        .frame(width: paneWidth, height: 380)
+        .frame(width: paneWidth, height: height)
     }
 }
 

@@ -99,7 +99,8 @@ def main():
             parser.error('Expected an absolute HTTPS base URL without credentials, query or fragment')
         base = base.rstrip('/') + '/'
     version = (SITE.parent / 'VERSION').read_text(encoding='utf-8').splitlines()[0]
-    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', version):
+    part = r'(?:0|[1-9][0-9]{0,8})'
+    if not re.fullmatch(rf'{part}\.{part}\.{part}', version):
         parser.error('Invalid VERSION')
     repository = ''
     if args.repository:
@@ -130,6 +131,13 @@ def main():
     else:
         for name in ('sitemap.xml', 'robots.txt'):
             (args.output / name).unlink(missing_ok=True)
+    # Only a public release has a matching, downloadable GitHub tag. A source
+    # preview in a reused directory must not keep advertising an old tag.
+    feed = args.output / 'appcast.json'
+    if base and args.release:
+        feed.write_text(json.dumps({'version': version}) + '\n', encoding='utf-8')
+    else:
+        feed.unlink(missing_ok=True)
 
 
 if __name__ == '__main__':

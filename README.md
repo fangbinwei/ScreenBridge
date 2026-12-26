@@ -25,13 +25,21 @@ Click the curved left arrow (**Undo Last Change**) to undo one adjustment. Click
 
 ScreenBridge runs on **macOS 13 or later** on Apple silicon and Intel Macs. It follows your Mac’s preferred languages and supports English and Simplified Chinese. You can set a language just for ScreenBridge in **System Settings → General → Language & Region → Applications**, then reopen the app.
 
-Download the universal ZIP from this repository’s **Releases** page when available, or [build from source](#build-from-source). The test builds are signed locally and haven’t been notarized by Apple. macOS may block them on first launch. Only run a build you trust. Unzip it and move `ScreenBridge.app` to Applications before granting access.
+Download the universal ZIP from this repository’s **Releases** page when available, or [build from source](#build-from-source). Release builds use an ad hoc signature and haven’t been notarized by Apple. macOS may block them on first launch. [Read Apple’s guidance](https://support.apple.com/en-us/102445) and only run a build you trust.
 
-**Updates.** Subscribe to Releases on GitHub for notifications. The app works offline and doesn’t check for updates. Quit ScreenBridge before replacing your copy.
+1. Unzip the download, move `ScreenBridge.app` to Applications and open it there.
+2. In **General**, click **Open System Settings**. Turn on ScreenBridge under **Privacy & Security → Accessibility** so it can reposition the pointer.
+3. Return to **General** and turn on **Enable ScreenBridge**. Try moving the pointer across your displays.
 
-ScreenBridge needs **Privacy & Security → Accessibility** access to track and reposition the pointer. If access looks enabled but the app still asks for it after a rebuild, quit ScreenBridge, remove the old entry from Accessibility, then add and enable the copy you actually use. Reopen it and turn on **Enable ScreenBridge**.
+If access looks enabled but the app still asks for it after an update, quit ScreenBridge, remove the old entry from Accessibility, then add and enable the copy in Applications. Reopen it and turn on **Enable ScreenBridge**.
 
 Closing Settings leaves the app running. If you hide its menu bar icon, open ScreenBridge from Spotlight. It remembers whether you left it on. It doesn’t add itself to your login items.
+
+## Updates
+
+Choose **Check for Updates** from the menu bar or **Settings → General**. To check daily while the app is running, turn on **Automatically check for updates** in General. It’s off by default. A dot next to the menu bar icon indicates a new version. If you hide the icon, you can still see updates in General.
+
+**View on GitHub** opens the release notes and downloads in your browser. Quit ScreenBridge before replacing your copy. The app never downloads or installs updates itself. **Skip This Version** silences reminders for that release only. You can still find it with a manual check.
 
 ## Fine-tune your displays
 
@@ -55,7 +63,7 @@ ScreenBridge imports supported macOS actions the first time you use it. Choose a
 
 ## Privacy and troubleshooting
 
-ScreenBridge works offline. It doesn’t change mouse speed or record keystrokes or pointer paths. When tracking stops, it saves session counters and timing data to `~/Library/Logs/ScreenBridge/last-session.json`. Preferences live in the `local.screenbridge.app` domain.
+Pointer correction and hot corners work offline. Update checks fetch `https://screenbridge.nicelittle.app/appcast.json` and compare versions on your Mac. The request doesn’t include your installed version, display layout, preferences or diagnostics. ScreenBridge doesn’t change mouse speed or record keystrokes or pointer paths. When tracking stops, it saves session counters and timing data to `~/Library/Logs/ScreenBridge/last-session.json`. Preferences live in the `local.screenbridge.app` domain.
 
 If a display change temporarily makes protection unavailable, ScreenBridge pauses and resumes when the layout is usable again. A manual pause stays in effect. Losing Accessibility access or repeated tracking failures returns pointer movement to macOS.
 

@@ -38,6 +38,11 @@ jobs:
         run: |
           python3 scripts/render-site.py --repository "$GITHUB_REPOSITORY" --release "$GITHUB_REF_NAME" \
             --base-url "$BASE_URL" --output dist/pages
+          jq -e --arg version "${GITHUB_REF_NAME#v}" '. == {version: $version}' dist/pages/appcast.json
+          grep -Fq "\"${BASE_URL%/}/appcast.json\"" Sources/ScreenBridge/UpdateChecker.swift || {
+            echo "PUBLIC_SITE_URL does not match the app’s update endpoint." >&2
+            exit 1
+          }
       - name: Install Wrangler
         run: npm install --prefix "$RUNNER_TEMP/tools" --no-audit --no-fund --ignore-scripts wrangler@4.177.0
       - name: Upload to the production branch

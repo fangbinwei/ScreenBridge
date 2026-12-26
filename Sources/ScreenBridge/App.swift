@@ -55,9 +55,11 @@ struct Display: Identifiable {
     }
 }
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var item: NSStatusItem!
     private var window: NSWindow!
+    private lazy var updates = UpdateChecker(defaults: model.defaults)
     private let model: Model = {
         let rehearsal = CommandLine.arguments.contains("--dry-arrange")
         return Model(arranger: rehearsal ? RefusingArranger() : SystemArranger(), rehearsal: rehearsal)
@@ -68,9 +70,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.image = NSImage(systemSymbolName: "display.2", accessibilityDescription: "ScreenBridge")
         model.stateChanged = { [weak self] in self?.refreshMenu() }
+        updates.onAvailabilityChange = { [weak self] in self?.refreshMenu() }
         refreshMenu()
+        if !model.rehearsal { updates.checkIfDue() }
         // Launched at login with protection already resumed: stay in the menu bar.
-        if model.needsAttention { showSettings() }
+        if model.needsAttention { openSettings(general: !model.trusted) }
     }
     private func refreshMenu() {
         let menu = NSMenu()
@@ -79,8 +83,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         add(menu, tr("menu.settings"), #selector(showSettings), ",")
         add(menu, model.enabled || model.waitingForDisplays ? tr("menu.pause") : tr("menu.enable"), #selector(toggle), "")
         menu.addItem(.separator())
+        let update = updates.menuUpdate
+        if let version = update {
+            add(menu, tr("updates.available", version.number) + "…", #selector(showUpdates), "")
+        } else {
+            add(menu, tr("menu.checkUpdates"), #selector(checkUpdates), "")
+        }
         add(menu, tr("menu.quit"), #selector(quit), "q")
         item.menu = menu
+        item.button?.title = update == nil ? "" : "•"
+        item.button?.imagePosition = update == nil ? .imageOnly : .imageLeading
+        item.button?.toolTip = update.map { tr("updates.available", $0.number) }
         item.button?.appearsDisabled = !model.enabled
         item.isVisible = model.showMenuBarIcon
     }
@@ -107,6 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let main = NSMenu()
         main.addItem(submenu("ScreenBridge", [
             item(tr("menu.about"), #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
+            item(tr("menu.checkUpdates"), #selector(checkUpdates), "", self),
             .separator(),
             item(tr("menu.settings"), #selector(showSettings), ",", self),
             .separator(),
@@ -128,25 +142,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ]))
         return main
     }
-    @objc func showSettings() {
-        // Bringing an existing settings window forward keeps its notices.
-        if window?.isVisible != true { model.settingsOpened() }
+    @objc private func checkUpdates() {
+        showUpdates()
+        updates.checkNow()
+    }
+    @objc private func showUpdates() { openSettings(general: true) }
+    @objc func showSettings() { openSettings(general: false) }
+    private func openSettings(general: Bool) {
         if window == nil {
             // HIG › Settings › macOS: toolbar panes, the title names the pane, the last
             // pane is restored, minimize and zoom are dimmed, the window fits its pane.
-            window = NSWindow(contentViewController: SettingsTabs(model: model))
+            window = NSWindow(contentViewController: SettingsTabs(model: model, updates: updates))
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             window.center()
-            NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window,
-                                                   queue: .main) { [weak self] _ in
-                self?.model.showCornerZones = false
-                self?.model.sizesRequested = false
-                self?.model.showsOffsetCalibration = false
-                self?.model.settingsClosed()
-                self?.leaveForeground()
-            }
+            NotificationCenter.default.addObserver(self, selector: #selector(settingsWillClose(_:)),
+                                                    name: NSWindow.willCloseNotification, object: window)
         }
+        // Select the destination before recording visible hints. Checking for
+        // updates must not dismiss the introduction on a previously selected tab.
+        if general { (window.contentViewController as? SettingsTabs)?.selectedTabViewItemIndex = 0 }
+        if !window.isVisible { model.settingsOpened() }
         // A Dock icon (and ⌘-Tab entry) only while the settings window is open.
         if !NSApp.isActive, let front = NSWorkspace.shared.frontmostApplication, front != .current {
             previousApp = front
@@ -154,6 +170,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+    }
+    @objc private func settingsWillClose(_ notification: Notification) {
+        model.showCornerZones = false
+        model.sizesRequested = false
+        model.showsOffsetCalibration = false
+        model.settingsClosed()
+        leaveForeground()
     }
     /// The app that was in front before settings opened; it gets the focus back.
     private var previousApp: NSRunningApplication?
@@ -183,7 +206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 @main
 enum ScreenBridgeApp {
-    static func main() {
+    @MainActor static func main() {
         if CommandLine.arguments.contains("--diagnose") {
             let displays = Display.all()
             for display in displays {
@@ -218,7 +241,7 @@ enum ScreenBridgeApp {
 /// The settings window's toolbar panes: 通用, 跨屏, 触发角.
 final class SettingsTabs: NSTabViewController {
     private let model: Model
-    init(model: Model) {
+    init(model: Model, updates: UpdateChecker) {
         self.model = model
         super.init(nibName: nil, bundle: nil)
         tabStyle = .toolbar
@@ -232,7 +255,7 @@ final class SettingsTabs: NSTabViewController {
             return item
         }
         let last = model.defaults.integer(forKey: "settingsPane")
-        addTabViewItem(pane(tr("tab.general"), "gearshape", GeneralPane(model: model)))
+        addTabViewItem(pane(tr("tab.general"), "gearshape", GeneralPane(model: model, updates: updates)))
         addTabViewItem(pane(tr("tab.displays"), "display.2", CrossingPane(model: model)))
         addTabViewItem(pane(tr("tab.corners"), "rectangle.dashed", CornersPane(model: model)))
         selectedTabViewItemIndex = tabViewItems.indices.contains(last) ? last : 0

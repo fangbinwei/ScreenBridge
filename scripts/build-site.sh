@@ -21,6 +21,7 @@ verify() {
     local bundle="$1" info="$1/Contents/Info.plist"
     codesign --verify --deep --strict "$bundle"
     if [[ $(/usr/libexec/PlistBuddy -c 'Print :ScreenBridgeCommit' "$info") != "$commit" ||
+          $(/usr/libexec/PlistBuddy -c 'Print :ScreenBridgeRepository' "$info") != "${GITHUB_REPOSITORY:-fangbinwei/ScreenBridge}" ||
           $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info") != "$version" ||
           $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$info") != "$build" ]]; then
         echo 'Stale build. Run bash scripts/build-app.sh --universal for this commit.' >&2
