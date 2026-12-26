@@ -35,6 +35,9 @@ jobs:
               contains(["ScreenBridge-\($version)-universal.zip", "ScreenBridge-\($version)-source.zip", "SHA256SUMS"]))
           ' "$RUNNER_TEMP/release.json"
       - name: Render only the static pages
+        env:
+          GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
+          BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
         run: |
           python3 scripts/render-site.py --repository "$GITHUB_REPOSITORY" --release "$GITHUB_REF_NAME" \
             --base-url "$BASE_URL" --output dist/pages

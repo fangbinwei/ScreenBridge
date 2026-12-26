@@ -6,7 +6,7 @@
 
 ![系统默认情况下，指针跨屏时向下跳。开启 ScreenBridge 后，指针沿直线移动。](docs/assets/crossing.gif)
 
-[安装](#安装) · [从源码构建](#从源码构建) · [参与贡献](CONTRIBUTING.md) · [报告安全问题](SECURITY.md)
+[在线体验](https://screenbridge.nicelittle.app/zh-Hans/) · [下载 Mac 版](https://github.com/fangbinwei/ScreenBridge/releases/latest) · [安装](#安装) · [从源码构建](#从源码构建) · [参与贡献](CONTRIBUTING.md) · [报告安全问题](SECURITY.md)
 
 ## 鼠标跨屏时，为什么会突然跳一下？
 
@@ -25,7 +25,7 @@
 
 支持 **macOS 13 及以上版本**，兼容 Apple 芯片和 Intel Mac。应用跟随系统语言，提供简体中文和英文。想单独设置 ScreenBridge 的语言，可在「系统设置 → 通用 → 语言与地区 → 应用程序」中更改，然后重新打开应用。
 
-版本发布后，可从本仓库的 **Releases** 页面下载通用版 ZIP，也可以[从源码构建](#从源码构建)。发布包使用临时签名，未经 Apple 公证，macOS 可能会阻止首次打开。请先阅读 [Apple 的安全说明](https://support.apple.com/zh-cn/102445)，确认来源可信后再使用。
+在[最新版本](https://github.com/fangbinwei/ScreenBridge/releases/latest)页面下载文件名以 `-universal.zip` 结尾的安装包，也可以[从源码构建](#从源码构建)。发布包使用临时签名，未经 Apple 公证，macOS 可能会阻止首次打开。请先阅读 [Apple 的安全说明](https://support.apple.com/zh-cn/102445)，确认来源可信后再使用。
 
 1. 解压后，把 `ScreenBridge.app` 拖到「应用程序」，从那里打开它。
 2. 在「通用」里点「打开系统设置」，在「隐私与安全性 → 辅助功能」中打开 ScreenBridge 的开关，允许它移动指针。

@@ -2,6 +2,7 @@
 import argparse
 import html
 import json
+import os
 import re
 from pathlib import Path
 from urllib.parse import urljoin, urlsplit
@@ -58,6 +59,14 @@ def render(template, lang, messages, root, base, repository, tag, downloads, ver
                       f'<meta property="og:url" content="{canonical}">',
                       f'<meta property="og:title" content="{html.escape(data["title"])}">',
                       f'<meta property="og:description" content="{html.escape(data["description"])}">'])
+        # These public tags verify ownership of the deployed site only.
+        for name, key in [('google-site-verification', 'GOOGLE_SITE_VERIFICATION'),
+                          ('msvalidate.01', 'BING_SITE_VERIFICATION')]:
+            value = os.environ.get(key, '').strip()
+            if value:
+                if not re.fullmatch(r'[A-Za-z0-9_=-]{1,256}', value):
+                    raise ValueError(f'Expected the verification code only for {key}')
+                links.append(f'<meta name="{name}" content="{value}">')
         product = {'@context': 'https://schema.org', '@type': 'SoftwareApplication',
                    'name': 'ScreenBridge', 'applicationCategory': 'UtilitiesApplication',
                    'operatingSystem': 'macOS 13+', 'inLanguage': lang, 'url': base + lang + '/',

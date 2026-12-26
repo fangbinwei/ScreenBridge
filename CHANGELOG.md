@@ -2,7 +2,10 @@
 
 [English README](README.md) · [中文说明](README.zh-CN.md)
 
-## 0.5.0 · Unreleased · 尚未发布
+## 0.5.0 · First public release · 首次公开发布
+
+- Move the pointer across displays with different sizes and scaling, adjust their positions in the diagram, and protect hot corners next to another display.
+- 鼠标在尺寸或缩放比例不同的屏幕之间移动时，可以沿着原来的方向跨屏。在示意图里拖动屏幕即可调整排列，也可以保护被邻屏挡住的触发角。
 
 - Check for updates from the menu bar or General. Optional daily checks show a dot when a release is available. You can skip individual versions. Downloads stay in your browser.
 - 在菜单栏或「通用」中检查更新。开启每日自动检查后，发现新版时菜单栏会出现圆点。可以跳过某一版，也可以在浏览器中查看和下载。

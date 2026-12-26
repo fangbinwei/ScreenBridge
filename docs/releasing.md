@@ -52,6 +52,7 @@ Use one [Direct Upload project](https://developers.cloudflare.com/pages/get-star
 | --- | --- | --- |
 | GitHub repository variable | `CLOUDFLARE_PAGES_PROJECT` | Exact Pages project name. Leave unset to skip deployment. 留空则跳过部署。 |
 | GitHub environment `cloudflare-pages` variable | `PUBLIC_SITE_URL` | `https://screenbridge.nicelittle.app/` |
+| Same environment variables | `GOOGLE_SITE_VERIFICATION`, `BING_SITE_VERIFICATION` | Optional public verification codes from the HTML tag's content attribute. 可选，填写站点验证元标记中公开的 content 值。 |
 | Same environment secret | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID · 账户 ID |
 | Same environment secret | `CLOUDFLARE_API_TOKEN` | Pages Edit for that account only. No DNS permission. 仅限该账户的 Pages 编辑权限，无需 DNS 权限。 |
 

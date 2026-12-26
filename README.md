@@ -6,7 +6,7 @@
 
 ![The pointer drops at the seam by default and travels straight across with ScreenBridge.](docs/assets/crossing.gif)
 
-[Install](#install) · [Build from source](#build-from-source) · [Contribute](CONTRIBUTING.md) · [Report a security issue](SECURITY.md)
+[Try the demo](https://screenbridge.nicelittle.app/en/) · [Download for Mac](https://github.com/fangbinwei/ScreenBridge/releases/latest) · [Install](#install) · [Build from source](#build-from-source) · [Contribute](CONTRIBUTING.md) · [Report a security issue](SECURITY.md)
 
 ## Why does my pointer jump up or down when I move between screens?
 
@@ -25,7 +25,7 @@ Click the curved left arrow (**Undo Last Change**) to undo one adjustment. Click
 
 ScreenBridge runs on **macOS 13 or later** on Apple silicon and Intel Macs. It follows your Mac’s preferred languages and supports English and Simplified Chinese. You can set a language just for ScreenBridge in **System Settings → General → Language & Region → Applications**, then reopen the app.
 
-Download the universal ZIP from this repository’s **Releases** page when available, or [build from source](#build-from-source). Release builds use an ad hoc signature and haven’t been notarized by Apple. macOS may block them on first launch. [Read Apple’s guidance](https://support.apple.com/en-us/102445) and only run a build you trust.
+Download the [latest release](https://github.com/fangbinwei/ScreenBridge/releases/latest) and choose the file ending in `-universal.zip`, or [build from source](#build-from-source). Release builds use an ad hoc signature and haven’t been notarized by Apple. macOS may block them on first launch. [Read Apple’s guidance](https://support.apple.com/en-us/102445) and only run a build you trust.
 
 1. Unzip the download, move `ScreenBridge.app` to Applications and open it there.
 2. In **General**, click **Open System Settings**. Turn on ScreenBridge under **Privacy & Security → Accessibility** so it can reposition the pointer.

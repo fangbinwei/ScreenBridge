@@ -1,5 +1,7 @@
 """Exercise the bilingual renderer without network access or a macOS build."""
 import json
+import os
+from unittest.mock import patch
 from pathlib import Path
 import subprocess
 import sys
@@ -51,6 +53,17 @@ class WebsiteTests(unittest.TestCase):
         self.render('--downloads')
         self.assertIn('href="ScreenBridge.zip"', self.read())
         self.assertIn('href="../ScreenBridge-source.zip"', self.read('en/index.html'))
+
+    def test_verification_tags_are_for_public_pages_only(self):
+        with patch.dict(os.environ, GOOGLE_SITE_VERIFICATION='example-code', BING_SITE_VERIFICATION='B123'):
+            self.render('--base-url', BASE, '--repository', REPO)
+            self.assertIn('<meta name="google-site-verification" content="example-code">', self.read())
+            self.assertIn('<meta name="msvalidate.01" content="B123">', self.read('zh-Hans/index.html'))
+            self.render()
+            self.assertNotIn('google-site-verification', self.read())
+            self.assertNotIn('msvalidate.01', self.read())
+        with patch.dict(os.environ, GOOGLE_SITE_VERIFICATION='"><script>'):
+            self.render('--base-url', BASE, '--repository', REPO, fails=True)
 
     def test_source_only(self):
         self.render('--repository', REPO, '--base-url', BASE)
