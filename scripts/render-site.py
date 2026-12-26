@@ -140,6 +140,15 @@ def main():
     else:
         for name in ('sitemap.xml', 'robots.txt'):
             (args.output / name).unlink(missing_ok=True)
+    # Keep the public IndexNow ownership file at the URL sent to the search engine.
+    proof = args.output / 'verify-indexnow.txt'
+    key = os.environ.get('INDEXNOW_KEY', '').strip()
+    if base and key:
+        if not re.fullmatch(r'[A-Za-z0-9-]{8,128}', key):
+            parser.error('Invalid IndexNow verification key')
+        proof.write_text(key, encoding='utf-8')
+    else:
+        proof.unlink(missing_ok=True)
     # Only a public release has a matching, downloadable GitHub tag. A source
     # preview in a reused directory must not keep advertising an old tag.
     feed = args.output / 'appcast.json'

@@ -65,6 +65,16 @@ class WebsiteTests(unittest.TestCase):
         with patch.dict(os.environ, GOOGLE_SITE_VERIFICATION='"><script>'):
             self.render('--base-url', BASE, '--repository', REPO, fails=True)
 
+    def test_indexnow_proof_stays_on_the_public_site(self):
+        with patch.dict(os.environ, INDEXNOW_KEY='test-public-verification'):
+            for extra in [[], ['--release', 'v' + VERSION]]:
+                self.render('--base-url', BASE, '--repository', REPO, *extra)
+                self.assertEqual(self.read('verify-indexnow.txt'), 'test-public-verification')
+            self.render()
+            self.assertFalse((self.out / 'verify-indexnow.txt').exists())
+        with patch.dict(os.environ, INDEXNOW_KEY='bad/verification'):
+            self.render('--base-url', BASE, '--repository', REPO, fails=True)
+
     def test_source_only(self):
         self.render('--repository', REPO, '--base-url', BASE)
         self.assertIn('href="https://github.com/example/ScreenBridge"', self.read())

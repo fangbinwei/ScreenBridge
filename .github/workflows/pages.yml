@@ -38,6 +38,7 @@ jobs:
         env:
           GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
           BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
+          INDEXNOW_KEY: ${{ vars.INDEXNOW_KEY }}
         run: |
           python3 scripts/render-site.py --repository "$GITHUB_REPOSITORY" --release "$GITHUB_REF_NAME" \
             --base-url "$BASE_URL" --output dist/pages
