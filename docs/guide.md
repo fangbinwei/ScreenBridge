@@ -35,7 +35,7 @@ Choose an action for a corner of the main display in **Hot Corners**, then slide
 ## Updates and troubleshooting
 
 - **How do I update?** Choose **Check for Updates** in the menu bar or **General**. Automatic checks are off by default. Enable them to check daily while the app is running. A dot by the menu bar icon indicates a new version. Choose **View on GitHub**, download the new version and quit ScreenBridge before replacing it. The app never installs updates itself.
-- **Still prompted for access after an update?** Quit ScreenBridge, remove the old entry in **System Settings → Privacy & Security → Accessibility**, then add and enable the copy in Applications. Reopen the app.
+- **Already allowed, but still prompted after an update?** Choose **Open System Settings** in General. Locate the app in Finder first (use **Show in Finder** if available), then quit ScreenBridge. In the list of allowed apps, select only its old entry and click **−**. Click **+**, choose the same copy in Applications, allow access and reopen it. Check **Enable ScreenBridge** in General.
 - **Missing menu bar icon?** Closing Settings leaves the app running. If you hid its icon, open ScreenBridge from Spotlight. The app doesn’t add itself to your login items.
 - **Paused after reconnecting a display?** ScreenBridge resumes when the layout is usable again. If you paused it yourself, turn it back on manually.
 - **How do I change languages?** ScreenBridge follows your Mac’s preferred languages. Choose English or Simplified Chinese in **System Settings → General → Language & Region → Applications** and reopen the app.

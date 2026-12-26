@@ -1,8 +1,22 @@
 import XCTest
+import CoreGraphics
 import BridgeCore
 @testable import ScreenBridge
 
 final class AppEditionTests: XCTestCase {
+    func testDiagnosticRequiresAnEnabledMouseTapOwnedByTheApp() {
+        var tap = CGEventTapInformation()
+        tap.tappingProcess = 123
+        tap.eventsOfInterest = CGEventMask(1) << CGEventType.mouseMoved.rawValue
+        tap.enabled = false
+        XCTAssertEqual(TrackingDiagnostic.status(for: 123, taps: [tap]), .inactive)
+        tap.enabled = true
+        XCTAssertEqual(TrackingDiagnostic.status(for: 124, taps: [tap]), .inactive)
+        XCTAssertEqual(TrackingDiagnostic.status(for: 123, taps: [tap]), .active)
+        tap.eventsOfInterest = CGEventMask(1) << CGEventType.keyDown.rawValue
+        XCTAssertEqual(TrackingDiagnostic.status(for: 123, taps: [tap]), .inactive)
+    }
+
     private let suite = "ScreenBridgeDevTests." + UUID().uuidString
     private lazy var dev = UserDefaults(suiteName: suite)!
 

@@ -27,6 +27,7 @@ struct GeneralPane: View {
         let rows = CGFloat(model.displays.count) * 42
         let extra: CGFloat = (model.trusted ? 0 : 74) + (updates.available == nil ? 0 : 48)
             + (model.validation == nil ? 0 : 48)
+            + (model.needsAccessRecovery ? 146 : 0)
         return min(372 + rows + extra, (NSScreen.main?.visibleFrame.height ?? 900) - 110)
     }
     private var running: Binding<Bool> {
@@ -36,14 +37,30 @@ struct GeneralPane: View {
         Form {
             Section {
                 Toggle(isOn: running) {
-                    Text(tr("general.enable"))
+                    Text(tr("general.enable", AppEdition.name))
                     Text(model.status)
                 }
                 .toggleStyle(.switch)
                 .disabled(!model.trusted || (!running.wrappedValue && model.validation != nil))
                 if !model.trusted {
-                    LabeledContent(tr("general.permission")) {
+                    LabeledContent(tr("general.permission", AppEdition.name)) {
                         Button(tr("general.grant")) { model.authorize() }
+                    }
+                    if model.needsAccessRecovery {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(tr("general.recoverTitle")).fontWeight(.medium)
+                            Text(tr("general.recoverSteps", AppEdition.name))
+                                .font(.callout).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if Bundle.main.bundleURL.pathExtension == "app" {
+                                Button {
+                                    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                                } label: {
+                                    Label(tr("general.reveal"), systemImage: "folder")
+                                }
+                            }
+                        }
+                        .padding(.vertical, 3)
                     }
                 }
                 if let error = model.validation {

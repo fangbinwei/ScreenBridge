@@ -76,10 +76,13 @@
 "engine.sync" = "无法同步跨屏指针位置，已自动暂停。";
 "engine.timeout" = "鼠标监听超时且无法恢复，已恢复正常鼠标移动。";
 "general.displays" = "显示器";
-"general.enable" = "启用 ScreenBridge";
+"general.enable" = "启用 %1$@";
 "general.grant" = "打开系统设置…";
 "general.icon" = "在菜单栏显示图标";
-"general.permission" = "在「隐私与安全性 → 辅助功能」中允许 ScreenBridge 移动指针。";
+"general.permission" = "在系统设置中允许 %1$@ 控制指针。";
+"general.recoverTitle" = "系统设置里的开关已经打开了？";
+"general.recoverSteps" = "1. 在访达中找到 %1$@，然后退出应用。\n2. 在系统设置中选中它的旧条目，点「−」移除。\n3. 点「+」添加刚才找到的应用，允许访问后重新打开它。";
+"general.reveal" = "在访达中显示";
 "general.spotlight" = "隐藏后可从 Spotlight 打开设置。";
 "help.align" = "2  对齐";
 "help.alignHint" = "看桌上的两块屏幕。慢慢拖动，直到两边同号的线连成一条直线。";
@@ -200,7 +203,7 @@
 "status.access" = "请授权辅助功能，授权后自动启用。";
 "status.changed" = "显示器配置已变化，当前排列无法保护。排列可用后会自动继续。";
 "status.corners" = "触发角保护已启用 · 跨屏位置校正已关闭";
-"status.failed" = "无法监听鼠标，请检查辅助功能权限后重新打开。";
+"status.failed" = "鼠标监听启动失败，请退出应用后重新打开。";
 "status.grantFirst" = "请先授权辅助功能，再点击启用。";
 "status.noDisplays" = "未检测到显示器，显示器恢复后会自动继续。";
 "status.paused" = "已暂停";

@@ -248,7 +248,10 @@ enum ScreenBridgeApp {
             for target in corners.targets {
                 print("Corner takeover: \(target.corner.rawValue) = \(CornerActions.name(target.action) ?? "?"), modifiers=\(target.modifiers)")
             }
-            print("Accessibility: \(AXIsProcessTrusted())")
+            // A shell may have Accessibility access even if the Finder-launched
+            // app does not. Report the GUI's actual mouse tap separately.
+            print("Accessibility (diagnostic process only): \(AXIsProcessTrusted())")
+            print("Running app mouse tracking: \(TrackingDiagnostic.current())")
             return
         }
         guard let session = SessionLock() else {
@@ -279,6 +282,32 @@ enum ScreenBridgeApp {
         let delegate = AppDelegate()
         app.delegate = delegate
         withExtendedLifetime((session, observer, delegate)) { app.run() }
+    }
+}
+
+enum TrackingDiagnostic: String {
+    case active, inactive, unavailable
+    case notRunning = "not running"
+
+    static func current() -> String {
+        guard let id = Bundle.main.bundleIdentifier else { return unavailable.rawValue }
+        let apps = NSRunningApplication.runningApplications(withBundleIdentifier: id).filter {
+            !$0.isTerminated && $0.processIdentifier != getpid() && $0.bundleURL?.path == Bundle.main.bundleURL.path
+        }
+        guard !apps.isEmpty else { return notRunning.rawValue }
+        guard apps.count == 1, let app = apps.first, app.isFinishedLaunching else { return unavailable.rawValue }
+        var count: UInt32 = 0
+        guard CGGetEventTapList(0, nil, &count) == .success else { return unavailable.rawValue }
+        var taps = Array(repeating: CGEventTapInformation(), count: Int(count) + 1)
+        guard CGGetEventTapList(UInt32(taps.count), &taps, &count) == .success,
+              count <= taps.count else { return unavailable.rawValue }
+        return status(for: app.processIdentifier, taps: taps.prefix(Int(count))).rawValue
+    }
+
+    static func status(for pid: pid_t, taps: ArraySlice<CGEventTapInformation>) -> Self {
+        let mouseMoved = CGEventMask(1) << CGEventType.mouseMoved.rawValue
+        return taps.contains { $0.tappingProcess == pid && $0.enabled && $0.eventsOfInterest & mouseMoved != 0 }
+            ? .active : .inactive
     }
 }
 

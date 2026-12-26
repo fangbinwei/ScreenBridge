@@ -76,10 +76,13 @@
 "engine.sync" = "Couldn’t position the pointer on the next display. ScreenBridge paused automatically.";
 "engine.timeout" = "Pointer tracking timed out and couldn’t restart. Normal pointer movement has resumed.";
 "general.displays" = "Displays";
-"general.enable" = "Enable ScreenBridge";
+"general.enable" = "Enable %1$@";
 "general.grant" = "Open System Settings…";
 "general.icon" = "Show icon in menu bar";
-"general.permission" = "To let ScreenBridge move the pointer, turn it on under Privacy & Security → Accessibility.";
+"general.permission" = "Allow %1$@ to control the pointer in System Settings.";
+"general.recoverTitle" = "Already switched on in System Settings?";
+"general.recoverSteps" = "1. Locate %1$@ in Finder, then quit the app.\n2. In System Settings, select its old entry and click −.\n3. Click + to add the copy you found, allow access, then reopen it.";
+"general.reveal" = "Show in Finder";
 "general.spotlight" = "If you hide the icon, open ScreenBridge from Spotlight to return to Settings.";
 "help.align" = "2  Line up";
 "help.alignHint" = "Watch the two screens on your desk. Keep dragging until lines with the same number meet across the gap.";
@@ -200,7 +203,7 @@
 "status.access" = "Grant Accessibility access to start ScreenBridge automatically.";
 "status.changed" = "The new layout doesn’t support protection. ScreenBridge will resume when the layout is usable again.";
 "status.corners" = "Hot corner protection is on · Pointer alignment is off";
-"status.failed" = "Can’t track the pointer. Check Accessibility access and reopen ScreenBridge.";
+"status.failed" = "Pointer tracking couldn’t start. Quit and reopen the app.";
 "status.grantFirst" = "Grant Accessibility access, then turn on ScreenBridge.";
 "status.noDisplays" = "No displays detected. ScreenBridge will resume when they reconnect.";
 "status.paused" = "Paused";

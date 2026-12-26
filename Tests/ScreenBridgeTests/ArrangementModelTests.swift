@@ -50,6 +50,20 @@ final class ArrangementModelTests: XCTestCase {
         Model(arranger: desk, rehearsal: false, defaults: settings, readDisplays: { [desk] in desk.displays })
     }
 
+    func testAccessRecoveryOnlyWhenRequestedAndUntrusted() {
+        let app = model()
+        app.trusted = false
+        XCTAssertFalse(app.needsAccessRecovery)
+        settings.set(true, forKey: "resumeOnLaunch")
+        XCTAssertTrue(app.needsAccessRecovery)
+        app.trusted = true
+        XCTAssertFalse(app.needsAccessRecovery)
+        app.trusted = false
+        settings.set(false, forKey: "resumeOnLaunch")
+        XCTAssertFalse(app.needsAccessRecovery)
+        XCTAssertEqual(desk.writes, 0)
+    }
+
     private func settle(_ model: Model, line: UInt = #line) {
         let deadline = Date().addingTimeInterval(2)
         while model.arranging, Date() < deadline {

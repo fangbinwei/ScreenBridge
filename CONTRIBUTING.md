@@ -49,8 +49,8 @@ With full Xcode selected, `bash scripts/build-app.sh` builds for Apple silicon a
 
 选用完整 Xcode 后，`bash scripts/build-app.sh` 默认构建兼容 Apple 芯片和 Intel 的通用版本。仅安装命令行工具时，默认构建本机版本。可用 `--native` 指定本机架构，或用 `--universal` 要求同时构建两种架构。脚本优先使用本地的 ScreenBridge Local Signing 签名证书，找不到时使用临时签名。可通过 `SCREENBRIDGE_SIGN_IDENTITY` 指定其他证书。
 
-To inspect the layout without switching apps, run `/Applications/ScreenBridge.app/Contents/MacOS/ScreenBridge --diagnose` with the release installed.
+To inspect the layout without switching apps, run `/Applications/ScreenBridge.app/Contents/MacOS/ScreenBridge --diagnose`. In builds after 0.5.0, check **Running app mouse tracking** for the exact copy you launched. An inactive tap can also mean the user paused the app. The command’s own Accessibility result can differ from the menu bar app’s. Redact display identifiers before sharing output.
 
-已安装正式版时，运行 `/Applications/ScreenBridge.app/Contents/MacOS/ScreenBridge --diagnose` 可只读查看屏幕排列，无需切换应用。
+运行 `/Applications/ScreenBridge.app/Contents/MacOS/ScreenBridge --diagnose` 可只读查看屏幕排列。0.5.0 之后的构建中，查看 **Running app mouse tracking** 可确认这个路径下的应用是否正在监听鼠标。手动暂停也会显示未监听。命令行自身的辅助功能权限可能与菜单栏应用不同。分享结果前请遮住显示器标识。
 
 [User guide](docs/guide.md) · [使用指南](docs/guide.zh-CN.md) · [Release guide · 发布指南](docs/releasing.md)

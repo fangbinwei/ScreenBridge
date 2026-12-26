@@ -57,6 +57,9 @@ final class Model: ObservableObject {
         get { defaults.bool(forKey: "resumeOnLaunch") }
         set { defaults.set(newValue, forKey: "resumeOnLaunch") }
     }
+    // A saved request to run survives an update. macOS can still list an older
+    // signature as allowed, but only the running app can check its own access.
+    var needsAccessRecovery: Bool { !trusted && wantsEnabled }
 
     // MARK: Arranging displays to match the desk
 
@@ -505,14 +508,7 @@ final class Model: ObservableObject {
                 self.systemCorners = system
                 self.applyCorners()
             }
-            let trusted = AXIsProcessTrusted()
-            let granted = trusted && !self.trusted
-            if trusted != self.trusted { self.trusted = trusted }
-            if (self.enabled || self.waitingForDisplays) && !trusted {
-                self.pause(message: tr("status.revoked"))
-            } else if granted && self.wantsEnabled && !self.enabled && !self.waitingForDisplays {
-                self.resume()
-            }
+            self.refreshAccess(AXIsProcessTrusted())
         }
         if wantsEnabled { resume() }
         // @Published emits before the value is stored; hop to the next turn of the
@@ -768,9 +764,18 @@ final class Model: ObservableObject {
         refreshGuides()
         stateChanged?()
     }
+    private func refreshAccess(_ allowed: Bool) {
+        let granted = allowed && !trusted
+        if allowed != trusted { trusted = allowed }
+        if (enabled || waitingForDisplays) && !allowed {
+            pause(message: tr("status.revoked"))
+        } else if granted && wantsEnabled && !enabled && !waitingForDisplays {
+            resume()
+        }
+    }
     func authorize() {
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        trusted = AXIsProcessTrustedWithOptions(options)
+        refreshAccess(AXIsProcessTrustedWithOptions(options))
         if !trusted, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }
