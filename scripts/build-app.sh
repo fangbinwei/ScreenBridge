@@ -60,6 +60,9 @@ trap 'rm -rf "$work"' EXIT
 app="$work/ScreenBridge.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/ScreenBridge"
+# Remove the linker's debug map, which records absolute source and object paths.
+# Strip only the bundle copy. SwiftPM keeps its symbols for local debugging.
+xcrun strip -S -no_code_signature_warning "$app/Contents/MacOS/ScreenBridge"
 if [[ $arch == universal ]]; then
     slices=$(lipo -archs "$app/Contents/MacOS/ScreenBridge")
     [[ " $slices " == *" arm64 "* && " $slices " == *" x86_64 "* ]] || {

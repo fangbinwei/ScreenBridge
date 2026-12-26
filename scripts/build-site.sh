@@ -36,6 +36,7 @@ verify() {
     cmp NOTICE "$bundle/Contents/Resources/NOTICE"
 }
 verify "$app"
+python3 scripts/check-privacy.py --executable "$app/Contents/MacOS/ScreenBridge"
 stage=$(mktemp -d dist/.site.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/site"
