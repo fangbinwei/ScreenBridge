@@ -16,11 +16,36 @@ extension ReleaseVersion {
     }
 }
 
-enum UpdateOutcome { case dismissed, skipped, failed }
+enum UpdateOutcome: Equatable {
+    case dismissed, skipped, staged, failed
+
+    // Once installation is staged, "skip" cancels only this installation.
+    // Dismissing it instead leaves Sparkle's install-on-quit helper running.
+    static func outcome(for choice: SPUUserUpdateChoice, stage: SPUUserUpdateStage) -> Self {
+        if choice == .skip { return stage == .installing ? .dismissed : .skipped }
+        if choice == .dismiss && stage == .installing { return .staged }
+        return .dismissed
+    }
+}
 
 @MainActor
 protocol UpdateInstalling: AnyObject {
     func present(_ version: ReleaseVersion, completion: @escaping (UpdateOutcome) -> Void) throws
+    func focus()
+}
+
+/// Sparkle reports the first prompt to the updater delegate. The final
+/// install-and-relaunch reply only passes through the user driver.
+@MainActor
+private final class UpdateDialog: SPUStandardUserDriver {
+    var onReadyChoice: ((SPUUserUpdateChoice) -> Void)?
+
+    override func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
+        super.showReady(toInstallAndRelaunch: { [weak self] choice in
+            self?.onReadyChoice?(choice)
+            reply(choice)
+        })
+    }
 }
 
 /// Created only for the release app. Leave Sparkle dormant until the user opens
@@ -30,9 +55,10 @@ final class UpdateInstaller: NSObject, UpdateInstalling, SPUUpdaterDelegate {
     private static let feed = "https://screenbridge.nicelittle.app/appcast.xml"
     private let build: Int
     private var updater: SPUUpdater?
+    private var userDriver: SPUUserDriver?
     private var expected: ReleaseVersion?
     private var completion: ((UpdateOutcome) -> Void)?
-    private var skipped = false
+    private var outcome = UpdateOutcome.dismissed
 
     init?(bundle: Bundle = .main) {
         guard bundle.bundleIdentifier == AppEdition.releaseID,
@@ -44,6 +70,10 @@ final class UpdateInstaller: NSObject, UpdateInstalling, SPUUpdaterDelegate {
               info["SUVerifyUpdateBeforeExtraction"] as? Bool == true,
               info["SUAllowsAutomaticUpdates"] as? Bool == false,
               info["SUEnableAutomaticChecks"] as? Bool == false,
+              info["SUAutomaticallyUpdate"] as? Bool == false,
+              info["SUAllowsPackageUpdates"] as? Bool == false,
+              info["SUEnableSystemProfiling"] as? Bool == false,
+              info["SUSignedFeedFailureExpirationInterval"] as? Int == 0,
               let key = info["SUPublicEDKey"] as? String, Data(base64Encoded: key)?.count == 32,
               let number = info["CFBundleVersion"] as? String, let build = Int(number), build > 0 else { return nil }
         self.build = build
@@ -52,17 +82,25 @@ final class UpdateInstaller: NSObject, UpdateInstalling, SPUUpdaterDelegate {
 
     func present(_ version: ReleaseVersion, completion: @escaping (UpdateOutcome) -> Void) throws {
         if updater == nil {
-            let driver = SPUStandardUserDriver(hostBundle: .main, delegate: nil)
+            let driver = UpdateDialog(hostBundle: .main, delegate: nil)
+            driver.onReadyChoice = { [weak self] choice in
+                self?.outcome = .outcome(for: choice, stage: .installing)
+            }
             let instance = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: driver, delegate: self)
             instance.userAgentString = "ScreenBridge"
             try instance.start()
             updater = instance
+            userDriver = driver
         }
         guard let updater, updater.canCheckForUpdates, expected == nil else { throw URLError(.cannotLoadFromNetwork) }
         expected = version
-        skipped = false
+        outcome = .dismissed
         self.completion = completion
         updater.checkForUpdates()
+    }
+
+    func focus() {
+        userDriver?.showUpdateInFocus?()
     }
 
     func feedURLString(for updater: SPUUpdater) -> String? { Self.feed }
@@ -85,13 +123,13 @@ final class UpdateInstaller: NSObject, UpdateInstalling, SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice,
                  forUpdate item: SUAppcastItem, state: SPUUserUpdateState) {
-        if choice == .skip { skipped = true }
+        outcome = .outcome(for: choice, stage: state.stage)
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
         guard updateCheck == .updates, let complete = completion else { return }
         expected = nil
         completion = nil
-        complete(skipped ? .skipped : (error == nil ? .dismissed : .failed))
+        complete(error == nil ? outcome : .failed)
     }
 }

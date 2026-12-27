@@ -77,8 +77,13 @@ enum UpdateFeed {
 
 @MainActor
 final class UpdateChecker: ObservableObject {
-    enum Status: Equatable { case idle, checking, current, failed, skipped, installing, installFailed }
-    @Published private(set) var status: Status = .idle
+    enum Status: Equatable { case idle, checking, current, failed, skipped, installing, staged, installFailed }
+    @Published private(set) var status: Status = .idle {
+        didSet {
+            if oldValue == .installing && status != .installing { onInstallerClosed?() }
+        }
+    }
+    var onInstallerClosed: (() -> Void)?
     @Published private(set) var automatic: Bool
     @Published private(set) var available: ReleaseVersion? {
         didSet { onAvailabilityChange?() }
@@ -94,7 +99,8 @@ final class UpdateChecker: ObservableObject {
     let canCheck: Bool
     private let installer: UpdateInstalling?
     var supportsInstallation: Bool { canCheck && installer != nil }
-    var busy: Bool { status == .checking || status == .installing }
+    var holdsUpdateFiles: Bool { status == .installing || status == .staged }
+    var busy: Bool { status == .checking || holdsUpdateFiles }
     private let defaults: AppPreferences
     private let fetch: () async throws -> ReleaseVersion
     private let now: () -> Date
@@ -152,7 +158,7 @@ final class UpdateChecker: ObservableObject {
     }
 
     func setAutomatic(_ enabled: Bool) {
-        guard canCheck, !defaults.cleared, status != .installing, enabled != automatic else { return }
+        guard canCheck, !defaults.cleared, !holdsUpdateFiles, enabled != automatic else { return }
         automatic = enabled
         defaults.set(enabled, forKey: "updates.automatic")
         if enabled {
@@ -182,16 +188,19 @@ final class UpdateChecker: ObservableObject {
     /// Only a click in General can reach this path. Sparkle displays the final
     /// confirmation, verifies the archive, and coordinates termination and relaunch.
     func reviewUpdate() {
+        if status == .installing { installer?.focus(); return }
         guard supportsInstallation, let installer, !defaults.cleared, !busy,
               let installed, let available, available > installed else { return }
         status = .installing
         do {
             try installer.present(available) { [weak self] result in
                 guard let self, !self.defaults.cleared else { return }
-                self.status = .idle
                 switch result {
-                case .skipped: self.skip()
-                case .dismissed: break
+                case .skipped:
+                    self.status = .idle
+                    self.skip()
+                case .dismissed: self.status = .idle
+                case .staged: self.status = .staged
                 case .failed: self.status = .installFailed
                 }
             }
@@ -205,7 +214,7 @@ final class UpdateChecker: ObservableObject {
     @discardableResult
     func checkIfDue() -> Task<Void, Never>? {
         guard automatic, installed != nil else { return nil }
-        if status == .installing { schedule(after: retry); return nil }
+        if holdsUpdateFiles { schedule(after: retry); return nil }
         if let last = defaults.object(forKey: "updates.lastAttempt") as? Date {
             let elapsed = now().timeIntervalSince(last)
             let interval = defaults.bool(forKey: "updates.retry") ? retry : day
@@ -228,7 +237,7 @@ final class UpdateChecker: ObservableObject {
     func checkNow() -> Task<Void, Never>? { start(manually: true) }
 
     private func start(manually: Bool) -> Task<Void, Never>? {
-        guard !defaults.cleared, canCheck, status != .installing, let installed else { return nil }
+        guard !defaults.cleared, canCheck, !holdsUpdateFiles, let installed else { return nil }
         // A user can ask for results while a background check is in flight.
         if let request {
             if manually { manual = true }

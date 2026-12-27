@@ -111,6 +111,22 @@ final class ArrangementModelTests: XCTestCase {
         XCTAssertEqual(desk.writes, 0)
     }
 
+    @MainActor func testCannotClearFilesWhileInstallingOrWaitingForQuit() async throws {
+        let app = model()
+        let installer = FakeInstaller()
+        let updates = UpdateChecker(defaults: settings, version: "0.6.0", installer: installer,
+                                    fetch: { ReleaseVersion("0.6.1")! })
+        await updates.checkNow()?.value
+        XCTAssertTrue(app.startDiagnostics())
+        updates.reviewUpdate()
+        XCTAssertThrowsError(try app.clearLocalDataForExit(updates: updates))
+        installer.complete?(.staged)
+        XCTAssertThrowsError(try app.clearLocalDataForExit(updates: updates))
+        XCTAssertTrue(app.recordingDiagnostics)
+        XCTAssertFalse(settings.cleared)
+        XCTAssertEqual(desk.writes, 0)
+    }
+
     @MainActor func testCleanupRefusedDuringRehearsalAndPendingDisplayWrite() async throws {
         let updates = UpdateChecker(defaults: settings, version: "0.5.0")
         let rehearsal = model(rehearsal: true)

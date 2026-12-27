@@ -21,6 +21,7 @@ struct GeneralPane: View {
         case .failed: return tr("updates.failed")
         case .skipped: return tr("updates.skipped")
         case .installing: return tr("updates.installing")
+        case .staged: return tr("updates.staged")
         case .installFailed: return tr("updates.installFailed")
         }
     }
@@ -104,8 +105,12 @@ struct GeneralPane: View {
                                 .disabled(updates.busy)
                         }
                         if updates.supportsInstallation {
-                            Button(tr("updates.review")) { updates.reviewUpdate() }
-                                .disabled(updates.busy || model.arranging || model.candidate != nil)
+                            if updates.status == .installing {
+                                Button(tr("updates.focus")) { updates.reviewUpdate() }
+                            } else {
+                                Button(tr("updates.review")) { updates.reviewUpdate() }
+                                    .disabled(updates.busy || model.arranging || model.candidate != nil)
+                            }
                         }
                     }
                 }
@@ -114,7 +119,7 @@ struct GeneralPane: View {
                     Text(tr(model.showMenuBarIcon ? "updates.hint" : "updates.hintHidden"))
                 }
                 .toggleStyle(.switch)
-                .disabled(!updates.canCheck || updates.status == .installing)
+                .disabled(!updates.canCheck || updates.holdsUpdateFiles)
             }
             Section(tr("general.displays")) {
                 ForEach(model.displays) { screen in
@@ -191,7 +196,7 @@ private struct LocalDataSection: View {
         } footer: {
             Button(tr("data.clear"), role: .destructive) { showingClear = true }
                 .controlSize(.small)
-                .disabled(!model.canClearLocalData || updates.status == .installing)
+                .disabled(!model.canClearLocalData || updates.holdsUpdateFiles)
                 .padding(.top, 8)
         }
         .onAppear {

@@ -50,7 +50,8 @@ def command(*args, **kwargs):
 @contextlib.contextmanager
 def disposable_bundle():
     # cfprefsd and Sparkle's external installer don't always inherit CFFIXED_USER_HOME.
-    # Limit cleanup to this run's fresh random identifier and empty directories.
+    # Limit cleanup to this run's fresh random identifier. Downloads that fail
+    # halfway can leave nonempty installation and URLSession caches.
     bundle = 'local.upgradefixture.' + uuid.uuid4().hex
     library = Path.home() / 'Library'
     pref = library / 'Preferences' / (bundle + '.plist')
@@ -60,14 +61,14 @@ def disposable_bundle():
     try:
         yield bundle
     finally:
-        if pref.is_file() and not pref.is_symlink():
-            command('/usr/bin/defaults', 'delete', bundle)
-            if pref.is_file() and not pref.is_symlink() and plistlib.loads(pref.read_bytes()) == {}:
-                pref.unlink()
-        sparkle = cache / 'org.sparkle-project.Sparkle'
-        for directory in (sparkle / 'Installation', sparkle, cache):
-            if directory.exists() and not cache.is_symlink() and not sparkle.is_symlink():
-                directory.rmdir()
+        try:
+            if pref.is_file() and not pref.is_symlink():
+                subprocess.run(['/usr/bin/defaults', 'delete', bundle], capture_output=True)
+                if pref.is_file() and not pref.is_symlink() and plistlib.loads(pref.read_bytes()) == {}:
+                    pref.unlink(missing_ok=True)
+        finally:
+            if cache.is_dir() and not cache.is_symlink():
+                shutil.rmtree(cache)
 
 
 def build(dest, info, executable, framework):
@@ -140,7 +141,7 @@ def test(root, base, scenario, bundle, executable, framework, signer, private, p
     if scenario == 'success':
         ok = 'approved' in rows and 'ready' in rows and 'started 2' in rows and version == '2'
     else:
-        ok = version == '1' and 'ready' not in rows and rows[-1].startswith('rejected ')
+        ok = version == '1' and 'ready' not in rows and bool(rows) and rows[-1].startswith('rejected ')
         if scenario in ('bad-feed', 'wrong-id'):
             ok = ok and 'approved' not in rows and 'SUSparkleErrorDomain:1000' in rows[-1]
         elif scenario in ('missing', 'interrupted'):

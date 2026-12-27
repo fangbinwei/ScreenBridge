@@ -1,6 +1,7 @@
 """Sign the release ZIP and appcast on macOS or verify both on a Pages runner."""
 import argparse
 import base64
+import functools
 import hashlib
 import os
 from pathlib import Path
@@ -13,11 +14,13 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RELEASES = 'https://github.com/fangbinwei/ScreenBridge/releases'
+REPOSITORY = 'fangbinwei/ScreenBridge'
+RELEASES = f'https://github.com/{REPOSITORY}/releases'
 FEED = 'https://screenbridge.nicelittle.app/appcast.xml'
 BUNDLE = 'local.screenbridge.app'
 
 
+@functools.lru_cache(maxsize=1)
 def openssl():
     # The macOS system openssl is LibreSSL, which lacks Ed25519 pkeyutl.
     if sys.platform == 'darwin':
@@ -53,7 +56,8 @@ def check_bundle(archive, version, build, public_key):
         if bundle.namelist().count(info) != 1 or bundle.getinfo(info).file_size > 65536:
             raise ValueError('Missing or unexpected app metadata')
         metadata = plistlib.loads(bundle.read(info))
-    expected = {'CFBundleIdentifier': BUNDLE, 'CFBundleShortVersionString': version,
+    expected = {'CFBundleIdentifier': BUNDLE, 'ScreenBridgeRepository': REPOSITORY,
+                'CFBundleShortVersionString': version,
                 'CFBundleVersion': build, 'LSMinimumSystemVersion': '13.0',
                 'SUFeedURL': FEED, 'SUPublicEDKey': public_key, 'SUSignedFeedFailureExpirationInterval': 0}
     required = ('SURequireSignedFeed', 'SURequireFeedBundleIdentifier', 'SUVerifyUpdateBeforeExtraction')

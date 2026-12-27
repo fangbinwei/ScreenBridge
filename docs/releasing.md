@@ -40,6 +40,10 @@ Use a higher stable `X.Y.Z` for every published fix. The app compares those thre
 
 ### Signed updates · 更新签名
 
+Local signature tests use Homebrew’s `openssl@3` on macOS. Pages verification runs with OpenSSL 3 on Ubuntu. Run `python3 scripts/test-appcast.py --verify-only` to test the verifier without Sparkle.
+
+macOS 本地验签测试需要通过 Homebrew 安装的 `openssl@3`，Pages 工作流使用 Ubuntu 自带的 OpenSSL 3。上面的独立验签命令无需安装 Sparkle。
+
 Starting with 0.6.0, also increment the build number on every release. The opt-in smoke test `python3 scripts/test-upgrade.py --sparkle-dir .build/artifacts/*/Sparkle` runs on a logged-in Mac. It updates a disposable app against a signed loopback feed. It cannot test an actual user's Accessibility grant.
 
 从 0.6.0 开始，每次发版还需增加构建号。登录 Mac 桌面后，可运行上面的升级测试命令。测试通过本机临时服务和一次性密钥升级测试应用，不会验证真实用户的辅助功能权限。

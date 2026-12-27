@@ -72,6 +72,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.image = NSImage(systemSymbolName: "display.2", accessibilityDescription: AppEdition.name)
         model.stateChanged = { [weak self] in self?.refreshMenu() }
         updates.onAvailabilityChange = { [weak self] in self?.refreshMenu() }
+        updates.onInstallerClosed = { [weak self] in
+            guard let self, self.window?.isVisible != true else { return }
+            self.leaveForeground()
+        }
         refreshMenu()
         if !model.rehearsal { updates.checkIfDue() }
         // Launched at login with protection already resumed: stay in the menu bar.
@@ -159,7 +163,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         showUpdates()
         updates.checkNow()
     }
-    @objc private func showUpdates() { openSettings(general: true) }
+    @objc private func showUpdates() {
+        if updates.status == .installing {
+            NSApp.activate(ignoringOtherApps: true)
+            updates.reviewUpdate()
+        } else {
+            openSettings(general: true)
+        }
+    }
     @objc func showSettings() { openSettings(general: false) }
     private func openSettings(general: Bool) {
         if window == nil {
@@ -199,13 +210,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// focus back first, then drop the icon. (NSApp.hide does not hand the focus over
     /// on macOS 27; the app stays "in front" with no windows.)
     private func leaveForeground() {
+        guard updates.status != .installing else { return }
         guard NSApp.isActive, let previous = previousApp, !previous.isTerminated else {
             NSApp.setActivationPolicy(.accessory)
             return
         }
         previous.activate()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            guard self?.window?.isVisible != true else { return }   // reopened meanwhile
+            guard let self, self.window?.isVisible != true, self.updates.status != .installing else { return }
             NSApp.setActivationPolicy(.accessory)
         }
     }
@@ -259,7 +271,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.reply(toApplicationShouldTerminate: true)
     }
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showSettings(); return true
+        if updates.status == .installing { showUpdates() } else { showSettings() }
+        return true
     }
 }
 

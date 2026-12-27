@@ -2,7 +2,9 @@ import XCTest
 @testable import ScreenBridge
 
 @MainActor
-private final class FakeInstaller: UpdateInstalling {
+final class FakeInstaller: UpdateInstalling {
+    var focusCount = 0
+    func focus() { focusCount += 1 }
     var versions: [String] = []
     var complete: ((UpdateOutcome) -> Void)?
     var refuse = false
@@ -154,6 +156,7 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertNil(checker.checkNow())
         XCTAssertEqual(checker.status, .installing)
         XCTAssertEqual(installer.versions, ["0.6.1"])
+        XCTAssertEqual(installer.focusCount, 1)
         installer.complete?(.dismissed)
         XCTAssertEqual(checker.menuUpdate?.number, "0.6.1")
         checker.reviewUpdate()
@@ -161,6 +164,31 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertEqual(checker.status, .skipped)
         XCTAssertNil(checker.available)
         XCTAssertEqual(settings.string(forKey: "updates.skipped"), "0.6.1")
+    }
+
+    @MainActor func testInstallingChoiceAndDeferredUpdateRetainCache() async {
+        XCTAssertEqual(UpdateOutcome.outcome(for: .skip, stage: .notDownloaded), .skipped)
+        XCTAssertEqual(UpdateOutcome.outcome(for: .skip, stage: .installing), .dismissed)
+        XCTAssertEqual(UpdateOutcome.outcome(for: .dismiss, stage: .downloaded), .dismissed)
+        XCTAssertEqual(UpdateOutcome.outcome(for: .dismiss, stage: .installing), .staged)
+        let installer = FakeInstaller()
+        let checker = UpdateChecker(defaults: settings, version: "0.6.0", installer: installer,
+                                    fetch: { ReleaseVersion("0.6.1")! })
+        var closed = 0
+        checker.onInstallerClosed = { closed += 1 }
+        await checker.checkNow()?.value
+        checker.reviewUpdate()
+        XCTAssertTrue(checker.holdsUpdateFiles)
+        XCTAssertEqual(closed, 0)
+        installer.complete?(.staged)
+        XCTAssertEqual(closed, 1)
+        XCTAssertTrue(checker.holdsUpdateFiles)
+        XCTAssertEqual(checker.status, .staged)
+        XCTAssertNil(checker.checkNow())
+        checker.reviewUpdate()
+        checker.skip()
+        XCTAssertEqual(installer.versions.count, 1)
+        XCTAssertNil(settings.string(forKey: "updates.skipped"))
     }
 
     @MainActor func testInstallerDisabledForDevForkAndClearedApp() async throws {

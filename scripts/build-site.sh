@@ -35,7 +35,9 @@ verify() {
     }
     cmp LICENSE "$bundle/Contents/Resources/LICENSE"
     cmp NOTICE "$bundle/Contents/Resources/NOTICE"
-    cmp .build/artifacts/*/Sparkle/LICENSE "$bundle/Contents/Resources/Sparkle-LICENSE"
+    local licenses=(.build/artifacts/*/Sparkle/LICENSE)
+    test "${#licenses[@]}" -eq 1
+    cmp "${licenses[0]}" "$bundle/Contents/Resources/Sparkle-LICENSE"
     local framework="$bundle/Contents/Frameworks/Sparkle.framework"
     test -L "$framework/Versions/Current"
     test -x "$framework/Autoupdate"

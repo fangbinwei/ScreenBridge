@@ -1,10 +1,11 @@
-"""Exercise Sparkle's real signing tool using only disposable keys and archives."""
+"""Test Sparkle signing on macOS or public verification with OpenSSL 3 and disposable fixtures."""
 import argparse
 import base64
 import hashlib
 import os
 from pathlib import Path
 import plistlib
+import runpy
 import secrets
 import shutil
 import subprocess
@@ -15,16 +16,19 @@ import zipfile
 from xml.etree import ElementTree
 
 
+PKCS8_HEADER = bytes.fromhex('302e020100300506032b657004220420')
+
+
 def keypair():
     # Generate a one-run Ed25519 seed, then let OpenSSL derive its public key.
     seed = secrets.token_bytes(32)
-    pkcs8 = bytes.fromhex('302e020100300506032b657004220420') + seed
+    pkcs8 = PKCS8_HEADER + seed
     spki = subprocess.check_output([OPENSSL, 'pkey', '-inform', 'DER', '-pubout', '-outform', 'DER'],
                                    input=pkcs8)
     return base64.b64encode(seed).decode(), base64.b64encode(spki[-32:]).decode()
 
 
-class AppcastTests(unittest.TestCase):
+class Fixture:
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -42,6 +46,7 @@ class AppcastTests(unittest.TestCase):
         self.sums = self.root / 'SHA256SUMS'
         self.info = {
             'CFBundleIdentifier': 'local.screenbridge.app', 'CFBundleShortVersionString': '1.2.3',
+            'ScreenBridgeRepository': 'fangbinwei/ScreenBridge',
             'CFBundleVersion': '43', 'LSMinimumSystemVersion': '13.0', 'SUPublicEDKey': public,
             'SUFeedURL': 'https://screenbridge.nicelittle.app/appcast.xml', 'SURequireSignedFeed': True,
             'SURequireFeedBundleIdentifier': True, 'SUVerifyUpdateBeforeExtraction': True,
@@ -67,7 +72,46 @@ class AppcastTests(unittest.TestCase):
                                 env=env, capture_output=True, text=True)
         self.assertNotIn(self.key, result.stdout + result.stderr)
         self.assertEqual(result.returncode != 0, fails, result.stderr)
+        return result.stderr
 
+
+class PublicVerificationTests(Fixture, unittest.TestCase):
+    """Build the Sparkle trailer independently to exercise the Linux Pages path."""
+
+    def signature(self, path):
+        result = subprocess.check_output(
+            [OPENSSL, 'pkeyutl', '-sign', '-rawin', '-keyform', 'DER', '-inkey', '/dev/stdin', '-in', path],
+            input=PKCS8_HEADER + base64.b64decode(self.key))
+        return base64.b64encode(result).decode()
+
+    def make_feed(self):
+        body = APPCAST['feed_body']('1.2.3', '43', self.archive, self.signature(self.archive))
+        self.feed.write_bytes(body)
+        trailer = f'<!-- sparkle-signatures:\nedSignature: {self.signature(self.feed)}\nlength: {len(body)}\n-->\n'
+        self.feed.write_bytes(body + trailer.encode('ascii'))
+
+    def test_public_verifier_checks_both_signatures(self):
+        self.make_feed()
+        self.invoke(verify=True)
+        for path in (self.feed, self.archive):
+            with self.subTest(file=path.name):
+                data = path.read_bytes()
+                # Keep the size stable so a length mismatch cannot mask a missing signature check.
+                changed = bytearray(data)
+                changed[0] ^= 1
+                path.write_bytes(changed)
+                error = self.invoke(verify=True, fails=True)
+                self.assertIn('Signature does not match', error)
+                path.write_bytes(data)
+
+    def test_signed_archive_for_another_repository(self):
+        self.info['ScreenBridgeRepository'] = 'other/ScreenBridge'
+        self.package()
+        self.make_feed()
+        self.assertIn('Wrong app', self.invoke(verify=True, fails=True))
+
+
+class AppcastTests(Fixture, unittest.TestCase):
     def test_valid_release_and_public_verification(self):
         self.invoke()
         self.invoke(verify=True)
@@ -120,6 +164,7 @@ class AppcastTests(unittest.TestCase):
 
     def test_wrong_build_or_update_policy(self):
         for name, value in [('CFBundleIdentifier', 'local.screenbridge.app.dev'), ('CFBundleVersion', '42'),
+                            ('ScreenBridgeRepository', 'other/ScreenBridge'),
                             ('SUPublicEDKey', keypair()[1]), ('SURequireSignedFeed', False),
                             ('SUAutomaticallyUpdate', True)]:
             old, self.info[name] = self.info[name], value
@@ -132,8 +177,11 @@ class AppcastTests(unittest.TestCase):
 if __name__ == '__main__':
     os.environ.pop('SPARKLE_PRIVATE_KEY', None)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--tool', type=Path, required=True)
-    TOOL = parser.parse_args().tool.resolve()
-    prefix = subprocess.check_output(['brew', '--prefix', 'openssl@3'], text=True).strip()
-    OPENSSL = Path(prefix) / 'bin/openssl'
-    unittest.main(argv=[sys.argv[0]])
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--tool', type=Path, help='Sparkle sign_update executable')
+    mode.add_argument('--verify-only', action='store_true', help='Test public verification without Sparkle')
+    args = parser.parse_args()
+    TOOL = args.tool.resolve() if args.tool else None
+    APPCAST = runpy.run_path(str(Path(__file__).with_name('sign-appcast.py')))
+    OPENSSL = APPCAST['openssl']()
+    unittest.main(argv=[sys.argv[0], 'PublicVerificationTests' if args.verify_only else 'AppcastTests'])

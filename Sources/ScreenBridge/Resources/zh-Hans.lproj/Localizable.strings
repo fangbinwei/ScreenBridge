@@ -246,6 +246,8 @@
 "updates.hintHidden" = "每天从官网获取版本号。菜单栏图标已隐藏，新版本会显示在这里。";
 "updates.review" = "查看更新…";
 "updates.installing" = "正在更新…";
+"updates.staged" = "更新已准备好。退出应用即可完成安装。";
+"updates.focus" = "显示更新窗口";
 "updates.installFailed" = "更新未完成，请重试或前往 GitHub 查看。";
 "updates.mismatch" = "签名更新包与所选版本不符，请重新检查更新。";
 "updates.release" = "在 GitHub 查看";

@@ -246,6 +246,8 @@
 "updates.hintHidden" = "Checks the website daily. New versions appear here while the menu bar icon is hidden.";
 "updates.review" = "Review Update…";
 "updates.installing" = "Update in progress…";
+"updates.staged" = "Update ready. Quit the app to finish installing.";
+"updates.focus" = "Show Update";
 "updates.installFailed" = "Update incomplete. Try again or view the release on GitHub.";
 "updates.mismatch" = "The signed update doesn’t match the requested release. Check for updates again.";
 "updates.release" = "View on GitHub";
