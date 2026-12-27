@@ -63,7 +63,7 @@ def test(directory, work):
     pin = work / 'Resources/ReleaseSigning.sha256'
     wrong = hashlib.sha256(b'other certificate').hexdigest()
 
-    def run(case, *, verify=False, provide_key=False, reject=False):
+    def run(case, *, verify=False, provide_key=False, reject=None):
         args = [sys.executable, '-I', work / 'scripts/sign-release.py', '--directory', release]
         child = env.copy()
         if verify:
@@ -73,14 +73,18 @@ def test(directory, work):
         result = subprocess.run(args, cwd=ROOT, env=child, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if any(value in result.stdout for value in (p12[:64].encode(), password.encode(), b'PRIVATE KEY-----')):
             raise RuntimeError(f'{case} leaked signing material')
-        if (result.returncode != 0) != reject:
-            raise RuntimeError(f'{case} returned unexpected status {result.returncode}')
+        if reject is None and not result.returncode:
+            return
+        message = next((line for line in result.stdout.decode(errors='replace').splitlines()
+                        if line.startswith('Release identity check failed: ')), 'No signer diagnostic')
+        if reject is None or not result.returncode or reject not in message:
+            raise RuntimeError(f'{case} returned unexpected status {result.returncode}: {message}')
 
     pin.write_text(fingerprint + '\n')
-    run('missing credentials', reject=True)
-    run('ad hoc archive', verify=True, reject=True)
+    run('missing credentials', reject='Missing release signing credentials')
+    run('ad hoc archive', verify=True, reject='Missing signing certificate')
     pin.write_text(wrong + '\n')
-    run('wrong signing identity', provide_key=True, reject=True)
+    run('wrong signing identity', provide_key=True, reject='Certificate does not match')
     if [p.read_bytes() for p in (app, source, sums)] != original:
         raise RuntimeError('A rejected signing attempt modified the release')
 
@@ -88,7 +92,7 @@ def test(directory, work):
     run('sign', provide_key=True)
     run('verify', verify=True)
     pin.write_text(wrong + '\n')
-    run('wrong verification identity', verify=True, reject=True)
+    run('wrong verification identity', verify=True, reject='Certificate does not match')
     if app.read_bytes() == original[0] or source.read_bytes() != original[1]:
         raise RuntimeError('Only the application ZIP should have changed')
     expected = [f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}' for p in (app, source)]

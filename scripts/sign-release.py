@@ -24,8 +24,15 @@ APP = 'ScreenBridge.app'
 def run(*args, data=None):
     result = subprocess.run(args, input=data, capture_output=True)
     if result.returncode:
-        # Never include arguments, subprocess output or key material in CI logs.
-        raise ValueError(f'{Path(args[0]).name} failed ({result.returncode})')
+        # Never print command arguments or raw tool output from a signing job.
+        tool = Path(args[0]).name
+        action = args[1] if tool in ('security', 'codesign', 'openssl', 'git', 'ditto', 'lipo') else ''
+        hints = (b'errSecInternalComponent', b'User interaction is not allowed',
+                 b'no identity found', b'no such identity', b'item could not be found',
+                 b'Mac verify error', b'not signed at all',
+                 b'invalid signature', b'invalid or unsupported format')
+        reason = next((s.decode() for s in hints if s.lower() in result.stderr.lower()), '')
+        raise ValueError(f'{tool} {action} failed ({result.returncode}) {reason}'.strip())
     return result.stdout
 
 
@@ -81,10 +88,10 @@ def verify_identity(app, pin):
         prefix = app.parent / f'leaf-{arch}-'
         result = subprocess.run(['/usr/bin/codesign', '-d', '-r-', '--arch', arch,
                                  f'--extract-certificates={prefix}', app],
-                                capture_output=True, check=True, text=True)
+                                capture_output=True, text=True)
         leaf = Path(f'{prefix}0')
-        if not leaf.is_file():
-            raise ValueError('Missing signing certificate')
+        if result.returncode or not leaf.is_file():
+            raise ValueError(f'Missing signing certificate for {arch}')
         selector = fingerprint(leaf.read_bytes(), pin)
         expected = f'designated => identifier "{BUNDLE}" and certificate leaf = H"{selector}"'
         if expected not in (result.stdout + result.stderr).splitlines():
@@ -112,9 +119,12 @@ def sign_app(app, pin, encoded, password):
         security = '/usr/bin/security'
         try:
             run(security, 'create-keychain', '-p', unlock, keychain)
+            run(security, 'unlock-keychain', '-p', unlock, keychain)
             run(security, 'import', identity, '-k', keychain, '-f', 'pemseq', '-x',
                 '-T', '/usr/bin/codesign')
             identity.unlink()
+            if selector.upper().encode() not in run(security, 'find-identity', '-p', 'codesigning', keychain).upper():
+                raise ValueError('Imported release identity not found in the temporary keychain')
             run(security, 'set-key-partition-list', '-S', 'apple-tool:,apple:,codesign:',
                 '-s', '-k', unlock, keychain)
             run('/usr/bin/codesign', '--force', '--timestamp=none', '--keychain', keychain,
