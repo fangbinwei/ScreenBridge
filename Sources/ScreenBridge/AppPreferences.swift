@@ -40,7 +40,9 @@ final class AppPreferences {
 
     static func cleanupDomains(for id: String?) -> [String] {
         switch id {
-        case AppEdition.releaseID: return [AppEdition.releaseID, "ScreenBridge.screenbridge.rehearsal"]
+        case AppEdition.releaseID:
+            // Before Dev existed, rehearsals used a fixed domain instead of the process name.
+            return [AppEdition.releaseID, "ScreenBridge.screenbridge.rehearsal", "local.screenbridge.app.rehearsal"]
         case AppEdition.devID: return [AppEdition.devID, "ScreenBridgeDev.screenbridge.rehearsal"]
         default: return []
         }
@@ -74,7 +76,7 @@ final class AppPreferences {
                 try Self.clearUpdateCache(in: caches)
             }
             for domain in Self.cleanupDomains(for: Bundle.main.bundleIdentifier) {
-                if persistent.persistentDomain(forName: domain) != nil {
+                if persistent.persistentDomain(forName: domain)?.isEmpty == false {
                     persistent.removePersistentDomain(forName: domain)
                 }
             }

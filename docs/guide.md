@@ -36,8 +36,8 @@ Choose an action for a corner of the main display in **Hot Corners**, then slide
 
 Choose **Check for Updates** in the menu bar or **General**. Automatic checks are off by default. If enabled, ScreenBridge checks daily while running and shows a dot by its menu bar icon when an update is available.
 
-- **Upgrading from v0.5.0?** This version can only notify you. To install v0.6.0, choose **View on GitHub**, download and unzip the `-universal.zip` file, quit ScreenBridge and replace the copy in Applications.
-- **After installing v0.6.0**, open **General → Review Update…** when a newer version is available. Confirm in the Sparkle dialog to download and install it. Checking for updates alone never downloads or installs the app. You can still use **View on GitHub** to update manually.
+- **Upgrading from v0.5.0?** This version can only notify you. Choose **View on GitHub**, download and unzip the `-universal.zip` file, quit ScreenBridge and replace the copy in Applications.
+- **In v0.6.0 or later**, open **General → Review Update…** when a newer version is available. Confirm in the Sparkle dialog to download and install it. Checking for updates alone never downloads or installs the app. You can still use **View on GitHub** to update manually.
 
 The app is ad hoc signed and hasn’t been notarized by Apple. After an update, macOS may ask you to grant Accessibility access again.
 
@@ -50,7 +50,7 @@ The app is ad hoc signed and hasn’t been notarized by Apple. After an update, 
 
 ## Collect a diagnostic log
 
-Debug Mode is off by default in current source builds and ScreenBridge Dev. The **v0.5.0 release** saves a local summary whenever tracking stops. It has no recording controls.
+Debug Mode is off by default in v0.6.0 and later, including ScreenBridge Dev. The **v0.5.0 release** saves a local summary whenever tracking stops. It has no recording controls.
 
 1. Open **Settings → General** and click **Start Recording** under **Debug Mode**.
 2. Reproduce the issue. For pointer issues, make sure **Enable ScreenBridge** is on. The menu bar icon shows **REC** while recording. Pausing tracking or closing Settings leaves the recording open.
@@ -60,25 +60,31 @@ Quitting normally during a recording also saves it. Each save replaces the previ
 
 ## Uninstall
 
-1. To delete settings, calibration and logs, choose **Settings → General → Clear Local Data and Quit…** and confirm. This also discards any recording in progress. To keep your data, simply quit.
-2. Move the app to the Trash. To revoke its permission, select its entry in **System Settings → Privacy & Security → Accessibility** and click **−**.
+To keep your settings, calibration and logs, quit from the menu bar. To delete them, use the option for your version.
 
-Clearing data affects only the selected edition. Your macOS display arrangement and any separate backups stay intact. After a reset, Dev copies available calibration from the release again on its next normal launch.
+- **v0.6.1 or later** — At the bottom of **Settings → General**, click **Uninstall ScreenBridge…** (or **Uninstall ScreenBridge Dev…**). Confirm with **Clear Data and Quit**. ScreenBridge clears its data, selects the app in Finder and quits.
+- **v0.6.0** — Choose **General → Clear Local Data and Quit…** and confirm.
+
+After the app quits, **move it to the Trash yourself**. To revoke access, go to **System Settings → Privacy & Security → Accessibility** (called **Device Control and Data Access** on some versions of macOS). Select the same app and click **−**.
+
+Clearing data is permanent and discards any recording in progress. It leaves the other edition’s data, your macOS display arrangement and separate backups intact. After a reset, Dev copies available calibration from the release again on its next normal launch.
 
 | Edition | Preferences | Diagnostic log |
 | --- | --- | --- |
 | ScreenBridge | `~/Library/Preferences/local.screenbridge.app.plist` | `~/Library/Logs/ScreenBridge/last-session.json` |
 | ScreenBridge Dev | `~/Library/Preferences/local.screenbridge.app.dev.plist` | `~/Library/Logs/ScreenBridge Dev/last-session.json` |
 
-Clear Local Data and Quit also clears the Sparkle update cache in `~/Library/Caches/local.screenbridge.app/org.sparkle-project.Sparkle`. If this folder remains after quitting, you can move it to the Trash when no update is in progress.
+macOS may keep empty preference files after you clear your data. They contain no settings or calibration data. You can leave them in place.
 
-**Using the v0.5.0 release?** It has no clear-data button. Quit first. To erase its settings and calibration, run `defaults delete local.screenbridge.app` in Terminal. In Finder, press Shift-Command-G, enter `~/Library/Logs/ScreenBridge/` and move just `last-session.json` to the Trash if present. Then follow step 2.
+Clearing the release app’s data also removes the Sparkle update cache in `~/Library/Caches/local.screenbridge.app/org.sparkle-project.Sparkle`. If this folder remains after quitting, you can move it to the Trash when no update is in progress.
+
+**Using v0.5.0?** It has no clear-data button. Quit first. To erase its settings and calibration, run `defaults delete local.screenbridge.app` in Terminal. In Finder, press Shift-Command-G, enter `~/Library/Logs/ScreenBridge/` and move just `last-session.json` to the Trash if present. Then remove the app as above.
 
 ## Privacy
 
 Pointer alignment and hot corners work offline. Even in Debug Mode, ScreenBridge doesn’t record keystrokes, pointer paths or screen contents.
 
-Update checks fetch [appcast.json](https://screenbridge.nicelittle.app/appcast.json) and compare versions on your Mac. The request doesn’t include your installed version, display layout, preferences or diagnostics. In v0.6.0, clicking **Review Update…** asks Sparkle to verify the signed `appcast.xml` from the same site. If you confirm, Sparkle downloads the universal ZIP from GitHub Releases and verifies its signature before unpacking it.
+Update checks fetch [appcast.json](https://screenbridge.nicelittle.app/appcast.json) and compare versions on your Mac. The request doesn’t include your installed version, display layout, preferences or diagnostics. In v0.6.0 or later, clicking **Review Update…** asks Sparkle to verify the signed `appcast.xml` from the same site. If you confirm, Sparkle downloads the universal ZIP from GitHub Releases and verifies its signature before unpacking it.
 
 The website uses [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/) for aggregate page views and referrals. Selecting the app download shows the installation guide and links directly to GitHub Releases. The app doesn’t report installations or launches.
 

@@ -2,6 +2,11 @@
 
 [English README](README.md) · [中文说明](README.zh-CN.md)
 
+## 0.6.1 (44) · Uninstall · 卸载
+
+- Choose **Uninstall ScreenBridge…** at the bottom of General and confirm **Clear Data and Quit**. ScreenBridge clears its data and selects the app in Finder so you can move it to the Trash.
+- 点「通用」底部的「卸载 ScreenBridge…」，再点「清除数据并退出」。访达会选中当前应用，把它拖到废纸篓即可完成卸载。
+
 ## 0.6.0 (43) · In-app updates · 应用内更新
 
 - Upgrade from v0.5.0 manually. For later updates, choose **Review Update…** in General and confirm in Sparkle. Sparkle verifies the signed feed and ZIP. Automatic checks remain optional and never install updates silently.

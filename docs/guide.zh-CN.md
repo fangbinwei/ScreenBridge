@@ -36,8 +36,8 @@
 
 从菜单栏或「通用」点「检查更新」。自动检查默认关闭，开启后会在运行期间每天检查。发现新版时，菜单栏图标旁会出现圆点。
 
-- **从 v0.5.0 升级**　这个版本只能提醒你有新版。要升级到 v0.6.0，请点「在 GitHub 查看」，下载并解压文件名以 `-universal.zip` 结尾的安装包。退出 ScreenBridge，再替换「应用程序」里的旧版。
-- **装好 v0.6.0 后**　下次有新版时，点「通用 → 查看更新…」，在 Sparkle 窗口中确认后才会下载并安装。只检查更新不会下载安装包。也可以继续点「在 GitHub 查看」手动更新。
+- **从 v0.5.0 升级**　这个版本只能提醒你有新版。请点「在 GitHub 查看」，下载并解压文件名以 `-universal.zip` 结尾的安装包。退出 ScreenBridge，再替换「应用程序」里的旧版。
+- **v0.6.0 及以上版本**　有新版时，点「通用 → 查看更新…」，在 Sparkle 窗口中确认后才会下载并安装。只检查更新不会下载安装包。也可以继续点「在 GitHub 查看」手动更新。
 
 应用使用临时签名，未经 Apple 公证。更新后，macOS 可能要求你重新授予「辅助功能」权限。
 
@@ -50,7 +50,7 @@
 
 ## 采集诊断日志
 
-从当前源码构建的应用和 ScreenBridge Dev 默认关闭调试模式。**已发布的 v0.5.0** 没有手动采集按钮，每次停止监听指针时会自动在本机保存一份摘要。
+从 v0.6.0 起，正式版和 ScreenBridge Dev 都默认关闭调试模式。**v0.5.0** 没有手动采集按钮，每次停止监听指针时会自动在本机保存一份摘要。
 
 1. 打开「设置 → 通用」，在「调试模式」旁点「开始采集」。
 2. 复现问题。如果是跨屏问题，请确认「启用 ScreenBridge」已打开。采集时菜单栏图标旁会显示 **REC**。暂停监听或关闭设置窗口都不会结束这次采集。
@@ -60,25 +60,31 @@
 
 ## 卸载
 
-1. 要删除设置、校准和日志，请点「设置 → 通用 → 清除本地数据并退出…」并确认。正在采集的摘要也会被丢弃。想保留数据，直接退出即可。
-2. 将应用拖到废纸篓。如需撤销授权，请打开「系统设置 → 隐私与安全性 → 辅助功能」，选中对应的应用，点「−」移除。
+想保留设置、校准和日志，从菜单栏退出即可。想清除数据，请按版本操作。
 
-清除数据只影响当前使用的版本。macOS 的显示器排列和另行保存的备份都会保留。清除开发版数据后，下次正常启动开发版时，如果正式版有可用的校准数据，会重新复制一份。
+- **v0.6.1 及以上版本**　点「设置 → 通用」底部的「卸载 ScreenBridge…」（开发版为「卸载 ScreenBridge Dev…」），再点「清除数据并退出」确认。数据清除后，访达会选中当前应用。
+- **v0.6.0**　点「通用 → 清除本地数据并退出…」并确认。
+
+退出后，**请手动把应用拖到废纸篓**。如需撤销授权，请在系统设置的「隐私与安全」中打开「辅助功能」（部分版本叫「设备控制和数据访问」），选中对应应用，点「−」移除。
+
+清除操作无法撤销，正在采集的摘要也会被丢弃。另一版本的数据、macOS 的显示器排列和另行保存的备份都会保留。重置开发版后，下次正常启动时会重新复制正式版中可用的校准数据。
 
 | 版本 | 偏好设置 | 诊断日志 |
 | --- | --- | --- |
 | ScreenBridge | `~/Library/Preferences/local.screenbridge.app.plist` | `~/Library/Logs/ScreenBridge/last-session.json` |
 | ScreenBridge Dev | `~/Library/Preferences/local.screenbridge.app.dev.plist` | `~/Library/Logs/ScreenBridge Dev/last-session.json` |
 
-「清除本地数据并退出」也会清理 Sparkle 更新缓存 `~/Library/Caches/local.screenbridge.app/org.sparkle-project.Sparkle`。退出后如果这个文件夹还在，确认没有正在安装的更新，就可以把它拖到废纸篓。
+清除后，macOS 可能保留空的偏好文件。它们不含设置或校准数据，无需手动删除。
 
-**还在用已发布的 v0.5.0？** 这个版本没有清除按钮。请先退出应用。若要清除设置和校准，请在终端运行 `defaults delete local.screenbridge.app`。在访达中按 Shift-Command-G，输入 `~/Library/Logs/ScreenBridge/`。如果有 `last-session.json`，只把这个文件拖到废纸篓。然后按第 2 步卸载。
+清除正式版数据时，也会清理 Sparkle 更新缓存 `~/Library/Caches/local.screenbridge.app/org.sparkle-project.Sparkle`。退出后如果这个文件夹还在，确认没有正在安装的更新，就可以把它拖到废纸篓。
+
+**还在用 v0.5.0？** 这个版本没有清除按钮。请先退出应用。若要清除设置和校准，请在终端运行 `defaults delete local.screenbridge.app`。在访达中按 Shift-Command-G，输入 `~/Library/Logs/ScreenBridge/`。如果有 `last-session.json`，只把这个文件拖到废纸篓。然后按上面的方法移除应用。
 
 ## 隐私
 
 跨屏和触发角可以离线使用。即使开启调试模式，应用也不会记录按键、指针轨迹或屏幕内容。
 
-检查更新时，应用读取官网的 [appcast.json](https://screenbridge.nicelittle.app/appcast.json)，在本机比较版本。请求不包含已安装版本、屏幕排列、偏好设置或诊断数据。在 v0.6.0 中，点「查看更新…」后，Sparkle 会读取官网的 `appcast.xml` 并验证签名。你确认后，Sparkle 才会从 GitHub Releases 下载通用版 ZIP 安装包，并在解压前验证安装包的签名。
+检查更新时，应用读取官网的 [appcast.json](https://screenbridge.nicelittle.app/appcast.json)，在本机比较版本。请求不包含已安装版本、屏幕排列、偏好设置或诊断数据。从 v0.6.0 起，点「查看更新…」后，Sparkle 会读取官网的 `appcast.xml` 并验证签名。你确认后，Sparkle 才会从 GitHub Releases 下载通用版 ZIP 安装包，并在解压前验证安装包的签名。
 
 官网使用 [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/) 汇总网页浏览量和访问来源。点击应用下载链接后会打开安装说明，链接指向 GitHub Releases。应用不会上报安装或启动情况。
 

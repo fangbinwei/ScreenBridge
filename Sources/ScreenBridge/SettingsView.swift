@@ -145,7 +145,7 @@ struct GeneralPane: View {
 private struct LocalDataSection: View {
     @ObservedObject var model: Model
     @ObservedObject var updates: UpdateChecker
-    @State private var showingClear = false
+    @State private var confirmingUninstall = false
     @State private var hasLog = false
     @State private var errorKey: String?
 
@@ -194,10 +194,13 @@ private struct LocalDataSection: View {
                 .buttonStyle(.link)
             }
         } footer: {
-            Button(tr("data.clear"), role: .destructive) { showingClear = true }
-                .controlSize(.small)
-                .disabled(!model.canClearLocalData || updates.holdsUpdateFiles)
-                .padding(.top, 8)
+            if Bundle.main.bundleURL.pathExtension == "app" {
+                Button(tr("uninstall.action", AppEdition.name)) { confirmingUninstall = true }
+                    .buttonStyle(.link)
+                    .font(.callout)
+                    .disabled(!model.canClearLocalData || updates.holdsUpdateFiles)
+                    .padding(.top, 8)
+            }
         }
         .onAppear {
             hasLog = FileManager.default.fileExists(atPath: model.diagnosticURL.path)
@@ -208,19 +211,26 @@ private struct LocalDataSection: View {
                 if errorKey == "debug.saveFailed" { errorKey = nil }
             }
         }
-        .alert(tr("data.question", AppEdition.name), isPresented: $showingClear) {
+        .alert(tr("uninstall.question", AppEdition.name), isPresented: $confirmingUninstall) {
             Button(tr("button.cancel"), role: .cancel) {}
-            Button(tr("data.confirm"), role: .destructive) {
+            Button(tr("uninstall.confirm"), role: .destructive) {
                 do {
                     try model.clearLocalDataForExit(updates: updates)
+                    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
                     NSApp.terminate(nil)
                 } catch {
                     errorKey = "data.failed"
                 }
             }
         } message: {
-            Text(tr("data.details", AppEdition.name) + (AppEdition.isDev ? "\n\n" + tr("data.dev") : ""))
+            Text(uninstallMessage)
         }
+    }
+
+    private var uninstallMessage: String {
+        var details = tr(AppEdition.isDev ? "uninstall.dev" : "uninstall.release")
+        if model.recordingDiagnostics { details += "\n" + tr("uninstall.recording") }
+        return details + "\n\n" + tr("uninstall.finish", AppEdition.name)
     }
 }
 

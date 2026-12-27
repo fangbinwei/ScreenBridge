@@ -40,13 +40,16 @@ final class AppEditionTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: target.path))
     }
 
-    func testClearOnlyTargetsTheCurrentEditionAndRejectsLateWrites() throws {
+    func testCleanupIncludesBothLegacyReleaseDomainsOnlyForRelease() {
         XCTAssertEqual(AppPreferences.cleanupDomains(for: AppEdition.releaseID),
-                       ["local.screenbridge.app", "ScreenBridge.screenbridge.rehearsal"])
+                       ["local.screenbridge.app", "ScreenBridge.screenbridge.rehearsal", "local.screenbridge.app.rehearsal"])
         XCTAssertEqual(AppPreferences.cleanupDomains(for: AppEdition.devID),
                        ["local.screenbridge.app.dev", "ScreenBridgeDev.screenbridge.rehearsal"])
         XCTAssertTrue(AppPreferences.cleanupDomains(for: nil).isEmpty)
         XCTAssertTrue(AppPreferences.cleanupDomains(for: "local.screenbridge.app.other").isEmpty)
+    }
+
+    func testClearedPreferencesRejectLateWrites() throws {
         dev.set(true, forKey: "showMenuBarIcon")
         dev.set(true, forKey: "updates.automatic")
         let copy = dev.rehearsalCopy()
