@@ -163,7 +163,27 @@ jobs:
           适用于 macOS 13 及以上版本，支持 Apple 芯片和 Intel Mac。从 v0.5.0 升级请手动下载 universal.zip，之后可在「通用」中安装更新。此版本使用临时签名，未经 Apple 公证。macOS 可能会阻止首次打开。' \
             "ScreenBridge-$version-universal.zip" "ScreenBridge-$version-source.zip" SHA256SUMS appcast.xml
 
+  # Bind the Pages environment directly. The upload only needs its two credentials.
   website:
     needs: publish
-    if: vars.CLOUDFLARE_PAGES_PROJECT != ''
-    uses: ./.github/workflows/pages.yml
+    if: github.event_name == 'push' && github.ref_type == 'tag' && vars.CLOUDFLARE_PAGES_PROJECT != ''
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    environment: cloudflare-pages
+    concurrency:
+      group: screenbridge-pages
+      cancel-in-progress: false
+    env:
+      PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+      BASE_URL: ${{ vars.PUBLIC_SITE_URL }}
+      GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
+      BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
+      INDEXNOW_KEY: ${{ vars.INDEXNOW_KEY }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/deploy-pages
+        with:
+          api-token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          account-id: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

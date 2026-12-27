@@ -1,0 +1,109 @@
+name: Deploy ScreenBridge website
+description: Verify the current release, deploy the static site and check its public feeds.
+inputs:
+  api-token:
+    description: Cloudflare Pages edit token
+    required: true
+  account-id:
+    description: Cloudflare account ID
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Test both site languages
+      shell: bash
+      run: python3 scripts/test-site.py
+    - name: Require the latest published release and both downloads
+      env:
+        GH_TOKEN: ${{ github.token }}
+      shell: bash
+      run: |
+        test -n "$PROJECT" && test -n "$BASE_URL" || { echo "Missing Pages configuration"; exit 1; }
+        gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/release.json"
+        tag=$(jq -er '.tag_name' "$RUNNER_TEMP/release.json")
+        [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+        if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+          # The site can change while main is preparing a future app version.
+          # Only the runner's copy of VERSION comes from the published tag.
+          gh api -H 'Accept: application/vnd.github.raw+json' \
+            "repos/$GITHUB_REPOSITORY/contents/VERSION?ref=$tag" > VERSION
+        elif [[ "$GITHUB_REF_NAME" != "$tag" ]]; then
+          echo "Only the latest published tag can be deployed." >&2
+          exit 1
+        fi
+        echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+        jq -e --arg version "${tag#v}" '
+          .draft == false and .prerelease == false and
+          ([.assets[] | select(.state == "uploaded" and .size > 0) | .name] |
+            contains(["ScreenBridge-\($version)-universal.zip", "ScreenBridge-\($version)-source.zip", "SHA256SUMS"]) and
+            ($version == "0.5.0" or contains(["appcast.xml"])))
+        ' "$RUNNER_TEMP/release.json"
+    - name: Render only the static pages
+      shell: bash
+      run: |
+        python3 scripts/render-site.py --repository "$GITHUB_REPOSITORY" --release "$RELEASE_TAG" \
+          --base-url "$BASE_URL" --output dist/pages
+        jq -e --arg version "${RELEASE_TAG#v}" '. == {version: $version}' dist/pages/appcast.json
+        grep -Fq "\"${BASE_URL%/}/appcast.json\"" Sources/ScreenBridge/UpdateChecker.swift || {
+          echo "PUBLIC_SITE_URL does not match the app’s update endpoint." >&2
+          exit 1
+        }
+        grep -Fiq "static let repository = \"$GITHUB_REPOSITORY\"" Sources/ScreenBridge/UpdateChecker.swift || {
+          echo "The release repository does not match the app’s update source." >&2
+          exit 1
+        }
+    - name: Authenticate the published appcast and its exact GitHub download
+      if: env.RELEASE_TAG != 'v0.5.0'
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      shell: bash
+      run: |
+        update="$RUNNER_TEMP/update"
+        mkdir -p "$update"
+        gh release download "$RELEASE_TAG" --dir "$update" -p appcast.xml \
+          -p "ScreenBridge-${RELEASE_TAG#v}-universal.zip"
+        python3 scripts/sign-appcast.py --verify --directory "$update"
+        cp "$update/appcast.xml" dist/pages/
+    - name: Install Wrangler
+      shell: bash
+      run: npm install --prefix "$RUNNER_TEMP/tools" --no-audit --no-fund --ignore-scripts wrangler@4.177.0
+    - name: Reject outdated runs before upload
+      env:
+        GH_TOKEN: ${{ github.token }}
+      shell: bash
+      run: |
+        if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+        fi
+        test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$RELEASE_TAG"
+    - name: Upload to the production branch
+      env:
+        CLOUDFLARE_API_TOKEN: ${{ inputs.api-token }}
+        CLOUDFLARE_ACCOUNT_ID: ${{ inputs.account-id }}
+        WRANGLER_SEND_METRICS: 'false'
+      shell: bash
+      run: |
+        if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+          echo "::error::Missing deployment credentials in the cloudflare-pages environment."
+          exit 1
+        fi
+        "$RUNNER_TEMP/tools/node_modules/.bin/wrangler" pages deploy dist/pages \
+          --project-name "$PROJECT" --branch main --commit-hash "$GITHUB_SHA"
+    - name: Check the public update feeds without following redirects
+      shell: bash
+      run: |
+        verify_feed() {
+          local file=$1 code
+          code=$(curl -sS -A ScreenBridge --max-time 15 -o "$RUNNER_TEMP/$file" \
+            -w '%{http_code}' "${BASE_URL%/}/$file") || return 1
+          [[ "$code" == 200 ]] && cmp -s "dist/pages/$file" "$RUNNER_TEMP/$file"
+        }
+        for attempt in {1..6}; do
+          if verify_feed appcast.json && { [[ ! -f dist/pages/appcast.xml ]] || verify_feed appcast.xml; }; then
+            exit 0
+          fi
+          if [[ "$attempt" != 6 ]]; then sleep 10; fi
+        done
+        echo "Pages deployed but a public update feed did not match this release." >&2
+        exit 1
