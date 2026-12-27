@@ -8,6 +8,7 @@ import plistlib
 import re
 import runpy
 import secrets
+import shlex
 import stat
 import subprocess
 import sys
@@ -117,8 +118,11 @@ def sign_app(app, pin, encoded, password):
         identity = folder / 'identity.pem'
         identity.write_bytes(pem)
         security = '/usr/bin/security'
+        search = (security, 'list-keychains', '-d', 'user')
+        original = shlex.split(run(*search).decode())
         try:
             run(security, 'create-keychain', '-p', unlock, keychain)
+            run(security, 'set-keychain-settings', '-lut', '3600', keychain)
             run(security, 'unlock-keychain', '-p', unlock, keychain)
             run(security, 'import', identity, '-k', keychain, '-f', 'pemseq', '-x',
                 '-T', '/usr/bin/codesign')
@@ -127,11 +131,16 @@ def sign_app(app, pin, encoded, password):
                 raise ValueError('Imported release identity not found in the temporary keychain')
             run(security, 'set-key-partition-list', '-S', 'apple-tool:,apple:,codesign:',
                 '-s', '-k', unlock, keychain)
+            # On hosted macOS 15, codesign also needs the search list even with --keychain.
+            run(*search, '-s', keychain, *original)
             run('/usr/bin/codesign', '--force', '--timestamp=none', '--keychain', keychain,
                 '--sign', selector, app)
         finally:
             if keychain.exists():
-                run(security, 'delete-keychain', keychain)
+                try:
+                    run(*search, '-s', *original)
+                finally:
+                    run(security, 'delete-keychain', keychain)
 
 
 def main():

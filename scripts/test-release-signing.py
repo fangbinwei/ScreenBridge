@@ -70,7 +70,11 @@ def test(directory, work):
             args.append('--verify')
         elif provide_key:
             child.update(SCREENBRIDGE_SIGNING_P12=p12, SCREENBRIDGE_SIGNING_PASSWORD=password)
+        search = ['/usr/bin/security', 'list-keychains', '-d', 'user']
+        before = subprocess.check_output(search, env=env)
         result = subprocess.run(args, cwd=ROOT, env=child, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if before != subprocess.check_output(search, env=env) or list(work.rglob('*.keychain-db')):
+            raise RuntimeError(f'{case} left temporary keychain state behind')
         if any(value in result.stdout for value in (p12[:64].encode(), password.encode(), b'PRIVATE KEY-----')):
             raise RuntimeError(f'{case} leaked signing material')
         if reject is None and not result.returncode:
