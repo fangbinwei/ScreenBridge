@@ -40,9 +40,33 @@ Choose an action for a corner of the main display in **Hot Corners**, then slide
 - **Paused after reconnecting a display?** ScreenBridge resumes when the layout is usable again. If you paused it yourself, turn it back on manually.
 - **How do I change languages?** ScreenBridge follows your Mac’s preferred languages. Choose English or Simplified Chinese in **System Settings → General → Language & Region → Applications** and reopen the app.
 
+## Collect a diagnostic log
+
+Debug Mode is off by default in current source builds and ScreenBridge Dev. The **v0.5.0 release** saves a local summary whenever tracking stops. It has no recording controls.
+
+1. Open **Settings → General** and click **Start Recording** under **Debug Mode**.
+2. Reproduce the issue. For pointer issues, make sure **Enable ScreenBridge** is on. The menu bar icon shows **REC** while recording. Pausing tracking or closing Settings leaves the recording open.
+3. Click **Stop and Save** or choose **Stop Debugging and Save Log** from the menu bar. Finder selects `last-session.json`.
+
+Quitting normally during a recording also saves it. Each save replaces the previous summary. It includes macOS and app versions, recording times, Accessibility and tracking status, display counts, crossing settings, event counts, timing and errors. ScreenBridge never uploads the log. Review it before sharing it in a [bug report](../CONTRIBUTING.md).
+
+## Uninstall
+
+1. To delete settings, calibration and logs, choose **Settings → General → Clear Local Data and Quit…** and confirm. This also discards any recording in progress. To keep your data, simply quit.
+2. Move the app to the Trash. To revoke its permission, select its entry in **System Settings → Privacy & Security → Accessibility** and click **−**.
+
+Clearing data affects only the selected edition. Your macOS display arrangement and any separate backups stay intact. After a reset, Dev copies available calibration from the release again on its next normal launch.
+
+| Edition | Preferences | Diagnostic log |
+| --- | --- | --- |
+| ScreenBridge | `~/Library/Preferences/local.screenbridge.app.plist` | `~/Library/Logs/ScreenBridge/last-session.json` |
+| ScreenBridge Dev | `~/Library/Preferences/local.screenbridge.app.dev.plist` | `~/Library/Logs/ScreenBridge Dev/last-session.json` |
+
+**Using the v0.5.0 release?** It has no clear-data button. Quit first. To erase its settings and calibration, run `defaults delete local.screenbridge.app` in Terminal. In Finder, press Shift-Command-G, enter `~/Library/Logs/ScreenBridge/` and move just `last-session.json` to the Trash if present. Then follow step 2.
+
 ## Privacy
 
-Pointer alignment and hot corners work offline. ScreenBridge doesn’t record keystrokes or pointer paths. When tracking stops, it saves counters and timing data locally in `~/Library/Logs/ScreenBridge/last-session.json`. Update checks fetch the [version file](https://screenbridge.nicelittle.app/appcast.json) and compare versions on your Mac. The request doesn’t include your installed version, display layout, preferences or diagnostics.
+Pointer alignment and hot corners work offline. Even in Debug Mode, ScreenBridge doesn’t record keystrokes, pointer paths or screen contents. Update checks fetch the [version file](https://screenbridge.nicelittle.app/appcast.json) and compare versions on your Mac. The request doesn’t include your installed version, display layout, preferences or diagnostics.
 
 The website uses [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/) for aggregate page views and referrals. Selecting the app download shows the installation guide and links directly to GitHub Releases. The app doesn’t report installations or launches.
 

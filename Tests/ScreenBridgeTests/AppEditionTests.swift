@@ -17,12 +17,24 @@ final class AppEditionTests: XCTestCase {
         XCTAssertEqual(TrackingDiagnostic.status(for: 123, taps: [tap]), .inactive)
     }
 
-    private let suite = "ScreenBridgeDevTests." + UUID().uuidString
-    private lazy var dev = UserDefaults(suiteName: suite)!
+    private let dev = AppPreferences()
 
-    override func tearDown() {
-        dev.removePersistentDomain(forName: suite)
-        super.tearDown()
+    func testClearOnlyTargetsTheCurrentEditionAndRejectsLateWrites() throws {
+        XCTAssertEqual(AppPreferences.cleanupDomains(for: AppEdition.releaseID),
+                       ["local.screenbridge.app", "ScreenBridge.screenbridge.rehearsal"])
+        XCTAssertEqual(AppPreferences.cleanupDomains(for: AppEdition.devID),
+                       ["local.screenbridge.app.dev", "ScreenBridgeDev.screenbridge.rehearsal"])
+        XCTAssertTrue(AppPreferences.cleanupDomains(for: nil).isEmpty)
+        XCTAssertTrue(AppPreferences.cleanupDomains(for: "local.screenbridge.app.other").isEmpty)
+        dev.set(true, forKey: "showMenuBarIcon")
+        dev.set(true, forKey: "updates.automatic")
+        let copy = dev.rehearsalCopy()
+        XCTAssertTrue(copy.bool(forKey: "showMenuBarIcon"))
+        XCTAssertNil(copy.object(forKey: "updates.automatic"))
+        try copy.clearForExit()
+        copy.set(true, forKey: "showMenuBarIcon")
+        XCTAssertNil(copy.object(forKey: "showMenuBarIcon"))
+        XCTAssertTrue(dev.bool(forKey: "showMenuBarIcon"))
     }
 
     func testOnlyCalibrationIsCopiedAndOnlyOnce() throws {

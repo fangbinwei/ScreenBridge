@@ -28,6 +28,7 @@ struct GeneralPane: View {
         let extra: CGFloat = (model.trusted ? 0 : 74) + (updates.available == nil ? 0 : 48)
             + (model.validation == nil ? 0 : 48)
             + (model.needsAccessRecovery ? 146 : 0)
+            + (model.rehearsal ? 0 : 136)
         return min(372 + rows + extra, (NSScreen.main?.visibleFrame.height ?? 900) - 110)
     }
     private var running: Binding<Bool> {
@@ -116,9 +117,96 @@ struct GeneralPane: View {
                     }
                 }
             }
+            if !model.rehearsal {
+                LocalDataSection(model: model, updates: updates)
+            }
         }
         .formStyle(.grouped)
         .frame(width: paneWidth, height: height)
+    }
+}
+
+/// One explicit, local recording. Keep the control reachable while the user
+/// switches panes, closes Settings, or temporarily pauses pointer correction.
+private struct LocalDataSection: View {
+    @ObservedObject var model: Model
+    @ObservedObject var updates: UpdateChecker
+    @State private var showingClear = false
+    @State private var hasLog = false
+    @State private var errorKey: String?
+
+    var body: some View {
+        Section {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if model.recordingDiagnostics {
+                        Label(tr("debug.active"), systemImage: "record.circle.fill")
+                            .foregroundStyle(.red)
+                    } else {
+                        Text(tr("debug.title"))
+                    }
+                    Text(tr(model.recordingDiagnostics
+                            ? (model.enabled ? "debug.recording" : "debug.paused") : "debug.hint"))
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Button(tr(model.recordingDiagnostics ? "debug.stop" : "debug.start")) {
+                    errorKey = nil
+                    if model.recordingDiagnostics {
+                        do {
+                            let file = try model.saveDiagnostics()
+                            hasLog = true
+                            NSWorkspace.shared.activateFileViewerSelecting([file])
+                        } catch {
+                            errorKey = "debug.saveFailed"
+                        }
+                    } else if !model.startDiagnostics() {
+                        errorKey = "debug.startFailed"
+                    }
+                }
+                .fixedSize()
+            }
+            if let errorKey {
+                Label(tr(errorKey), systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+            }
+            if hasLog && !model.recordingDiagnostics {
+                Button {
+                    hasLog = FileManager.default.fileExists(atPath: model.diagnosticURL.path)
+                    if hasLog { NSWorkspace.shared.activateFileViewerSelecting([model.diagnosticURL]) }
+                } label: {
+                    Label(tr("debug.show"), systemImage: "folder")
+                }
+                .buttonStyle(.link)
+            }
+        } footer: {
+            Button(tr("data.clear"), role: .destructive) { showingClear = true }
+                .controlSize(.small)
+                .disabled(!model.canClearLocalData)
+                .padding(.top, 8)
+        }
+        .onAppear {
+            hasLog = FileManager.default.fileExists(atPath: model.diagnosticURL.path)
+        }
+        .onChange(of: model.recordingDiagnostics) { recording in
+            if !recording {
+                hasLog = FileManager.default.fileExists(atPath: model.diagnosticURL.path)
+                if errorKey == "debug.saveFailed" { errorKey = nil }
+            }
+        }
+        .alert(tr("data.question", AppEdition.name), isPresented: $showingClear) {
+            Button(tr("button.cancel"), role: .cancel) {}
+            Button(tr("data.confirm"), role: .destructive) {
+                do {
+                    try model.clearLocalDataForExit(updates: updates)
+                    NSApp.terminate(nil)
+                } catch {
+                    errorKey = "data.failed"
+                }
+            }
+        } message: {
+            Text(tr("data.details", AppEdition.name) + (AppEdition.isDev ? "\n\n" + tr("data.dev") : ""))
+        }
     }
 }
 

@@ -6,6 +6,28 @@ import PointerTransport
 /// All mutable event state lives on a dedicated run loop, away from SwiftUI.
 final class CursorEngine {
     private var session: CursorSession?
+    let diagnostics: DiagnosticLog
+
+    init(diagnostics: DiagnosticLog = DiagnosticLog()) {
+        self.diagnostics = diagnostics
+    }
+
+    /// Starting while paused records the next session too. The tap keeps running
+    /// when the user starts or stops collecting counters.
+    @discardableResult
+    func beginDiagnostics() -> Bool {
+        guard let recording = diagnostics.begin() else { return false }
+        session?.setRecording(recording)
+        return true
+    }
+
+    @discardableResult
+    func finishDiagnostics() throws -> URL {
+        let file = try diagnostics.finish()
+        session?.setRecording(nil)
+        return file
+    }
+
     private var generation = UUID()
     // A synchronous refusal can end passthrough before a queued action runs.
     private(set) var cornerEpoch: UInt64 = 0
@@ -43,6 +65,7 @@ final class CursorEngine {
         let token = generation
         let corners = HotCornerSupport.read(screens: router.screens, configuration: router.configuration, system: systemCorners)
         let next = CursorSession(router: router, corners: corners, passthrough: passthrough, epoch: cornerEpoch,
+                                 recording: diagnostics.current,
                                  activateCorner: { [weak self] target, bounds, epoch in
             DispatchQueue.main.async {
                 guard let self, self.generation == token, self.acceptsCorner(from: epoch) else { return }
@@ -54,7 +77,11 @@ final class CursorEngine {
                 self.onFailure?(message)
             }
         }
-        guard next.start() else { next.stop(); return false }
+        guard next.start() else {
+            next.stop()
+            diagnostics.current?.record { $0.failed = true; $0.failureReason = tr("status.failed") }
+            return false
+        }
         session = next
         return true
     }
@@ -91,26 +118,21 @@ private final class CursorSession {
         mach_timebase_info(&timebase)
         return PointerEventClock(numerator: timebase.numer, denominator: timebase.denom)
     }()
-    private var convertedTimestamps = 0, unknownTimestamps = 0
+    private var recording: DiagnosticLog.Recording?
     private var failed = false
-    private var failureReason: String?
-    private var barrierHolds = 0
     private var edgeResistance = EdgeResistance()
-    private var releasedCrossings = 0
-    private var pointerPlacements = 0
-    private var moves = 0, corrections = 0, holds = 0, discarded = 0
-    private var maxCallbackMS = 0.0
     private var burstStart: UInt64 = 0
     private var burstCount = 0
     private var pressedButtons: UInt32 = 0
     private var timeoutTimes: [CFAbsoluteTime] = []
-    private var timeoutRecoveries = 0, buttonResyncs = 0, configurationUpdates = 0
 
     /// `passthrough` is the starting state: the tap is enabled before `start()` returns,
     /// so a session started during a display write must never route an event.
     init(router: ScreenRouter, corners: HotCornerSupport, passthrough: Bool, epoch: UInt64,
+         recording: DiagnosticLog.Recording?,
          activateCorner: @escaping (HotCornerTarget, CGRect, UInt64) -> Void, failure: @escaping (String) -> Void) {
         self.router = router
+        self.recording = recording
         self.passing = passthrough
         self.cornerEpoch = epoch
         self.cornerSupport = corners
@@ -142,6 +164,23 @@ private final class CursorSession {
             CFRunLoopWakeUp(loop)
         }
         lifecycle.unlock()
+    }
+
+    func setRecording(_ value: DiagnosticLog.Recording?) {
+        lifecycle.lock(); defer { lifecycle.unlock() }
+        guard let loop, !stopping else { return }
+        CFRunLoopPerformBlock(loop, CFRunLoopMode.commonModes.rawValue) { [self] in
+            recording = value
+            markTracking()
+        }
+        CFRunLoopWakeUp(loop)
+    }
+
+    private func markTracking() {
+        recording?.record {
+            $0.trackingSessions += 1
+            $0.positionCorrection = router.configuration.correctCursor
+        }
     }
 
     /// Apply a new configuration on the event thread. Returns false when the
@@ -184,7 +223,10 @@ private final class CursorSession {
                 if !keepBarrier { cornerBarrier = CornerBarrier(bounds: corners.bounds, band: router.configuration.corner) }
             }
             resetMotionState()
-            configurationUpdates += 1
+            recording?.record {
+                $0.configurationUpdates += 1
+                $0.positionCorrection = router.configuration.correctCursor
+            }
         }
         CFRunLoopWakeUp(loop)
         return true
@@ -252,13 +294,15 @@ private final class CursorSession {
         let shouldRun = started
         lifecycle.unlock()
         ready.signal()
-        if shouldRun { CFRunLoopRun() }
+        if shouldRun {
+            markTracking()
+            CFRunLoopRun()
+        }
         // Unpublish first so stop() and update() never touch an invalidated port.
         lifecycle.lock(); tap = nil; loop = nil; lifecycle.unlock()
         CGEvent.tapEnable(tap: port, enable: false)
         CFMachPortInvalidate(port)
         CFRunLoopRemoveSource(currentLoop, runSource, .commonModes)
-        saveDiagnostics()
     }
 
     /// A busy system can disable the tap once in a while; turn it back on. Give up
@@ -272,21 +316,25 @@ private final class CursorSession {
         guard CGEvent.tapIsEnabled(tap: tap) else { return false }
         // The notification's own location is not a real pointer position.
         resetMotionState()
-        timeoutRecoveries += 1
+        recording?.record { $0.timeoutRecoveries += 1 }
         return true
     }
 
     private func fail(_ message: String) {
         guard !failed else { return }
         failed = true
-        failureReason = message
+        recording?.record { $0.failed = true; $0.failureReason = message }
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
         failure(message)
     }
 
     private func handle(_ type: CGEventType, _ event: CGEvent) -> Unmanaged<CGEvent>? {
         let began = DispatchTime.now().uptimeNanoseconds
-        defer { maxCallbackMS = max(maxCallbackMS, Double(DispatchTime.now().uptimeNanoseconds - began) / 1_000_000) }
+        defer {
+            recording?.record {
+                $0.maxCallbackMS = max($0.maxCallbackMS, Double(DispatchTime.now().uptimeNanoseconds - began) / 1_000_000)
+            }
+        }
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             // Explicitly stopping a tap can itself deliver a disabled notification.
             lifecycle.lock(); let isStopping = stopping; lifecycle.unlock()
@@ -337,7 +385,10 @@ private final class CursorSession {
             for number in 0..<32 where pressedButtons & (UInt32(1) << number) != 0 {
                 let down = CGMouseButton(rawValue: UInt32(number))
                     .map { CGEventSource.buttonState(.combinedSessionState, button: $0) } ?? false
-                if !down { pressedButtons &= ~(UInt32(1) << number); buttonResyncs += 1 }
+                if !down {
+                    pressedButtons &= ~(UInt32(1) << number)
+                    recording?.record { $0.buttonResyncs += 1 }
+                }
             }
         }
         // Dragging always belongs to macOS, including events queued during a crossing.
@@ -347,13 +398,15 @@ private final class CursorSession {
             continuity = PointerContinuity(previous: event.location)
             return Unmanaged.passUnretained(event)
         }
-        moves += 1
         let timestamp = eventClock.normalize(event.timestamp, now: began)
-        if let timestamp {
-            if timestamp != event.timestamp { convertedTimestamps += 1 }
-        } else { unknownTimestamps += 1 }
+        recording?.record {
+            $0.mouseEvents += 1
+            if let timestamp {
+                if timestamp != event.timestamp { $0.convertedTimestamps += 1 }
+            } else { $0.unknownTimestamps += 1 }
+        }
         guard continuity.accepts(timestamp: timestamp ?? 0) else {
-            discarded += 1
+            recording?.record { $0.staleEvents += 1 }
             return nil
         }
         let previous = continuity.previous
@@ -385,10 +438,10 @@ private final class CursorSession {
         if released {
             result = router.cross(previous: previous, proposed: point, delta: delta, protectedCorners: [])
             if case .none = result { return Unmanaged.passUnretained(event) }
-            releasedCrossings += 1
+            recording?.record { $0.releasedCrossings += 1 }
         } else if let held = cornerBarrier.constrain(point) {
             result = .hold(held)
-            barrierHolds += 1
+            recording?.record { $0.cornerBarrierHolds += 1 }
         } else {
             result = router.cross(previous: previous, proposed: point, delta: delta,
                                   protectedCorners: cornerSupport.protectedCorners(previous: previous, flags: event.flags.rawValue))
@@ -401,13 +454,14 @@ private final class CursorSession {
             // Only a covered corner needs the barrier; an exposed one has no neighbor
             // to slide onto, and the edge beside it is an ordinary crossing.
             if cornerSupport.layout.covered.contains(corner) { cornerBarrier.arm(corner) }
+            recording?.record { $0.cornerActivations += 1 }
             activateCorner(target, cornerSupport.bounds, cornerEpoch)
         }
         // Event coordinates and WindowServer's visible pointer are separate.
         // Synchronize the relative-input origin only when the pointer is kept on
         // the source; ordinary crossings in protection-only mode pass unchanged.
         func keep(at target: CGPoint) -> Unmanaged<CGEvent>? {
-            holds += 1
+            recording?.record { $0.holds += 1 }
             // Ignore zero-delta positioning echoes to prevent a feedback loop.
             guard delta.x != 0 || delta.y != 0 else {
                 continuity.observe(target)
@@ -422,7 +476,7 @@ private final class CursorSession {
             let completed = DispatchTime.now().uptimeNanoseconds
             pendingPlacement = (target, completed)
             continuity.relocated(to: target, at: completed)
-            pointerPlacements += 1
+            recording?.record { $0.pointerPlacements += 1 }
             enterCorner(at: target)
             return nil
         }
@@ -450,7 +504,10 @@ private final class CursorSession {
         case .beyond(let target):
             if usesCorner() { return Unmanaged.passUnretained(event) }
             // Turned off: stop at the edge, as macOS does.
-            guard router.configuration.crossBeyond else { return Unmanaged.passUnretained(event) }
+            guard router.configuration.crossBeyond else {
+                recording?.record { $0.beyondDisabled += 1 }
+                return Unmanaged.passUnretained(event)
+            }
             // Beyond the neighbor's extent: macOS has stopped the pointer at the edge.
             // Leaving the main display there takes a deliberate push, so its edges and
             // corners stay put under a light touch; coming back to it never does.
@@ -460,6 +517,7 @@ private final class CursorSession {
                 guard let neighbor = router.screens.first(where: { $0.bounds.contains(target) }),
                       let edge = ScreenEdge.between(cornerSupport.bounds, neighbor.bounds),
                       edgeResistance.passes(edge: edge, delta: delta, at: began) else {
+                    recording?.record { $0.resistanceHolds += 1 }
                     return Unmanaged.passUnretained(event)
                 }
             }
@@ -501,29 +559,7 @@ private final class CursorSession {
         let completed = DispatchTime.now().uptimeNanoseconds
         pendingPlacement = (destination, completed)
         continuity.relocated(to: destination, at: completed)
-        pointerPlacements += 1
-        corrections += 1
+        recording?.record { $0.pointerPlacements += 1; $0.corrections += 1 }
         return nil
-    }
-
-    private func saveDiagnostics() {
-        // Summary counts only; never record pointer coordinates or other input.
-        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
-        let values: [String: Any] = ["version": version, "mouseEvents": moves,
-            "timeoutRecoveries": timeoutRecoveries, "buttonResyncs": buttonResyncs,
-            "configurationUpdates": configurationUpdates,
-            "convertedTimestamps": convertedTimestamps, "unknownTimestamps": unknownTimestamps,
-            "pointerPlacements": pointerPlacements,
-            "tapLocation": "hid", "positionCorrection": router.configuration.correctCursor,
-            "corrections": corrections, "holds": holds, "staleEvents": discarded,
-            "maxCallbackMS": maxCallbackMS, "failed": failed,
-            "cornerBarrierHolds": barrierHolds, "releasedCrossings": releasedCrossings, "failureReason": failureReason ?? "",
-            "endedAt": ISO8601DateFormatter().string(from: Date())]
-        let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/" + AppEdition.name)
-        do {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let data = try JSONSerialization.data(withJSONObject: values, options: [.prettyPrinted, .sortedKeys])
-            try data.write(to: folder.appendingPathComponent("last-session.json"), options: .atomic)
-        } catch { /* Diagnostics must never prevent stopping the event tap. */ }
     }
 }

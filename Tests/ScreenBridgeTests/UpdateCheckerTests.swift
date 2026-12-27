@@ -51,13 +51,7 @@ private final class FeedFixture: URLProtocol {
 }
 
 final class UpdateCheckerTests: XCTestCase {
-    private let suite = "ScreenBridgeUpdates." + UUID().uuidString
-    private lazy var settings = UserDefaults(suiteName: suite)!
-
-    override func tearDown() {
-        settings.removePersistentDomain(forName: suite)
-        super.tearDown()
-    }
+    private let settings = AppPreferences()
 
     private func load(_ fixture: String) async throws -> ReleaseVersion {
         let config = URLSessionConfiguration.ephemeral
@@ -95,6 +89,18 @@ final class UpdateCheckerTests: XCTestCase {
                 XCTAssertNotEqual((error as? URLError)?.code, .timedOut, name)
             }
         }
+    }
+
+    @MainActor func testClearCancelsManualCheckAndPreventsRestart() async throws {
+        let checker = UpdateChecker(defaults: settings, version: "1.0.0", fetch: { ReleaseVersion("2.0.0")! })
+        let pending = try XCTUnwrap(checker.checkNow())
+        try settings.clearForExit()
+        checker.stopForExit()
+        await pending.value
+        XCTAssertTrue(pending.isCancelled)
+        XCTAssertNil(checker.available)
+        XCTAssertNil(checker.checkNow())
+        XCTAssertNil(settings.object(forKey: "updates.latest"))
     }
 
     @MainActor func testOfflineDefaultAndManualCheck() async {

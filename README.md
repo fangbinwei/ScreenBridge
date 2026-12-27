@@ -20,6 +20,10 @@ Requires **macOS 13 or later** on Apple silicon or Intel.
 
 If the pointer still jumps, open **Settings → Displays** and drag the screens to match your desk. Releasing the mouse changes the display arrangement in macOS. Dragging files and windows still works as usual.
 
+## Uninstall
+
+Quit ScreenBridge and move it to the Trash. To delete settings and logs first, choose **General → Clear Local Data and Quit…** where available. [See the steps for v0.5.0 and how to revoke access](docs/guide.md#uninstall).
+
 ## Build from source
 
 With Swift 6.2 or later, run these commands from the project root.

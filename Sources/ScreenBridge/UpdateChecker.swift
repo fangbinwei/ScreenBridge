@@ -92,7 +92,7 @@ final class UpdateChecker: ObservableObject {
     var menuUpdate: ReleaseVersion? { automatic && !showingSkippedVersion ? available : nil }
     let installed: ReleaseVersion?
     let canCheck: Bool
-    private let defaults: UserDefaults
+    private let defaults: AppPreferences
     private let fetch: () async throws -> ReleaseVersion
     private let now: () -> Date
     private var timer: Timer?
@@ -101,14 +101,14 @@ final class UpdateChecker: ObservableObject {
     private let day: TimeInterval = 24 * 60 * 60
     private let retry: TimeInterval = 60 * 60
 
-    convenience init(defaults: UserDefaults) {
+    convenience init(defaults: AppPreferences) {
         self.init(defaults: defaults,
                   version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
                   repository: Bundle.main.object(forInfoDictionaryKey: "ScreenBridgeRepository") as? String ?? "",
                   development: AppEdition.isDev)
     }
 
-    init(defaults: UserDefaults, version: String?,
+    init(defaults: AppPreferences, version: String?,
          repository: String = UpdateFeed.repository, development: Bool = false,
          now: @escaping () -> Date = Date.init,
          fetch: @escaping () async throws -> ReleaseVersion = UpdateFeed.fetch) {
@@ -132,6 +132,17 @@ final class UpdateChecker: ObservableObject {
     deinit {
         timer?.invalidate()
         request?.cancel()
+    }
+
+    /// Cancel manual checks as well as scheduled checks so a late response cannot
+    /// populate the preferences again after the user clears them.
+    func stopForExit() {
+        timer?.invalidate()
+        timer = nil
+        request?.cancel()
+        request = nil
+        automatic = false
+        manual = false
     }
 
     func setAutomatic(_ enabled: Bool) {
@@ -189,7 +200,7 @@ final class UpdateChecker: ObservableObject {
     func checkNow() -> Task<Void, Never>? { start(manually: true) }
 
     private func start(manually: Bool) -> Task<Void, Never>? {
-        guard canCheck, let installed else { return nil }
+        guard !defaults.cleared, canCheck, let installed else { return nil }
         // A user can ask for results while a background check is in flight.
         if let request {
             if manually { manual = true }

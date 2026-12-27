@@ -95,7 +95,8 @@ def main():
          '-Wno-deprecated-declarations', '-o', OUT / 'CrossingProbe'])
     run([OUT / 'CrossingProbe', '--self-check'])
     compile_base = engine_link_flags()
-    compile_tail = ['Sources/ScreenBridge/AppEdition.swift', 'Sources/ScreenBridge/Localization.swift',
+    compile_tail = ['Sources/ScreenBridge/AppEdition.swift', 'Sources/ScreenBridge/AppPreferences.swift',
+                    'Sources/ScreenBridge/DiagnosticLog.swift', 'Sources/ScreenBridge/Localization.swift',
                     'Sources/ScreenBridge/CornerActions.swift',
                     'Sources/ScreenBridge/HotCornerSupport.swift', 'Tests/LiveChecks/EngineHarness.swift',
                     '-framework', 'IOKit']
@@ -106,8 +107,14 @@ def main():
         if type == .mouseMoved && testTrace.count < 300 {
             testTrace.append("EVENT raw=\\(event.timestamp) at=\\(began) point=\\(event.location) pending=\\(String(describing: pendingPlacement?.point))")
         }''')
-    source = source.replace('            discarded += 1', '            testTrace.append("DROP raw=\\(event.timestamp) normalized=\\(String(describing: timestamp)) at=\\(began)")\n            discarded += 1')
-    source = source.replace('    private func saveDiagnostics() {', '    private func saveDiagnostics() {\n        for row in testTrace { fputs(row + "\\n", stderr) }')
+    drop = '            recording?.record { $0.staleEvents += 1 }'
+    pause = '            passing = on'
+    if source.count(drop) != 1 or source.count(pause) != 1:
+        raise RuntimeError('Trace fixture no longer matches the engine; inspect before continuing')
+    source = source.replace(drop, '            testTrace.append("DROP raw=\\(event.timestamp) normalized=\\(String(describing: timestamp)) at=\\(began)")\n' + drop)
+    # The harness requests passthrough exactly once before finishing. Drain
+    # the trace there, on the pointer thread, before acknowledging that switch.
+    source = source.replace(pause, pause + '\n            for row in testTrace { fputs(row + "\\n", stderr) }')
     instrumented = OUT / 'CursorEngineInstrumented.swift'
     instrumented.write_text(source)
     run([*compile_base, instrumented, *compile_tail, '-o', OUT / 'EngineHarness'])

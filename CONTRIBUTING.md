@@ -8,6 +8,10 @@ For pointer jumps, include the macOS and ScreenBridge versions, your main displa
 
 反馈指针跳动时，请注明 macOS 和 ScreenBridge 版本、主屏、缩放、旋转方向和屏幕排列。可以画一张示意图，标出预期和实际落点。分享诊断结果或截图前，请遮去显示器 UUID、序列号、账户名和无关窗口。安全问题请[私下报告](SECURITY.md)。
 
+If you can reproduce the problem, you can [collect a diagnostic summary](docs/guide.md#collect-a-diagnostic-log) in current builds. Sharing it is optional. Check the file before attaching it to a public issue.
+
+如果能复现问题，可以在新版中[采集诊断摘要](docs/guide.zh-CN.md#采集诊断日志)。是否分享由你决定，附到公开 Issue 前请先检查内容。
+
 ## Changes · 提交改动
 
 Keep each pull request focused. Include steps to reproduce the original behavior and describe how you tested the change. Add a regression test for fixes where possible. For text changes, check both languages against the [localization guide](docs/localization.md).
@@ -26,6 +30,10 @@ swift test
 python3 scripts/check-crossing.py
 python3 scripts/test-site.py
 ```
+
+Use in-memory `AppPreferences()` and a temporary folder for `DiagnosticLog` in tests. Leave installed settings and logs untouched.
+
+测试使用内存中的 `AppPreferences()`，为 `DiagnosticLog` 指定临时目录，避免读写已安装应用的设置和日志。
 
 For website changes, run `python3 scripts/render-site.py` and try both keyboard and pointer input on `dist/preview/index.html` and `dist/preview/zh-Hans/index.html`. The optional [live checks](Tests/LiveChecks/README.md) move the real pointer and can trigger hot corners. Use a dedicated test setup.
 

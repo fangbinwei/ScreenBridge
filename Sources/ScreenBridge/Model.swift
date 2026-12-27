@@ -14,7 +14,11 @@ final class Model: ObservableObject {
     @Published var status = tr("status.paused")
     @Published var trusted = AXIsProcessTrusted()
     var stateChanged: (() -> Void)?
-    private let engine = CursorEngine()
+    private let engine: CursorEngine
+    @Published private(set) var recordingDiagnostics = false {
+        didSet { stateChanged?() }
+    }
+    var diagnosticURL: URL { engine.diagnostics.fileURL }
     private let guides = AlignmentGuides()
     /// Alignment lines across all displays, from the main display.
     @Published var showGuides = false { didSet { refreshGuides() } }
@@ -65,7 +69,7 @@ final class Model: ObservableObject {
 
     /// Reads the system's display arrangement, and changes it.
     private let arranger: DisplayArranger
-    let defaults: UserDefaults
+    let defaults: AppPreferences
     private let readDisplays: () -> [Display]
     /// Nothing reaches the system and nothing is saved: letting go of a display only
     /// shows what would happen.
@@ -143,6 +147,7 @@ final class Model: ObservableObject {
         refreshArrangement()
     }
     func settingsClosed() {
+        guard !defaults.cleared else { return }
         settingsVisible = false
         confirmed.formUnion(hintsSeen)
         hintsSeen.removeAll()
@@ -438,21 +443,12 @@ final class Model: ObservableObject {
         noteVisibleHint()
     }
 
-    private static func rehearsalDefaults(copying source: UserDefaults) -> UserDefaults {
-        let name = ProcessInfo.processInfo.processName + ".screenbridge.rehearsal"
-        let copy = UserDefaults(suiteName: name)!
-        let keys = ["configuration", "settingsPane", "showMenuBarIcon", "resumeOnLaunch", "arrangement.confirmed"]
-        var values: [String: Any] = [:]
-        for key in keys { values[key] = source.object(forKey: key) }
-        copy.setPersistentDomain(values, forName: name)
-        return copy
-    }
-
-    init(arranger: DisplayArranger, rehearsal: Bool, defaults: UserDefaults = .standard,
+    init(arranger: DisplayArranger, rehearsal: Bool, defaults: AppPreferences, diagnostics: DiagnosticLog,
          readDisplays: @escaping () -> [Display] = Display.all) {
         // Simulation starts from the user's preferences but never writes back
         // settings, calibration, startup choices or the last selected tab.
-        let defaults = rehearsal ? Self.rehearsalDefaults(copying: defaults) : defaults
+        engine = CursorEngine(diagnostics: diagnostics)
+        let defaults = rehearsal ? defaults.rehearsalCopy() : defaults
         self.defaults = defaults
         self.readDisplays = readDisplays
         showMenuBarIcon = defaults.object(forKey: "showMenuBarIcon") as? Bool ?? true
@@ -764,6 +760,53 @@ final class Model: ObservableObject {
         refreshGuides()
         stateChanged?()
     }
+
+    private var diagnosticState: DiagnosticLog.State {
+        DiagnosticLog.State(accessibilityGranted: trusted, tracking: enabled, waitingForDisplays: waitingForDisplays,
+                            displayCount: displays.count, linkCount: links.count,
+                            positionCorrection: config.correctCursor, crossBeyond: config.crossBeyond)
+    }
+
+    func startDiagnostics() -> Bool {
+        guard !rehearsal, !defaults.cleared, !recordingDiagnostics, engine.beginDiagnostics() else { return false }
+        let state = diagnosticState
+        engine.diagnostics.current?.record { $0.initialState = state; $0.positionCorrection = state.positionCorrection }
+        recordingDiagnostics = true
+        return true
+    }
+
+    @discardableResult
+    func saveDiagnostics() throws -> URL {
+        let state = diagnosticState
+        engine.diagnostics.current?.record { $0.finalState = state }
+        let file = try engine.finishDiagnostics()
+        recordingDiagnostics = false
+        return file
+    }
+
+    var canClearLocalData: Bool { !rehearsal && !arranging && defaults.canClear }
+
+    /// The caller confirms the operation first, then terminates on success.
+    /// Never undo a display layout or manipulate the system's privacy database.
+    @MainActor
+    func clearLocalDataForExit(updates: UpdateChecker) throws {
+        guard canClearLocalData else { throw CocoaError(.fileWriteNoPermission) }
+        do {
+            try engine.diagnostics.clear()
+        } catch {
+            recordingDiagnostics = engine.diagnostics.isEnabled
+            throw error
+        }
+        recordingDiagnostics = false
+        try defaults.clearForExit()
+        updates.stopForExit()
+        configChanges?.cancel()
+        permissionTimer?.invalidate()
+        if let observer { NotificationCenter.default.removeObserver(observer); self.observer = nil }
+        cancelArrangement()
+        pause()
+    }
+
     private func refreshAccess(_ allowed: Bool) {
         let granted = allowed && !trusted
         if allowed != trusted { trusted = allowed }

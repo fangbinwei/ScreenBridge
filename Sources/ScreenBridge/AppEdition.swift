@@ -9,7 +9,7 @@ enum AppEdition {
 
     // Snapshot only calibration on the first Dev launch. Never import startup,
     // pending display transactions, update preferences or hot corner actions.
-    static func seedCalibration(into dev: UserDefaults, from release: Data?) {
+    static func seedCalibration(into dev: AppPreferences, from release: Data?) {
         guard dev.object(forKey: "configuration") == nil,
               !dev.bool(forKey: "dev.calibrationInitialized") else { return }
         if let data = release, BridgeConfiguration.readable(data) {

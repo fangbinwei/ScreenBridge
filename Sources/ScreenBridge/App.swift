@@ -62,7 +62,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var updates = UpdateChecker(defaults: model.defaults)
     private let model: Model = {
         let rehearsal = CommandLine.arguments.contains("--dry-arrange")
-        return Model(arranger: rehearsal ? RefusingArranger() : SystemArranger(), rehearsal: rehearsal)
+        return Model(arranger: rehearsal ? RefusingArranger() : SystemArranger(), rehearsal: rehearsal,
+                     defaults: .standard, diagnostics: DiagnosticLog())
     }()
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -82,6 +83,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(state)
         add(menu, tr("menu.settings"), #selector(showSettings), ",")
         add(menu, model.enabled || model.waitingForDisplays ? tr("menu.pause") : tr("menu.enable"), #selector(toggle), "")
+        if model.recordingDiagnostics {
+            add(menu, tr("debug.menu"), #selector(stopDebugging), "")
+        }
         menu.addItem(.separator())
         let update = updates.menuUpdate
         if let version = update {
@@ -91,11 +95,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         add(menu, tr("menu.quit"), #selector(quit), "q")
         item.menu = menu
-        let badge = AppEdition.isDev ? "DEV" : (update == nil ? "" : "•")
+        var badge = AppEdition.isDev ? "DEV" : (update == nil ? "" : "•")
+        var description = update.map { AppEdition.name + ", " + tr("updates.available", $0.number) } ?? AppEdition.name
+        if model.recordingDiagnostics {
+            badge = AppEdition.isDev ? "DEV REC" : "REC"
+            description += ", " + tr("debug.active")
+        }
         item.button?.title = badge
         item.button?.imagePosition = badge.isEmpty ? .imageOnly : .imageLeading
-        item.button?.toolTip = update.map { tr("updates.available", $0.number) } ?? AppEdition.name
-        item.button?.setAccessibilityLabel(update.map { AppEdition.name + ", " + tr("updates.available", $0.number) } ?? AppEdition.name)
+        item.button?.toolTip = description
+        item.button?.setAccessibilityLabel(description)
         item.button?.appearsDisabled = !model.enabled
         item.isVisible = model.showMenuBarIcon
     }
@@ -201,9 +210,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
     @objc func toggle() { model.toggle() }
+    @objc private func stopDebugging() {
+        guard model.recordingDiagnostics else { return }
+        do {
+            let file = try model.saveDiagnostics()
+            NSWorkspace.shared.activateFileViewerSelecting([file])
+        } catch {
+            openSettings(general: true)
+            let alert = NSAlert()
+            alert.messageText = tr("debug.saveFailed")
+            alert.beginSheetModal(for: window)
+        }
+    }
     @objc func quit() { NSApp.terminate(nil) }
+    private var handingOffToRelease = false
+    func yieldToRelease() {
+        guard !handingOffToRelease else { return }
+        // Older releases don't take the session lock. Stop routing immediately,
+        // even when the log can't be saved or a quit dialog is already open.
+        handingOffToRelease = true
+        model.cancelArrangement()
+        model.pause()
+        if NSApp.modalWindow != nil { NSApp.abortModal() }
+        NSApp.terminate(nil)
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if model.recordingDiagnostics, (try? model.saveDiagnostics()) == nil, !handingOffToRelease {
+            let alert = NSAlert()
+            alert.messageText = tr("debug.saveFailed")
+            alert.addButton(withTitle: tr("button.cancel"))
+            alert.addButton(withTitle: tr("debug.discard"))
+            guard alert.runModal() == .alertSecondButtonReturn || handingOffToRelease else { return .terminateCancel }
+        }
         model.cancelArrangement()
         model.pause()
         // A display write already submitted to macOS must finish or roll back
@@ -267,7 +306,7 @@ enum ScreenBridgeApp {
                 guard workspace.runningApplications.contains(where: {
                     $0.bundleIdentifier == AppEdition.releaseID && !$0.isTerminated
                 }) else { return }
-                DispatchQueue.main.async { NSApp.terminate(nil) }
+                DispatchQueue.main.async { (NSApp.delegate as? AppDelegate)?.yieldToRelease() }
             }
             guard NSRunningApplication.runningApplications(withBundleIdentifier: AppEdition.releaseID).isEmpty else {
                 fputs("Quit ScreenBridge first or use scripts/dev.command.\n", stderr)

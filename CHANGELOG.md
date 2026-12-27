@@ -2,6 +2,13 @@
 
 [English README](README.md) · [中文说明](README.zh-CN.md)
 
+## Unreleased · 尚未发布
+
+- Start Debug Mode in General to collect a local diagnostic summary. Stop and save it from Settings or the menu bar. Logging is off by default.
+- 「通用」新增默认关闭的调试模式。复现问题后，可从设置或菜单栏停止采集并保存本地诊断摘要。
+- Clear this edition’s preferences, calibration and logs before uninstalling. Practice layouts and automated tests now keep preferences in memory.
+- 卸载前可以清除当前版本的偏好设置、校准和日志。模拟摆放和自动化测试改用内存保存偏好设置。
+
 ## 0.5.0 · First public release · 首次公开发布
 
 - Move the pointer across displays with different sizes and scaling, adjust their positions in the diagram, and protect hot corners next to another display.

@@ -38,16 +38,93 @@ private final class Desk: DisplayArranger {
 
 final class ArrangementModelTests: XCTestCase {
     private let desk = Desk()
-    private let suite = "ScreenBridgeTests." + UUID().uuidString
-    private lazy var settings = UserDefaults(suiteName: suite)!
+    private let settings = AppPreferences()
+    private let log = DiagnosticLog(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
 
-    override func tearDown() {
-        settings.removePersistentDomain(forName: suite)
-        super.tearDown()
+    private func model(rehearsal: Bool = false) -> Model {
+        Model(arranger: desk, rehearsal: rehearsal, defaults: settings, diagnostics: log,
+              readDisplays: { [desk] in desk.displays })
     }
 
-    private func model() -> Model {
-        Model(arranger: desk, rehearsal: false, defaults: settings, readDisplays: { [desk] in desk.displays })
+    @MainActor func testDebugAndClearOnlyAffectThisSession() async throws {
+        let app = model()
+        let updates = UpdateChecker(defaults: settings, version: "0.5.0")
+        defer { try? FileManager.default.removeItem(at: log.fileURL.deletingLastPathComponent()) }
+        app.trusted = false
+        settings.set(true, forKey: "showMenuBarIcon")
+        app.settingsOpened()
+        XCTAssertFalse(app.recordingDiagnostics)
+        XCTAssertTrue(app.startDiagnostics())
+        XCTAssertFalse(app.startDiagnostics())
+        app.settingsClosed()
+        XCTAssertTrue(app.recordingDiagnostics)
+        XCTAssertFalse(app.enabled)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: app.diagnosticURL.path))
+        app.trusted = true
+        let saved = try app.saveDiagnostics()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: saved.path))
+        let summary = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: saved)) as? [String: Any])
+        let initial = try XCTUnwrap(summary["initialState"] as? [String: Any])
+        let final = try XCTUnwrap(summary["finalState"] as? [String: Any])
+        XCTAssertEqual(Set(initial.keys), ["accessibilityGranted", "tracking", "waitingForDisplays", "displayCount",
+                                          "linkCount", "positionCorrection", "crossBeyond"])
+        XCTAssertEqual(Set(initial.keys), Set(final.keys))
+        XCTAssertEqual(initial["displayCount"] as? Int, 2)
+        XCTAssertEqual(initial["accessibilityGranted"] as? Bool, false)
+        XCTAssertEqual(final["accessibilityGranted"] as? Bool, true)
+        XCTAssertFalse(app.recordingDiagnostics)
+        XCTAssertTrue(app.startDiagnostics())
+        try app.clearLocalDataForExit(updates: updates)
+        XCTAssertFalse(app.recordingDiagnostics)
+        XCTAssertFalse(app.startDiagnostics())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: saved.path))
+        app.settingsClosed()
+        app.saveAndApply()
+        await Task.yield()
+        XCTAssertTrue(settings.cleared)
+        XCTAssertNil(settings.object(forKey: "showMenuBarIcon"))
+        XCTAssertNil(settings.object(forKey: "configuration"))
+        XCTAssertEqual(desk.writes, 0)
+    }
+
+    @MainActor func testFailedSaveCanRetryAndFailedCleanupPreservesSettings() async throws {
+        let app = model()
+        let updates = UpdateChecker(defaults: settings, version: "0.5.0")
+        let folder = app.diagnosticURL.deletingLastPathComponent()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // A directory at the log path is not a log file. Never overwrite or delete it.
+        try FileManager.default.createDirectory(at: app.diagnosticURL, withIntermediateDirectories: true)
+        settings.set(true, forKey: "showMenuBarIcon")
+        XCTAssertTrue(app.startDiagnostics())
+        XCTAssertThrowsError(try app.saveDiagnostics())
+        XCTAssertTrue(app.recordingDiagnostics)
+        XCTAssertThrowsError(try app.clearLocalDataForExit(updates: updates))
+        XCTAssertFalse(app.recordingDiagnostics)
+        XCTAssertFalse(settings.cleared)
+        XCTAssertTrue(settings.bool(forKey: "showMenuBarIcon"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: app.diagnosticURL.path))
+        XCTAssertTrue(app.startDiagnostics())
+        XCTAssertThrowsError(try app.saveDiagnostics())
+        try FileManager.default.removeItem(at: app.diagnosticURL)
+        XCTAssertEqual(try app.saveDiagnostics(), app.diagnosticURL)
+        XCTAssertFalse(app.recordingDiagnostics)
+        XCTAssertEqual(desk.writes, 0)
+    }
+
+    @MainActor func testCleanupRefusedDuringRehearsalAndPendingDisplayWrite() async throws {
+        let updates = UpdateChecker(defaults: settings, version: "0.5.0")
+        let rehearsal = model(rehearsal: true)
+        XCTAssertFalse(rehearsal.startDiagnostics())
+        XCTAssertThrowsError(try rehearsal.clearLocalDataForExit(updates: updates))
+        desk.acceptWrites = true
+        let app = model()
+        app.step(try XCTUnwrap(app.drags["right"]).get(), by: 1)
+        XCTAssertTrue(app.commitPendingStep())
+        XCTAssertTrue(app.arranging)
+        XCTAssertThrowsError(try app.clearLocalDataForExit(updates: updates))
+        XCTAssertFalse(settings.cleared)
+        settle(app)
+        XCTAssertTrue(app.canClearLocalData)
     }
 
     func testAccessRecoveryOnlyWhenRequestedAndUntrusted() {
@@ -218,7 +295,7 @@ final class ArrangementModelTests: XCTestCase {
     func testRehearsalNeverWritesToLivePreferences() throws {
         let original = try JSONEncoder().encode(BridgeConfiguration())
         settings.set(original, forKey: "configuration")
-        let m = Model(arranger: desk, rehearsal: true, defaults: settings, readDisplays: { [desk] in desk.displays })
+        let m = model(rehearsal: true)
         m.config.correctCursor.toggle()
         m.showMenuBarIcon = false
         m.saveAndApply()

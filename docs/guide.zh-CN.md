@@ -40,9 +40,33 @@
 - **重接显示器后暂停了？** 排列恢复可用后会自动继续。如果之前是手动暂停，需要重新启用。
 - **怎样切换语言？** 应用跟随系统语言。可在「系统设置 → 通用 → 语言与地区 → 应用程序」中单独选择简体中文或英语，然后重新打开应用。
 
+## 采集诊断日志
+
+从当前源码构建的应用和 ScreenBridge Dev 默认关闭调试模式。**已发布的 v0.5.0** 没有手动采集按钮，每次停止监听指针时会自动在本机保存一份摘要。
+
+1. 打开「设置 → 通用」，在「调试模式」旁点「开始采集」。
+2. 复现问题。如果是跨屏问题，请确认「启用 ScreenBridge」已打开。采集时菜单栏图标旁会显示 **REC**。暂停监听或关闭设置窗口都不会结束这次采集。
+3. 点「停止并保存」，或从菜单栏选择「停止调试并保存日志」。访达会打开并选中 `last-session.json`。
+
+采集期间正常退出应用也会保存。每次保存都会覆盖上一次的摘要。摘要包含系统和应用版本、起止时间、辅助功能授权和监听状态、屏幕数量、跨屏开关状态、事件次数、耗时和错误信息。应用不会上传日志。如需在[反馈问题](../CONTRIBUTING.md)时附上日志，请先检查内容。
+
+## 卸载
+
+1. 要删除设置、校准和日志，请点「设置 → 通用 → 清除本地数据并退出…」并确认。正在采集的摘要也会被丢弃。想保留数据，直接退出即可。
+2. 将应用拖到废纸篓。如需撤销授权，请打开「系统设置 → 隐私与安全性 → 辅助功能」，选中对应的应用，点「−」移除。
+
+清除数据只影响当前使用的版本。macOS 的显示器排列和另行保存的备份都会保留。清除开发版数据后，下次正常启动开发版时，如果正式版有可用的校准数据，会重新复制一份。
+
+| 版本 | 偏好设置 | 诊断日志 |
+| --- | --- | --- |
+| ScreenBridge | `~/Library/Preferences/local.screenbridge.app.plist` | `~/Library/Logs/ScreenBridge/last-session.json` |
+| ScreenBridge Dev | `~/Library/Preferences/local.screenbridge.app.dev.plist` | `~/Library/Logs/ScreenBridge Dev/last-session.json` |
+
+**还在用已发布的 v0.5.0？** 这个版本没有清除按钮。请先退出应用。若要清除设置和校准，请在终端运行 `defaults delete local.screenbridge.app`。在访达中按 Shift-Command-G，输入 `~/Library/Logs/ScreenBridge/`。如果有 `last-session.json`，只把这个文件拖到废纸篓。然后按第 2 步卸载。
+
 ## 隐私
 
-跨屏和触发角可以离线使用。应用不记录指针轨迹或按键。停止跟踪时，统计次数和耗时会保存在本机的 `~/Library/Logs/ScreenBridge/last-session.json`。检查更新时，应用读取官网的 [版本文件](https://screenbridge.nicelittle.app/appcast.json)，在本机比较版本。请求不包含已安装版本、屏幕排列、偏好设置或诊断数据。
+跨屏和触发角可以离线使用。即使开启调试模式，应用也不会记录按键、指针轨迹或屏幕内容。检查更新时，应用读取官网的 [版本文件](https://screenbridge.nicelittle.app/appcast.json)，在本机比较版本。请求不包含已安装版本、屏幕排列、偏好设置或诊断数据。
 
 官网使用 [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/) 汇总网页浏览量和访问来源。点击应用下载链接后会打开安装说明，链接指向 GitHub Releases。应用不会上报安装或启动情况。
 

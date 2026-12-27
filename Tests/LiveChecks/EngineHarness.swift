@@ -15,9 +15,11 @@ import BridgeCore
             return ScreenNode(id: String(id), bounds: CGDisplayBounds(id), size: .init(width: size.width, height: size.height))
         }
         var config = BridgeConfiguration(); config.corner = 48; config.correctCursor = CommandLine.arguments.contains("--correct")
-        let engine = CursorEngine(); engine.router = ScreenRouter(screens: screens, configuration: config)
+        let log = DiagnosticLog(folder: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let engine = CursorEngine(diagnostics: log)
+        engine.router = ScreenRouter(screens: screens, configuration: config)
         engine.onFailure = { reason in print("FAILED: \(reason)"); engine.stop(); exit(1) }
-        guard engine.start() else { print("Engine unavailable"); exit(2) }
+        guard engine.beginDiagnostics(), engine.start() else { print("Engine unavailable"); exit(2) }
         let main = CGDisplayBounds(CGMainDisplayID())
         guard let first = screens.first(where: { $0.bounds == main }),
               let second = screens.first(where: {
@@ -32,19 +34,18 @@ import BridgeCore
         var stopping = false
         func finish() {
             guard !stopping else { return }; stopping = true
-            let stoppedAt = Date()
+            guard engine.setPassthrough(true) else { exit(3) }
             engine.stop()
-            let log = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/ScreenBridge/last-session.json")
-            Timer.scheduledTimer(withTimeInterval: 0.01, repeats: true) { timer in
-                if let attrs = try? FileManager.default.attributesOfItem(atPath: log.path),
-                   let modified = attrs[.modificationDate] as? Date, modified >= stoppedAt,
-                   let data = try? Data(contentsOf: log),
-                   let object = try? JSONSerialization.jsonObject(with: data),
-                   let compact = try? JSONSerialization.data(withJSONObject: object, options: .sortedKeys) {
-                    print("SESSION " + String(decoding: compact, as: UTF8.self)); fflush(stdout)
-                    timer.invalidate(); exit(0)
-                }
-                if Date().timeIntervalSince(stoppedAt) > 2 { timer.invalidate(); exit(3) }
+            do {
+                let data = try Data(contentsOf: engine.finishDiagnostics())
+                let object = try JSONSerialization.jsonObject(with: data)
+                let compact = try JSONSerialization.data(withJSONObject: object, options: .sortedKeys)
+                try log.clear()
+                print("SESSION " + String(decoding: compact, as: UTF8.self)); fflush(stdout)
+                exit(0)
+            } catch {
+                try? log.clear()
+                exit(3)
             }
         }
         signal(SIGTERM, SIG_IGN)
