@@ -32,9 +32,17 @@ Choose an action for a corner of the main display in **Hot Corners**, then slide
 - Hold Shift to cross a guarded corner unless the action itself requires Shift. Set the guard area to 0 to disable it.
 - If an exposed corner has an action in macOS, the system handles it. To use ScreenBridge’s action there, clear that corner in **System Settings → Desktop & Dock → Hot Corners**.
 
-## Updates and troubleshooting
+## Updates
 
-- **How do I update?** Choose **Check for Updates** in the menu bar or **General**. Automatic checks are off by default. Enable them to check daily while the app is running. A dot by the menu bar icon indicates a new version. Choose **View on GitHub**, download the new version and quit ScreenBridge before replacing it. The app never installs updates itself.
+Choose **Check for Updates** in the menu bar or **General**. Automatic checks are off by default. If enabled, ScreenBridge checks daily while running and shows a dot by its menu bar icon when an update is available.
+
+- **Upgrading from v0.5.0?** This version can only notify you. To install v0.6.0, choose **View on GitHub**, download and unzip the `-universal.zip` file, quit ScreenBridge and replace the copy in Applications.
+- **After installing v0.6.0**, open **General → Review Update…** when a newer version is available. Confirm in the Sparkle dialog to download and install it. Checking for updates alone never downloads or installs the app. You can still use **View on GitHub** to update manually.
+
+The app is ad hoc signed and hasn’t been notarized by Apple. After an update, macOS may ask you to grant Accessibility access again.
+
+## Troubleshooting
+
 - **Already allowed, but still prompted after an update?** Choose **Open System Settings** in General. Locate the app in Finder first (use **Show in Finder** if available), then quit ScreenBridge. In the list of allowed apps, select only its old entry and click **−**. Click **+**, choose the same copy in Applications, allow access and reopen it. Check **Enable ScreenBridge** in General.
 - **Missing menu bar icon?** Closing Settings leaves the app running. If you hid its icon, open ScreenBridge from Spotlight. The app doesn’t add itself to your login items.
 - **Paused after reconnecting a display?** ScreenBridge resumes when the layout is usable again. If you paused it yourself, turn it back on manually.
@@ -62,11 +70,15 @@ Clearing data affects only the selected edition. Your macOS display arrangement 
 | ScreenBridge | `~/Library/Preferences/local.screenbridge.app.plist` | `~/Library/Logs/ScreenBridge/last-session.json` |
 | ScreenBridge Dev | `~/Library/Preferences/local.screenbridge.app.dev.plist` | `~/Library/Logs/ScreenBridge Dev/last-session.json` |
 
+Clear Local Data and Quit also clears the Sparkle update cache in `~/Library/Caches/local.screenbridge.app/org.sparkle-project.Sparkle`. If this folder remains after quitting, you can move it to the Trash when no update is in progress.
+
 **Using the v0.5.0 release?** It has no clear-data button. Quit first. To erase its settings and calibration, run `defaults delete local.screenbridge.app` in Terminal. In Finder, press Shift-Command-G, enter `~/Library/Logs/ScreenBridge/` and move just `last-session.json` to the Trash if present. Then follow step 2.
 
 ## Privacy
 
-Pointer alignment and hot corners work offline. Even in Debug Mode, ScreenBridge doesn’t record keystrokes, pointer paths or screen contents. Update checks fetch the [version file](https://screenbridge.nicelittle.app/appcast.json) and compare versions on your Mac. The request doesn’t include your installed version, display layout, preferences or diagnostics.
+Pointer alignment and hot corners work offline. Even in Debug Mode, ScreenBridge doesn’t record keystrokes, pointer paths or screen contents.
+
+Update checks fetch [appcast.json](https://screenbridge.nicelittle.app/appcast.json) and compare versions on your Mac. The request doesn’t include your installed version, display layout, preferences or diagnostics. In v0.6.0, clicking **Review Update…** asks Sparkle to verify the signed `appcast.xml` from the same site. If you confirm, Sparkle downloads the universal ZIP from GitHub Releases and verifies its signature before unpacking it.
 
 The website uses [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/) for aggregate page views and referrals. Selecting the app download shows the installation guide and links directly to GitHub Releases. The app doesn’t report installations or launches.
 

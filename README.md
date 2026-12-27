@@ -20,13 +20,14 @@ Requires **macOS 13 or later** on Apple silicon or Intel.
 
 If the pointer still jumps, open **Settings → Displays** and drag the screens to match your desk. Releasing the mouse changes the display arrangement in macOS. Dragging files and windows still works as usual.
 
-## Uninstall
+## Update or uninstall
 
-Quit ScreenBridge and move it to the Trash. To delete settings and logs first, choose **General → Clear Local Data and Quit…** where available. [See the steps for v0.5.0 and how to revoke access](docs/guide.md#uninstall).
+- **Upgrading from v0.5.0?** Quit ScreenBridge and replace it manually to install v0.6.0. For later releases, [review and confirm updates in General](docs/guide.md#updates).
+- **Uninstalling?** Quit and move the app to the Trash. See [how to remove local data and revoke access](docs/guide.md#uninstall).
 
 ## Build from source
 
-With Swift 6.2 or later, run these commands from the project root.
+With Swift 6.2 or later, run these commands from the project root. Swift Package Manager downloads Sparkle on the first build.
 
 ```sh
 bash scripts/build-app.sh

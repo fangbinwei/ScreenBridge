@@ -1,6 +1,19 @@
 import XCTest
 @testable import ScreenBridge
 
+@MainActor
+private final class FakeInstaller: UpdateInstalling {
+    var versions: [String] = []
+    var complete: ((UpdateOutcome) -> Void)?
+    var refuse = false
+
+    func present(_ version: ReleaseVersion, completion: @escaping (UpdateOutcome) -> Void) throws {
+        if refuse { throw URLError(.cannotLoadFromNetwork) }
+        versions.append(version.number)
+        complete = completion
+    }
+}
+
 /// Serve real URLSession requests in memory. No DNS lookup, public site or shared defaults.
 private final class FeedFixture: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -101,6 +114,88 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertNil(checker.available)
         XCTAssertNil(checker.checkNow())
         XCTAssertNil(settings.object(forKey: "updates.latest"))
+    }
+
+    func testInstallerRequiresExactSignedReleaseAndHigherBuild() throws {
+        let v = try XCTUnwrap(ReleaseVersion("0.6.1"))
+        let url = "https://github.com/fangbinwei/ScreenBridge/releases/download/v0.6.1/ScreenBridge-0.6.1-universal.zip"
+        func accepts(_ path: String, _ number: String = "0.6.1", _ build: String = "44",
+                     signed: Bool = true, type: String = "application") -> Bool {
+            v.accepts(displayVersion: number, build: build, installedBuild: 43, url: URL(string: path),
+                      signed: signed, installationType: type)
+        }
+        XCTAssertTrue(accepts(url))
+        XCTAssertFalse(accepts(url, signed: false))
+        XCTAssertFalse(accepts(url, type: "package"))
+        XCTAssertFalse(accepts(url, "0.6.2"))
+        for build in ["-1", "42", "43", "044", "abc", "44.1"] { XCTAssertFalse(accepts(url, v.number, build)) }
+        for change in [("github.com","github.com.invalid"), ("https","http"), ("universal","source"),
+                       ("fangbinwei","fork"), ("0.6.1","0.5.0")] {
+            XCTAssertFalse(accepts(url.replacingOccurrences(of: change.0, with: change.1)))
+        }
+        XCTAssertFalse(accepts(url + "?redirect=1"))
+    }
+
+    @MainActor func testOnlyExplicitActionCanInstallAndSkipPersists() async {
+        let installer = FakeInstaller()
+        settings.set(true, forKey: "updates.automatic")
+        let checker = UpdateChecker(defaults: settings, version: "0.6.0", installer: installer,
+                                    fetch: { ReleaseVersion("0.6.1")! })
+        checker.reviewUpdate()
+        let task = checker.checkIfDue()
+        checker.reviewUpdate()
+        await task?.value
+        XCTAssertTrue(installer.versions.isEmpty)
+        checker.reviewUpdate()
+        checker.reviewUpdate()
+        checker.skip()
+        checker.setAutomatic(false)
+        XCTAssertTrue(checker.automatic)
+        XCTAssertNil(checker.checkNow())
+        XCTAssertEqual(checker.status, .installing)
+        XCTAssertEqual(installer.versions, ["0.6.1"])
+        installer.complete?(.dismissed)
+        XCTAssertEqual(checker.menuUpdate?.number, "0.6.1")
+        checker.reviewUpdate()
+        installer.complete?(.skipped)
+        XCTAssertEqual(checker.status, .skipped)
+        XCTAssertNil(checker.available)
+        XCTAssertEqual(settings.string(forKey: "updates.skipped"), "0.6.1")
+    }
+
+    @MainActor func testInstallerDisabledForDevForkAndClearedApp() async throws {
+        let installer = FakeInstaller()
+        for disabled in [true, false] {
+            let checker = UpdateChecker(defaults: settings, version: "0.6.0",
+                                        repository: disabled ? UpdateFeed.repository : "example/fork",
+                                        development: disabled, installer: installer,
+                                        fetch: { ReleaseVersion("1.0.0")! })
+            XCTAssertFalse(checker.supportsInstallation)
+            XCTAssertNil(checker.checkNow())
+            checker.reviewUpdate()
+        }
+        let checker = UpdateChecker(defaults: settings, version: "0.6.0", installer: installer,
+                                    fetch: { ReleaseVersion("0.6.1")! })
+        await checker.checkNow()?.value
+        try settings.clearForExit()
+        checker.reviewUpdate()
+        XCTAssertTrue(installer.versions.isEmpty)
+    }
+
+    @MainActor func testInstallationFailureKeepsGitHubAndRetryAvailable() async {
+        let installer = FakeInstaller()
+        let checker = UpdateChecker(defaults: settings, version: "0.6.0", installer: installer,
+                                    fetch: { ReleaseVersion("0.6.1")! })
+        await checker.checkNow()?.value
+        installer.refuse = true
+        checker.reviewUpdate()
+        XCTAssertEqual(checker.status, .installFailed)
+        installer.refuse = false
+        checker.reviewUpdate()
+        installer.complete?(.failed)
+        XCTAssertFalse(checker.busy)
+        XCTAssertEqual(checker.status, .installFailed)
+        XCTAssertEqual(checker.available?.releaseURL.absoluteString, "https://github.com/fangbinwei/ScreenBridge/releases/tag/v0.6.1")
     }
 
     @MainActor func testOfflineDefaultAndManualCheck() async {

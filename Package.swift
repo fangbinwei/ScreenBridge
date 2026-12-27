@@ -7,10 +7,14 @@ let package = Package(
     platforms: [.macOS(.v13)],
     products: [.executable(name: "ScreenBridge", targets: ["ScreenBridge"])],
     targets: [
+        .binaryTarget(name: "Sparkle",
+                      url: "https://github.com/sparkle-project/Sparkle/releases/download/2.11.1/Sparkle-for-Swift-Package-Manager.zip",
+                      checksum: "a2117a9371eae8058cee212525e16c0613b553ab068e66e70642e3b0a3ef9628"),
         .target(name: "BridgeCore"),
         .target(name: "PointerTransport", publicHeadersPath: "include", linkerSettings: [.linkedFramework("IOKit")]),
-        .executableTarget(name: "ScreenBridge", dependencies: ["BridgeCore", "PointerTransport"],
-                          resources: [.process("Resources")]),
+        .executableTarget(name: "ScreenBridge", dependencies: ["BridgeCore", "PointerTransport", "Sparkle"],
+                          resources: [.process("Resources")],
+                          linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
         .executableTarget(name: "MappingChecks", dependencies: ["BridgeCore"], path: "Tests/BridgeCoreTests"),
         .testTarget(name: "ScreenBridgeTests", dependencies: ["ScreenBridge", "BridgeCore"])
     ]

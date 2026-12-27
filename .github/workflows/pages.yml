@@ -68,6 +68,17 @@ jobs:
             echo "The release repository does not match the app’s update source." >&2
             exit 1
           }
+      - name: Authenticate the published appcast and its exact GitHub download
+        if: env.RELEASE_TAG != 'v0.5.0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          update="$RUNNER_TEMP/update"
+          mkdir -p "$update"
+          gh release download "$RELEASE_TAG" --dir "$update" -p appcast.xml \
+            -p "ScreenBridge-${RELEASE_TAG#v}-universal.zip"
+          python3 scripts/sign-appcast.py --verify --directory "$update"
+          cp "$update/appcast.xml" dist/pages/
       - name: Install Wrangler
         run: npm install --prefix "$RUNNER_TEMP/tools" --no-audit --no-fund --ignore-scripts wrangler@4.177.0
       - name: Reject outdated runs before upload
@@ -87,15 +98,19 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" || exit 1
           "$RUNNER_TEMP/tools/node_modules/.bin/wrangler" pages deploy dist/pages \
             --project-name "$PROJECT" --branch main --commit-hash "$GITHUB_SHA"
-      - name: Check the public update feed without following redirects
+      - name: Check the public update feeds without following redirects
         run: |
+          verify_feed() {
+            local file=$1 code
+            code=$(curl -sS -A ScreenBridge --max-time 15 -o "$RUNNER_TEMP/$file" \
+              -w '%{http_code}' "${BASE_URL%/}/$file") || return 1
+            [[ "$code" == 200 ]] && cmp -s "dist/pages/$file" "$RUNNER_TEMP/$file"
+          }
           for attempt in {1..6}; do
-            code=$(curl -sS -A ScreenBridge -H 'Accept: application/json' --max-time 10 \
-              -o "$RUNNER_TEMP/live.json" -w '%{http_code}' "${BASE_URL%/}/appcast.json") || code=0
-            if [[ "$code" == 200 ]] && cmp -s dist/pages/appcast.json "$RUNNER_TEMP/live.json"; then
+            if verify_feed appcast.json && { [[ ! -f dist/pages/appcast.xml ]] || verify_feed appcast.xml; }; then
               exit 0
             fi
             if [[ "$attempt" != 6 ]]; then sleep 10; fi
           done
-          echo "Pages deployed but the public update feed did not match this release (HTTP $code)." >&2
+          echo "Pages deployed but a public update feed did not match this release." >&2
           exit 1

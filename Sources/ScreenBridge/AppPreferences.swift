@@ -50,9 +50,29 @@ final class AppPreferences {
         !cleared && (persistent == nil || !Self.cleanupDomains(for: Bundle.main.bundleIdentifier).isEmpty)
     }
 
+    /// Never follow a redirected cache directory or remove a sibling cache.
+    static func clearUpdateCache(in caches: URL) throws {
+        let fm = FileManager.default
+        var folder = caches
+        for component in [AppEdition.releaseID, "org.sparkle-project.Sparkle"] {
+            folder.appendPathComponent(component, isDirectory: true)
+            do {
+                guard try fm.attributesOfItem(atPath: folder.path)[.type] as? FileAttributeType == .typeDirectory
+                else { throw CocoaError(.fileWriteNoPermission) }
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+                return
+            }
+        }
+        try fm.removeItem(at: folder)
+    }
+
     func clearForExit() throws {
         guard canClear else { throw CocoaError(.fileWriteNoPermission) }
         if let persistent {
+            if Bundle.main.bundleIdentifier == AppEdition.releaseID,
+               let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
+                try Self.clearUpdateCache(in: caches)
+            }
             for domain in Self.cleanupDomains(for: Bundle.main.bundleIdentifier) {
                 if persistent.persistentDomain(forName: domain) != nil {
                     persistent.removePersistentDomain(forName: domain)

@@ -2,7 +2,10 @@
 
 [English README](README.md) · [中文说明](README.zh-CN.md)
 
-## Unreleased · 尚未发布
+## 0.6.0 (43) · In-app updates · 应用内更新
+
+- Upgrade from v0.5.0 manually. For later updates, choose **Review Update…** in General and confirm in Sparkle. Sparkle verifies the signed feed and ZIP. Automatic checks remain optional and never install updates silently.
+- 从 v0.5.0 升级需要手动安装。后续更新可在「通用」点「查看更新…」，确认后由 Sparkle 下载安装。Sparkle 会验证更新清单和安装包的签名。自动检查仍默认关闭，开启后也不会静默安装。
 
 - Start Debug Mode in General to collect a local diagnostic summary. Stop and save it from Settings or the menu bar. Logging is off by default.
 - 「通用」新增默认关闭的调试模式。复现问题后，可从设置或菜单栏停止采集并保存本地诊断摘要。

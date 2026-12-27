@@ -78,9 +78,9 @@
 "data.clear" = "Clear Local Data and Quit…";
 "data.confirm" = "Clear and Quit";
 "data.question" = "Clear local data for %1$@ and quit?";
-"data.details" = "This permanently deletes this app’s settings, calibration and diagnostic log, including any recording in progress.\n\nYour macOS display arrangement and Accessibility permission will stay in place. To uninstall, move %1$@ to the Trash after it quits, then remove its entry in System Settings.";
+"data.details" = "This permanently deletes this app’s settings, calibration, update cache and diagnostic log, including any recording in progress.\n\nYour macOS display arrangement and Accessibility permission will stay in place. To uninstall, move %1$@ to the Trash after it quits, then remove its entry in System Settings.";
 "data.dev" = "The release keeps its data. Dev will copy its calibration again the next time it starts.";
-"data.failed" = "Some data couldn’t be cleared. Check write access to preferences and logs, then try again.";
+"data.failed" = "Some data couldn’t be cleared. Check write access to preferences, update caches and logs, then try again.";
 "debug.title" = "Debug Mode";
 "debug.hint" = "Start recording, then reproduce the issue. Only a local summary is saved, without keystrokes or pointer paths.";
 "debug.start" = "Start Recording";
@@ -244,6 +244,10 @@
 "updates.failed" = "Couldn’t check for updates. Try again later.";
 "updates.hint" = "Checks daily. A dot next to the menu bar icon means an update is available.";
 "updates.hintHidden" = "Checks the website daily. New versions appear here while the menu bar icon is hidden.";
+"updates.review" = "Review Update…";
+"updates.installing" = "Update in progress…";
+"updates.installFailed" = "Update incomplete. Try again or view the release on GitHub.";
+"updates.mismatch" = "The signed update doesn’t match the requested release. Check for updates again.";
 "updates.release" = "View on GitHub";
 "updates.skip" = "Skip This Version";
 "updates.skipped" = "Version skipped. Check again to see it.";

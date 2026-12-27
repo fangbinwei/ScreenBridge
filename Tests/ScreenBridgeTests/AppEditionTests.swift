@@ -19,6 +19,27 @@ final class AppEditionTests: XCTestCase {
 
     private let dev = AppPreferences()
 
+    func testRemoveOnlyReleaseUpdaterCacheAndRefuseRedirects() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at: root) }
+        let app = root.appendingPathComponent(AppEdition.releaseID)
+        let cache = app.appendingPathComponent("org.sparkle-project.Sparkle")
+        let other = app.appendingPathComponent("other")
+        try AppPreferences.clearUpdateCache(in: root)
+        try fm.createDirectory(at: cache, withIntermediateDirectories: true)
+        try Data([1]).write(to: other)
+        try Data([2]).write(to: cache.appendingPathComponent("download.zip"))
+        try AppPreferences.clearUpdateCache(in: root)
+        XCTAssertFalse(fm.fileExists(atPath: cache.path))
+        XCTAssertEqual(try Data(contentsOf: other), Data([1]))
+        let target = root.appendingPathComponent("unrelated")
+        try fm.createDirectory(at: target, withIntermediateDirectories: true)
+        try fm.createSymbolicLink(at: cache, withDestinationURL: target)
+        XCTAssertThrowsError(try AppPreferences.clearUpdateCache(in: root))
+        XCTAssertTrue(fm.fileExists(atPath: target.path))
+    }
+
     func testClearOnlyTargetsTheCurrentEditionAndRejectsLateWrites() throws {
         XCTAssertEqual(AppPreferences.cleanupDomains(for: AppEdition.releaseID),
                        ["local.screenbridge.app", "ScreenBridge.screenbridge.rehearsal"])

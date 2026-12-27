@@ -20,6 +20,8 @@ struct GeneralPane: View {
         case .current: return tr("updates.current")
         case .failed: return tr("updates.failed")
         case .skipped: return tr("updates.skipped")
+        case .installing: return tr("updates.installing")
+        case .installFailed: return tr("updates.installFailed")
         }
     }
 
@@ -85,19 +87,26 @@ struct GeneralPane: View {
                     .frame(minHeight: 34, alignment: .leading)
                     Spacer()
                     Button(tr("updates.check")) { updates.checkNow() }
-                        .disabled(!updates.canCheck || updates.status == .checking)
+                        .disabled(!updates.canCheck || updates.busy)
                 }
                 if let version = updates.available {
                     HStack {
-                        Label(tr("updates.available", version.number), systemImage: "arrow.down.circle")
+                        VStack(alignment: .leading, spacing: 3) {
+                            Label(tr("updates.available", version.number), systemImage: "arrow.down.circle")
+                            Link(tr("updates.release"), destination: version.releaseURL)
+                                .font(.callout)
+                        }
                         Spacer()
                         if updates.showingSkippedVersion {
                             Text(tr("updates.alreadySkipped")).foregroundStyle(.secondary)
                         } else {
                             Button(tr("updates.skip")) { updates.skip() }
-                                .disabled(updates.status == .checking)
+                                .disabled(updates.busy)
                         }
-                        Link(tr("updates.release"), destination: version.releaseURL)
+                        if updates.supportsInstallation {
+                            Button(tr("updates.review")) { updates.reviewUpdate() }
+                                .disabled(updates.busy || model.arranging || model.candidate != nil)
+                        }
                     }
                 }
                 Toggle(isOn: Binding(get: { updates.automatic }, set: updates.setAutomatic)) {
@@ -105,7 +114,7 @@ struct GeneralPane: View {
                     Text(tr(model.showMenuBarIcon ? "updates.hint" : "updates.hintHidden"))
                 }
                 .toggleStyle(.switch)
-                .disabled(!updates.canCheck)
+                .disabled(!updates.canCheck || updates.status == .installing)
             }
             Section(tr("general.displays")) {
                 ForEach(model.displays) { screen in
@@ -182,7 +191,7 @@ private struct LocalDataSection: View {
         } footer: {
             Button(tr("data.clear"), role: .destructive) { showingClear = true }
                 .controlSize(.small)
-                .disabled(!model.canClearLocalData)
+                .disabled(!model.canClearLocalData || updates.status == .installing)
                 .padding(.top, 8)
         }
         .onAppear {

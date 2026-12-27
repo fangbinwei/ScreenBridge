@@ -13,9 +13,11 @@ Use a clean Git checkout with full Xcode selected. The first line of `VERSION` i
 ```sh
 python3 scripts/check-crossing.py
 swift test
+python3 scripts/test-appcast.py --tool .build/artifacts/*/Sparkle/bin/sign_update
 python3 scripts/test-site.py
 SCREENBRIDGE_SIGN_IDENTITY=- bash scripts/build-app.sh --universal
-bash scripts/test-install.sh
+SCREENBRIDGE_SIGN_IDENTITY=- bash scripts/build-app.sh --dev --universal
+bash scripts/test-install.sh --dev
 bash scripts/package-release.sh "v$(head -1 VERSION)"
 ```
 
@@ -35,6 +37,20 @@ On macOS 14 or later, run `syspolicy_check distribution dist/ScreenBridge.app` o
 Use a higher stable `X.Y.Z` for every published fix. The app compares those three numbers, ignoring the build number. Only a matching `--release` with `--base-url` generates `appcast.json`. The app fetches this file from `https://screenbridge.nicelittle.app/appcast.json` without redirects. The feed only supplies a version. The app only checks for updates when the build’s repository (`GITHUB_REPOSITORY`, locally `fangbinwei/ScreenBridge`) matches the release source in `UpdateChecker.swift`. For a fork, change both the endpoint and repository in that file and set `GITHUB_REPOSITORY` when building locally. Pages checks both values before upload and verifies a direct HTTP 200 with the exact feed after upload. A failed post-deployment check does not roll back the deployment.
 
 每次发布修复都要提高正式版本号 `X.Y.Z`。应用比较这三个数字，只改构建号不会触发提醒。只有同时提供匹配的 `--release` 和 `--base-url` 才生成 `appcast.json`。应用从官网根目录直接读取版本文件，不跟随重定向。文件只提供版本号。构建时写入的仓库名（CI 使用 `GITHUB_REPOSITORY`，本地默认为 `fangbinwei/ScreenBridge`）必须与 `UpdateChecker.swift` 中的仓库一致，应用才会检查更新。分发自己的分支时，请同时修改该文件内的版本文件地址与仓库名，本地构建也需设置 `GITHUB_REPOSITORY`。Pages 上传前会核对两项配置，上传后会检查官网是否直接返回 HTTP 200 和本次生成的版本文件。上线后检查失败不会自动回退部署。
+
+### Signed updates · 更新签名
+
+Starting with 0.6.0, also increment the build number on every release. The opt-in smoke test `python3 scripts/test-upgrade.py --sparkle-dir .build/artifacts/*/Sparkle` runs on a logged-in Mac. It updates a disposable app against a signed loopback feed. It cannot test an actual user's Accessibility grant.
+
+从 0.6.0 开始，每次发版还需增加构建号。登录 Mac 桌面后，可运行上面的升级测试命令。测试通过本机临时服务和一次性密钥升级测试应用，不会验证真实用户的辅助功能权限。
+
+Keep the Sparkle private key in Keychain with a secure backup. Only the public key belongs in `Resources/SparklePublicKey.txt`. Restrict the GitHub environment `release-signing` to protected release tags matching `v*.*.*`. Store the matching base64 seed as its `SPARKLE_PRIVATE_KEY` environment secret. Never expose it to branch or pull request builds. If the key is lost, plan a manual upgrade. Do not silently replace the public key.
+
+用钥匙串保管 Sparkle 私钥并安全备份。仓库仅保存公钥。GitHub 的 `release-signing` 环境只允许受保护的 `v*.*.*` 标签使用，私钥以 Base64 格式保存在该环境的 `SPARKLE_PRIVATE_KEY` 中，普通分支和 PR 均不使用它。密钥丢失时需要安排手动升级。
+
+The tag workflow signs the exact universal ZIP and `appcast.xml` with the pinned Sparkle tool. The Pages job downloads both from GitHub Releases, verifies both signatures against the pinned public key, and deploys the XML unchanged alongside the legacy JSON file. Verify both public files after publishing. Sparkle signatures do not provide Apple notarization.
+
+标签工作流用固定版本的 Sparkle 工具签署通用安装包和 `appcast.xml`。Pages 从 GitHub Releases 获取并验证两份文件，再把签名清单和旧版所需的 JSON 文件一起部署。发布后请核对两个线上文件。Sparkle 签名不能替代 Apple 公证。
 
 ## GitHub
 

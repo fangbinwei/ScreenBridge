@@ -32,9 +32,17 @@
 - 要直接跨过去，可以按住 Shift，除非该角的动作也需要 Shift。把保护区域设为 0 即可关闭保护。
 - 没被邻屏挡住的角如果已在系统中设置动作，优先使用系统动作。想改用 ScreenBridge 的动作，请先在「系统设置 → 桌面与程序坞 → 触发角」里取消对应设置。
 
-## 更新与常见问题
+## 更新
 
-- **如何更新？** 从菜单栏或「通用」点「检查更新」。自动检查默认关闭，开启后会在运行期间每天检查。发现新版时，菜单栏图标旁会出现圆点。点「在 GitHub 查看」，下载后退出应用再替换。应用不会自行安装更新。
+从菜单栏或「通用」点「检查更新」。自动检查默认关闭，开启后会在运行期间每天检查。发现新版时，菜单栏图标旁会出现圆点。
+
+- **从 v0.5.0 升级**　这个版本只能提醒你有新版。要升级到 v0.6.0，请点「在 GitHub 查看」，下载并解压文件名以 `-universal.zip` 结尾的安装包。退出 ScreenBridge，再替换「应用程序」里的旧版。
+- **装好 v0.6.0 后**　下次有新版时，点「通用 → 查看更新…」，在 Sparkle 窗口中确认后才会下载并安装。只检查更新不会下载安装包。也可以继续点「在 GitHub 查看」手动更新。
+
+应用使用临时签名，未经 Apple 公证。更新后，macOS 可能要求你重新授予「辅助功能」权限。
+
+## 常见问题
+
 - **更新后开关已打开，仍提示授权？** 在「通用」中点「打开系统设置」。先在访达中找到当前应用（如果有「在访达中显示」按钮，可直接点它），再退出 ScreenBridge。在系统设置的授权列表里只选中它的旧条目，点「−」移除。点「+」添加刚找到的应用，允许访问，重新打开后检查「通用」中的「启用 ScreenBridge」开关。
 - **找不到菜单栏图标？** 关闭设置后应用仍在运行。隐藏图标后，可用 Spotlight 打开 ScreenBridge。应用不会自行添加到登录项。
 - **重接显示器后暂停了？** 排列恢复可用后会自动继续。如果之前是手动暂停，需要重新启用。
@@ -62,11 +70,15 @@
 | ScreenBridge | `~/Library/Preferences/local.screenbridge.app.plist` | `~/Library/Logs/ScreenBridge/last-session.json` |
 | ScreenBridge Dev | `~/Library/Preferences/local.screenbridge.app.dev.plist` | `~/Library/Logs/ScreenBridge Dev/last-session.json` |
 
+「清除本地数据并退出」也会清理 Sparkle 更新缓存 `~/Library/Caches/local.screenbridge.app/org.sparkle-project.Sparkle`。退出后如果这个文件夹还在，确认没有正在安装的更新，就可以把它拖到废纸篓。
+
 **还在用已发布的 v0.5.0？** 这个版本没有清除按钮。请先退出应用。若要清除设置和校准，请在终端运行 `defaults delete local.screenbridge.app`。在访达中按 Shift-Command-G，输入 `~/Library/Logs/ScreenBridge/`。如果有 `last-session.json`，只把这个文件拖到废纸篓。然后按第 2 步卸载。
 
 ## 隐私
 
-跨屏和触发角可以离线使用。即使开启调试模式，应用也不会记录按键、指针轨迹或屏幕内容。检查更新时，应用读取官网的 [版本文件](https://screenbridge.nicelittle.app/appcast.json)，在本机比较版本。请求不包含已安装版本、屏幕排列、偏好设置或诊断数据。
+跨屏和触发角可以离线使用。即使开启调试模式，应用也不会记录按键、指针轨迹或屏幕内容。
+
+检查更新时，应用读取官网的 [appcast.json](https://screenbridge.nicelittle.app/appcast.json)，在本机比较版本。请求不包含已安装版本、屏幕排列、偏好设置或诊断数据。在 v0.6.0 中，点「查看更新…」后，Sparkle 会读取官网的 `appcast.xml` 并验证签名。你确认后，Sparkle 才会从 GitHub Releases 下载通用版 ZIP 安装包，并在解压前验证安装包的签名。
 
 官网使用 [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/) 汇总网页浏览量和访问来源。点击应用下载链接后会打开安装说明，链接指向 GitHub Releases。应用不会上报安装或启动情况。
 

@@ -59,7 +59,7 @@ struct Display: Identifiable {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var item: NSStatusItem!
     private var window: NSWindow!
-    private lazy var updates = UpdateChecker(defaults: model.defaults)
+    private lazy var updates = UpdateChecker(defaults: model.defaults, rehearsal: model.rehearsal)
     private let model: Model = {
         let rehearsal = CommandLine.arguments.contains("--dry-arrange")
         return Model(arranger: rehearsal ? RefusingArranger() : SystemArranger(), rehearsal: rehearsal,

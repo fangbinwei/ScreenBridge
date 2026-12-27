@@ -81,6 +81,11 @@ jobs:
           swift --version
           python3 scripts/check-crossing.py
           swift test
+      - name: Exercise signing and verification with disposable keys
+        run: |
+          tools=(.build/artifacts/*/Sparkle/bin/sign_update)
+          test "${#tools[@]}" -eq 1 && test -x "${tools[0]}" || exit 1
+          python3 scripts/test-appcast.py --tool "${tools[0]}"
       - name: Build both architectures and test installation in isolation
         run: |
           bash scripts/build-app.sh --universal
@@ -96,8 +101,43 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  publish:
+  sign:
     needs: verify
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'fangbinwei/ScreenBridge'
+    runs-on: macos-15-intel
+    environment: release-signing
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: dist/release
+      - name: Verify the tag and fetch the pinned Sparkle signer
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          test "$GITHUB_REF_NAME" = "v$(head -1 VERSION)"
+          cd "$RUNNER_TEMP"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o Sparkle.zip \
+            https://github.com/sparkle-project/Sparkle/releases/download/2.11.1/Sparkle-for-Swift-Package-Manager.zip
+          echo 'a2117a9371eae8058cee212525e16c0613b553ab068e66e70642e3b0a3ef9628  Sparkle.zip' | shasum -a 256 -c -
+          ditto -x -k Sparkle.zip Sparkle
+      - name: Sign the ZIP and appcast, then verify with the embedded public key
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: python3 scripts/sign-appcast.py --tool "$RUNNER_TEMP/Sparkle/bin/sign_update" --directory dist/release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-release-assets
+          path: dist/release/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: sign
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -105,7 +145,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: release-assets
+          name: signed-release-assets
           path: release
       - name: Publish verified tag assets
         env:
@@ -116,10 +156,10 @@ jobs:
           sha256sum --check SHA256SUMS
           version=${GITHUB_REF_NAME#v}
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "ScreenBridge $version" \
-            --generate-notes --notes 'macOS 13+ · Apple silicon and Intel. This build is ad hoc signed and has not been notarized by Apple. macOS may block it on first launch.
+            --generate-notes --notes 'macOS 13+ · Apple silicon and Intel. Download the universal ZIP. Upgrade manually from v0.5.0. Future updates can be installed in General. This build is ad hoc signed and has not been notarized by Apple. macOS may block it on first launch.
 
-          适用于 macOS 13 及以上版本，支持 Apple 芯片和 Intel Mac。此版本使用临时签名，未经 Apple 公证。macOS 可能会阻止首次打开。' \
-            "ScreenBridge-$version-universal.zip" "ScreenBridge-$version-source.zip" SHA256SUMS
+          适用于 macOS 13 及以上版本，支持 Apple 芯片和 Intel Mac。从 v0.5.0 升级请手动下载 universal.zip，之后可在「通用」中安装更新。此版本使用临时签名，未经 Apple 公证。macOS 可能会阻止首次打开。' \
+            "ScreenBridge-$version-universal.zip" "ScreenBridge-$version-source.zip" SHA256SUMS appcast.xml
 
   website:
     needs: publish

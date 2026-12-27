@@ -70,7 +70,18 @@ mkdir -p dist
 work=$(mktemp -d "$PWD/dist/.build.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 app="$work/$name.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
+# SwiftPM verifies the pinned archive. Copy the intact, universal framework,
+# including its signed nested helpers and symlinks, for both app editions.
+sparkle=(.build/artifacts/*/Sparkle)
+[[ ${#sparkle[@]} == 1 && -f "${sparkle[0]}/LICENSE" ]] || {
+    echo "Expected one Sparkle artifact from SwiftPM." >&2
+    exit 1
+}
+framework="$app/Contents/Frameworks/Sparkle.framework"
+ditto "${sparkle[0]}/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" "$framework"
+codesign --verify --deep --strict "$framework"
+cp "${sparkle[0]}/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE"
 cp "$bin" "$app/Contents/MacOS/$executable"
 # Remove the linker's debug map, which records absolute source and object paths.
 # Strip only the bundle copy. SwiftPM keeps its symbols for local debugging.
@@ -108,6 +119,24 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
+# ScreenBridge schedules its own checks. Sparkle only handles user-requested
+# installs, and only official builds receive a feed and a verification key.
+if ! $dev && [[ "$repository" == fangbinwei/ScreenBridge ]]; then
+    key=$(cat Resources/SparklePublicKey.txt)
+    [[ "$key" =~ ^[A-Za-z0-9+/]{43}=$ ]] || { echo "Invalid Sparkle public key" >&2; exit 1; }
+    info="$app/Contents/Info.plist"
+    plutil -insert SUFeedURL -string https://screenbridge.nicelittle.app/appcast.xml "$info"
+    plutil -insert SUPublicEDKey -string "$key" "$info"
+    plutil -insert SUVerifyUpdateBeforeExtraction -bool YES "$info"
+    plutil -insert SURequireSignedFeed -bool YES "$info"
+    plutil -insert SURequireFeedBundleIdentifier -bool YES "$info"
+    plutil -insert SUSignedFeedFailureExpirationInterval -integer 0 "$info"
+    plutil -insert SUAllowsPackageUpdates -bool NO "$info"
+    plutil -insert SUEnableAutomaticChecks -bool NO "$info"
+    plutil -insert SUAllowsAutomaticUpdates -bool NO "$info"
+    plutil -insert SUAutomaticallyUpdate -bool NO "$info"
+    plutil -insert SUEnableSystemProfiling -bool NO "$info"
+fi
 # Keep local Accessibility grants stable across rebuilds when a signing identity exists.
 identity=${SCREENBRIDGE_SIGN_IDENTITY:-}
 if [[ -z $identity ]]; then

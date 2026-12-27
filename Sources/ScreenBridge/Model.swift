@@ -790,7 +790,7 @@ final class Model: ObservableObject {
     /// Never undo a display layout or manipulate the system's privacy database.
     @MainActor
     func clearLocalDataForExit(updates: UpdateChecker) throws {
-        guard canClearLocalData else { throw CocoaError(.fileWriteNoPermission) }
+        guard canClearLocalData, updates.status != .installing else { throw CocoaError(.fileWriteNoPermission) }
         do {
             try engine.diagnostics.clear()
         } catch {

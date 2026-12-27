@@ -35,6 +35,14 @@ verify() {
     }
     cmp LICENSE "$bundle/Contents/Resources/LICENSE"
     cmp NOTICE "$bundle/Contents/Resources/NOTICE"
+    cmp .build/artifacts/*/Sparkle/LICENSE "$bundle/Contents/Resources/Sparkle-LICENSE"
+    local framework="$bundle/Contents/Frameworks/Sparkle.framework"
+    test -L "$framework/Versions/Current"
+    test -x "$framework/Autoupdate"
+    test -x "$framework/Updater.app/Contents/MacOS/Updater"
+    if [[ ${GITHUB_REPOSITORY:-fangbinwei/ScreenBridge} == fangbinwei/ScreenBridge ]]; then
+        test "$(plutil -extract SUPublicEDKey raw "$info")" = "$(cat Resources/SparklePublicKey.txt)"
+    fi
 }
 verify "$app"
 python3 scripts/check-privacy.py --executable "$app/Contents/MacOS/ScreenBridge"

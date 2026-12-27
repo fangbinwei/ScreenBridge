@@ -77,7 +77,7 @@ enum UpdateFeed {
 
 @MainActor
 final class UpdateChecker: ObservableObject {
-    enum Status: Equatable { case idle, checking, current, failed, skipped }
+    enum Status: Equatable { case idle, checking, current, failed, skipped, installing, installFailed }
     @Published private(set) var status: Status = .idle
     @Published private(set) var automatic: Bool
     @Published private(set) var available: ReleaseVersion? {
@@ -92,6 +92,9 @@ final class UpdateChecker: ObservableObject {
     var menuUpdate: ReleaseVersion? { automatic && !showingSkippedVersion ? available : nil }
     let installed: ReleaseVersion?
     let canCheck: Bool
+    private let installer: UpdateInstalling?
+    var supportsInstallation: Bool { canCheck && installer != nil }
+    var busy: Bool { status == .checking || status == .installing }
     private let defaults: AppPreferences
     private let fetch: () async throws -> ReleaseVersion
     private let now: () -> Date
@@ -101,18 +104,21 @@ final class UpdateChecker: ObservableObject {
     private let day: TimeInterval = 24 * 60 * 60
     private let retry: TimeInterval = 60 * 60
 
-    convenience init(defaults: AppPreferences) {
+    convenience init(defaults: AppPreferences, rehearsal: Bool = false) {
         self.init(defaults: defaults,
                   version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
                   repository: Bundle.main.object(forInfoDictionaryKey: "ScreenBridgeRepository") as? String ?? "",
-                  development: AppEdition.isDev)
+                  development: AppEdition.isDev || rehearsal,
+                  installer: rehearsal ? nil : UpdateInstaller())
     }
 
     init(defaults: AppPreferences, version: String?,
          repository: String = UpdateFeed.repository, development: Bool = false,
+         installer: UpdateInstalling? = nil,
          now: @escaping () -> Date = Date.init,
          fetch: @escaping () async throws -> ReleaseVersion = UpdateFeed.fetch) {
         self.defaults = defaults
+        self.installer = installer
         self.now = now
         self.fetch = fetch
         installed = version.flatMap(ReleaseVersion.init)
@@ -146,7 +152,7 @@ final class UpdateChecker: ObservableObject {
     }
 
     func setAutomatic(_ enabled: Bool) {
-        guard canCheck, enabled != automatic else { return }
+        guard canCheck, !defaults.cleared, status != .installing, enabled != automatic else { return }
         automatic = enabled
         defaults.set(enabled, forKey: "updates.automatic")
         if enabled {
@@ -167,10 +173,31 @@ final class UpdateChecker: ObservableObject {
     }
 
     func skip() {
-        guard let available, status != .checking else { return }
+        guard let available, !busy else { return }
         defaults.set(available.number, forKey: "updates.skipped")
         self.available = nil
         status = .skipped
+    }
+
+    /// Only a click in General can reach this path. Sparkle displays the final
+    /// confirmation, verifies the archive, and coordinates termination and relaunch.
+    func reviewUpdate() {
+        guard supportsInstallation, let installer, !defaults.cleared, !busy,
+              let installed, let available, available > installed else { return }
+        status = .installing
+        do {
+            try installer.present(available) { [weak self] result in
+                guard let self, !self.defaults.cleared else { return }
+                self.status = .idle
+                switch result {
+                case .skipped: self.skip()
+                case .dismissed: break
+                case .failed: self.status = .installFailed
+                }
+            }
+        } catch {
+            status = .installFailed
+        }
     }
 
     /// One timer, also for apps that stay open for days. A sleeping Mac runs
@@ -178,6 +205,7 @@ final class UpdateChecker: ObservableObject {
     @discardableResult
     func checkIfDue() -> Task<Void, Never>? {
         guard automatic, installed != nil else { return nil }
+        if status == .installing { schedule(after: retry); return nil }
         if let last = defaults.object(forKey: "updates.lastAttempt") as? Date {
             let elapsed = now().timeIntervalSince(last)
             let interval = defaults.bool(forKey: "updates.retry") ? retry : day
@@ -200,7 +228,7 @@ final class UpdateChecker: ObservableObject {
     func checkNow() -> Task<Void, Never>? { start(manually: true) }
 
     private func start(manually: Bool) -> Task<Void, Never>? {
-        guard !defaults.cleared, canCheck, let installed else { return nil }
+        guard !defaults.cleared, canCheck, status != .installing, let installed else { return nil }
         // A user can ask for results while a background check is in flight.
         if let request {
             if manually { manual = true }
