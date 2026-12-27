@@ -42,6 +42,12 @@ Enable private vulnerability reporting and protect release tags. Check the repos
 
 开启私密漏洞报告，保护发布标签，核对仓库可见性、默认分支和工作流权限。推送分支、提交 PR 或手动运行 Build and release 仅执行验证。**推送与 VERSION 一致的 vX.Y.Z 标签会在测试通过后正式发版。** 请对计划发布的 main 提交打标签。仅发布任务需要写入内容权限。当前 CI 使用临时签名，未经 Apple 公证，需保留发版及官网提示。
 
+### macOS runner failures · macOS 构建机不可用
+
+If GitHub reports that it could not assign a hosted runner to `verify` on the latest push to `main`, the retry workflow requests one more attempt. It requires a successful Linux job and no macOS steps started. Tests, PRs, tags, manual runs and deployments never trigger an automatic retry. GitHub may still email you about the first failure. Check the latest attempt in Actions before rerunning anything. Test the policy offline with `python3 .github/tests/test-retry.py`.
+
+如果 `main` 最新推送的 Linux 检查通过，macOS 任务尚未执行任何步骤，且 GitHub 明确报告未能分配托管构建机，工作流会自动重试一次。测试失败、PR、标签、手动运行和部署均不会触发重试。首次失败仍可能收到邮件，先在 Actions 查看最后一次运行结果。可用 `python3 .github/tests/test-retry.py` 离线验证重试规则。
+
 ## Cloudflare Pages
 
 Use one [Direct Upload project](https://developers.cloudflare.com/pages/get-started/direct-upload/) with production branch `main`. The workflow supplies prebuilt output. Do not enable a second Git-based deploy. Configure the following only on the publishing repository.

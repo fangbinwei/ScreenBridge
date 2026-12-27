@@ -30,6 +30,9 @@ jobs:
         run: python3 scripts/check-privacy.py
       - name: Test both site languages
         run: python3 scripts/test-site.py
+      # The retry policy checks this full ref before it can rerun a dependent job.
+      - name: Test CI retry policy (${{ github.ref }})
+        run: python3 .github/tests/test-retry.py
       - name: Determine whether a macOS build is needed
         id: scope
         env:
