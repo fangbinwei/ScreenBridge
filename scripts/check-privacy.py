@@ -47,6 +47,9 @@ def main():
             continue
         if stage != b"0":
             sys.exit("Resolve merge conflicts before checking the index.")
+        if name.lower().endswith((b'.p12', b'.pfx', b'.key', b'.keychain', b'.keychain-db')):
+            print(f"{os.fsdecode(name)!r}: signing material must not be tracked", file=sys.stderr)
+            failed = True
         data = subprocess.check_output(["git", "cat-file", "blob", oid], cwd=root)
         failed |= check(os.fsdecode(name), data)
     if args.executable:

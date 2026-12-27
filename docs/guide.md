@@ -39,7 +39,7 @@ Choose **Check for Updates** in the menu bar or **General**. Automatic checks ar
 - **Upgrading from v0.5.0?** This version can only notify you. Choose **View on GitHub**, download and unzip the `-universal.zip` file, quit ScreenBridge and replace the copy in Applications.
 - **In v0.6.0 or later**, open **General → Review Update…** when a newer version is available. Confirm in the Sparkle dialog to download and install it. Checking for updates alone never downloads or installs the app. You can still use **View on GitHub** to update manually.
 
-The app is ad hoc signed and hasn’t been notarized by Apple. After an update, macOS may ask you to grant Accessibility access again.
+Starting with v0.6.2, official releases use ScreenBridge’s own long-term, self-signed certificate. Apple hasn’t notarized the app. If you’re upgrading from v0.6.1 or earlier, macOS may ask you to grant Accessibility access again. Using the same certificate should reduce repeat prompts on later updates. You don’t need to install a certificate or change any trust settings.
 
 ## Troubleshooting
 

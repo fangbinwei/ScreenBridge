@@ -16,7 +16,7 @@ Requires **macOS 13 or later** on Apple silicon or Intel.
 2. Open the app and grant **Accessibility** access so it can move the pointer.
 3. In **General**, make sure **Enable ScreenBridge** is on. Try moving your pointer between displays.
 
-> The app is ad hoc signed and hasn’t been notarized by Apple. If macOS blocks it, [read Apple’s guidance](https://support.apple.com/en-us/102445) and only open a build you trust.
+> Starting with v0.6.2, ScreenBridge releases use a dedicated, self-signed certificate. Apple hasn’t notarized the app. If macOS blocks it on first launch, [read Apple’s guidance](https://support.apple.com/en-us/102445) and only open a build you trust.
 
 If the pointer still jumps, open **Settings → Displays** and drag the screens to match your desk. Releasing the mouse changes the display arrangement in macOS. Dragging files and windows still works as usual.
 

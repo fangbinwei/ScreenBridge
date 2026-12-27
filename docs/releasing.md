@@ -19,6 +19,7 @@ SCREENBRIDGE_SIGN_IDENTITY=- bash scripts/build-app.sh --universal
 SCREENBRIDGE_SIGN_IDENTITY=- bash scripts/build-app.sh --dev --universal
 bash scripts/test-install.sh --dev
 bash scripts/package-release.sh "v$(head -1 VERSION)"
+python3 -I scripts/test-release-signing.py --directory dist/release
 ```
 
 - `dist/site/` is a local preview with offline downloads and no indexing. Open both languages and test the two ZIPs. Use a fresh directory when testing an archive.
@@ -28,9 +29,9 @@ bash scripts/package-release.sh "v$(head -1 VERSION)"
 
 本地预览在 `dist/site/`，其中两个下载链接均指向本地文件。发布产物在 `dist/release/`，以本版的 `SHA256SUMS` 为准。下载的源码包仍可编译应用。制作正式发布包需要干净的 Git 检出，切换提交后要重新构建。另用一台 Mac 检查浏览器下载后的首次启动、辅助功能授权、旧版升级、校准、撤销和热插拔。安装脚本的模拟测试不能代替 Gatekeeper 检查。
 
-On macOS 14 or later, run `syspolicy_check distribution dist/ScreenBridge.app` on the release build. The current ad hoc build fails distribution assessment. Keep the warning visible. For standard distribution, follow [Apple’s signing and notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) and retest the downloaded ZIP.
+On macOS 14 or later, run `syspolicy_check distribution dist/ScreenBridge.app` on the release build. Local ad hoc builds and self-signed releases do not pass distribution assessment. Keep the warning visible. For standard distribution, follow [Apple’s signing and notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) and retest the downloaded ZIP.
 
-在 macOS 14 或更高版本运行 `syspolicy_check distribution dist/ScreenBridge.app` 检查发布包。当前临时签名版本无法通过分发检查，请保留下载警告。面向普通用户分发前，按 [Apple 的说明](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) 完成签名和公证，再测试实际下载的 ZIP。
+在 macOS 14 或更高版本运行 `syspolicy_check distribution dist/ScreenBridge.app` 检查发布包。本地临时签名版本和正式自签名版本都无法通过分发检查，请保留下载警告。面向普通用户分发前，按 [Apple 的说明](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) 完成签名和公证，再测试实际下载的 ZIP。
 
 ## Update checks · 更新检查
 
@@ -56,11 +57,24 @@ The tag workflow signs the exact universal ZIP and `appcast.xml` with the pinned
 
 标签工作流用固定版本的 Sparkle 工具签署通用安装包和 `appcast.xml`。Pages 从 GitHub Releases 获取并验证两份文件，再把签名清单和旧版所需的 JSON 文件一起部署。发布后请核对两个线上文件。Sparkle 签名不能替代 Apple 公证。
 
+## App signing · 应用签名
+
+From 0.6.2 onward the public ZIP uses a dedicated, long-lived self-signed identity. Keep the app identifier and certificate stable. A change from ad hoc signing, a new certificate or a macOS policy change can require users to grant Accessibility access again. Self-signing does not provide Developer ID trust or Apple notarization. Users should never install or trust the certificate.
+
+从 0.6.2 起，正式安装包使用专用的长期自签名证书。请保持应用标识和证书稳定。首次从临时签名迁移、换证或 macOS 策略变化时，用户可能需要重新授权辅助功能。自签名无法获得 Developer ID 信任或 Apple 公证，用户无需安装或信任证书。
+
+- Keep a recoverable backup outside the repository. Pin the SHA-256 fingerprint of the DER leaf in `Resources/ReleaseSigning.sha256`. Never reuse the Dev identity.
+- In `release-signing`, store the single-line Base64 encoding of the password-protected PKCS#12 as `SCREENBRIDGE_SIGNING_P12` and its password as `SCREENBRIDGE_SIGNING_PASSWORD`. Use a code-signing certificate compatible with macOS system OpenSSL and a single-line password. Restrict creation of release tags to the owner, prevent tag changes and deletions, and restrict the environment to tags matching `v*.*.*`.
+- Branch and PR checks use disposable credentials on a copy. On an owner-pushed tag, the signing job verifies the commit and archives, signs the outer app in a temporary keychain, repacks it, then checks both architectures and the designated requirement. Only then does a separate step sign the ZIP and feed with Sparkle. A missing or mismatched identity blocks release.
+- To check downloaded assets at the matching tag, run `python3 -I scripts/sign-release.py --verify --directory dist/release` on macOS and `python3 scripts/sign-appcast.py --verify --directory dist/release`. The first check requires both ZIPs and SHA256SUMS.
+
+在仓库外安全备份签名身份，只将证书 DER 的 SHA-256 指纹写入上述文件。正式版与 Dev 使用不同的签名身份。请在受保护的 `release-signing` 环境中分别保存带密码的 PKCS#12 文件的单行 Base64 编码和单行密码，只允许仓库所有者创建正式标签，禁止改写和删除标签。普通分支和 PR 仅用一次性证书验证副本。正式任务先校验提交和压缩包，在临时钥匙串中为应用签名，重新打包并核验两种架构的证书和身份要求。下一步才用独立的 Sparkle 密钥给最终 ZIP 和更新清单签名。证书缺失或不匹配会中止发布。验收时检出对应标签，下载两份 ZIP、SHA256SUMS 和 appcast.xml，执行上面的两条验签命令。
+
 ## GitHub
 
-Enable private vulnerability reporting and protect release tags. Check the repository's visibility, default branch and workflow permissions. Branch pushes, pull requests and manual **Build and release** runs only verify. **Pushing a matching vX.Y.Z tag triggers a real release** after tests pass. Tag the intended main commit. The dedicated publish job needs contents write permission. CI uses an ad hoc signature. State the lack of notarization in the release notes and keep the website warning until the signing process changes.
+Enable private vulnerability reporting and protect release tags. Check the repository's visibility, default branch and workflow permissions. Branch pushes, pull requests and manual **Build and release** runs only verify. **Pushing a matching vX.Y.Z tag triggers a real release** after tests pass. Tag the intended main commit. The dedicated publish job needs contents write permission. State the lack of notarization in the release notes and keep the website warning until the signing process changes.
 
-开启私密漏洞报告，保护发布标签，核对仓库可见性、默认分支和工作流权限。推送分支、提交 PR 或手动运行 Build and release 仅执行验证。**推送与 VERSION 一致的 vX.Y.Z 标签会在测试通过后正式发版。** 请对计划发布的 main 提交打标签。仅发布任务需要写入内容权限。当前 CI 使用临时签名，未经 Apple 公证，需保留发版及官网提示。
+开启私密漏洞报告，保护发布标签，核对仓库可见性、默认分支和工作流权限。推送分支、提交 PR 或手动运行 Build and release 仅执行验证。**推送与 VERSION 一致的 vX.Y.Z 标签会在测试通过后正式发版。** 请对计划发布的 main 提交打标签。仅发布任务需要写入内容权限。正式版使用自签名证书，未经 Apple 公证，需保留发版及官网提示。
 
 ### macOS runner failures · macOS 构建机不可用
 

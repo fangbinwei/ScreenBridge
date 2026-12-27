@@ -11,6 +11,14 @@ __pycache__/
 .env
 .env.*
 
+# Keep signing identities and local keychains out of source archives.
+*.p12
+*.pfx
+*.keychain
+*.keychain-db
+*.key
+*.pem
+
 # Local design notes and raw display captures
 /docs/superpowers/
 *.edid

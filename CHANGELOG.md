@@ -2,6 +2,11 @@
 
 [English README](README.md) · [中文说明](README.zh-CN.md)
 
+## 0.6.2 (45) · Release signing · 正式版签名
+
+- Releases now use the same self-signed certificate to help preserve Accessibility access across updates. Upgrading from v0.6.1 or earlier may require granting access again. Apple hasn’t notarized the app.
+- 正式版改用固定的自签名证书，有助于在后续更新时保留「辅助功能」权限。从 v0.6.1 或更早版本升级时，macOS 可能要求重新授权。应用仍未经 Apple 公证。
+
 ## 0.6.1 (44) · Uninstall · 卸载
 
 - Choose **Uninstall ScreenBridge…** at the bottom of General and confirm **Clear Data and Quit**. ScreenBridge clears its data and selects the app in Finder so you can move it to the Trash.

@@ -95,11 +95,18 @@ jobs:
           bash scripts/test-install.sh --dev
       - name: Package and verify downloads
         run: bash scripts/package-release.sh "v$VERSION"
+      - name: Exercise app signing in isolation with a disposable certificate
+        # Fork builds intentionally omit the official update feed and public key.
+        if: github.repository == 'fangbinwei/ScreenBridge'
+        run: python3 -I scripts/test-release-signing.py --directory dist/release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push' && github.ref_type == 'tag'
         with:
           name: release-assets
-          path: dist/release/
+          path: |
+            dist/release/ScreenBridge-*-universal.zip
+            dist/release/ScreenBridge-*-source.zip
+            dist/release/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
 
@@ -120,21 +127,37 @@ jobs:
           path: dist/release
       - name: Verify the tag and fetch the pinned Sparkle signer
         run: |
+          test "$GITHUB_ACTOR" = "$GITHUB_REPOSITORY_OWNER"
+          test "$GITHUB_TRIGGERING_ACTOR" = "$GITHUB_REPOSITORY_OWNER"
           git merge-base --is-ancestor HEAD origin/main
           test "$GITHUB_REF_NAME" = "v$(head -1 VERSION)"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           cd "$RUNNER_TEMP"
           curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o Sparkle.zip \
             https://github.com/sparkle-project/Sparkle/releases/download/2.11.1/Sparkle-for-Swift-Package-Manager.zip
           echo 'a2117a9371eae8058cee212525e16c0613b553ab068e66e70642e3b0a3ef9628  Sparkle.zip' | shasum -a 256 -c -
           ditto -x -k Sparkle.zip Sparkle
-      - name: Sign the ZIP and appcast, then verify with the embedded public key
+      - name: Apply and verify the pinned Mac release identity
+        env:
+          SCREENBRIDGE_SIGNING_P12: ${{ secrets.SCREENBRIDGE_SIGNING_P12 }}
+          SCREENBRIDGE_SIGNING_PASSWORD: ${{ secrets.SCREENBRIDGE_SIGNING_PASSWORD }}
+        run: python3 -I scripts/sign-release.py --directory dist/release
+      - name: Sign the final ZIP and appcast with the independent Sparkle key
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
-        run: python3 scripts/sign-appcast.py --tool "$RUNNER_TEMP/Sparkle/bin/sign_update" --directory dist/release
+        run: python3 -I scripts/sign-appcast.py --tool "$RUNNER_TEMP/Sparkle/bin/sign_update" --directory dist/release
+      - name: Recheck both architectures and update signatures without secrets
+        run: |
+          python3 -I scripts/sign-release.py --verify --directory dist/release
+          python3 -I scripts/sign-appcast.py --verify --directory dist/release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-release-assets
-          path: dist/release/
+          path: |
+            dist/release/ScreenBridge-*-universal.zip
+            dist/release/ScreenBridge-*-source.zip
+            dist/release/SHA256SUMS
+            dist/release/appcast.xml
           if-no-files-found: error
           retention-days: 7
 
@@ -158,9 +181,9 @@ jobs:
           sha256sum --check SHA256SUMS
           version=${GITHUB_REF_NAME#v}
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "ScreenBridge $version" \
-            --generate-notes --notes 'macOS 13+ · Apple silicon and Intel. Download the universal ZIP. Upgrade manually from v0.5.0. Future updates can be installed in General. This build is ad hoc signed and has not been notarized by Apple. macOS may block it on first launch.
+            --generate-notes --notes 'macOS 13+ · Apple silicon and Intel. Download the universal ZIP. Upgrade manually from v0.5.0 or use General → Check for Updates from v0.6.0 or later. This app uses a self-signed certificate and is not notarized by Apple. macOS may block the first launch. If prompted after updating, grant Accessibility access again.
 
-          适用于 macOS 13 及以上版本，支持 Apple 芯片和 Intel Mac。从 v0.5.0 升级请手动下载 universal.zip，之后可在「通用」中安装更新。此版本使用临时签名，未经 Apple 公证。macOS 可能会阻止首次打开。' \
+          适用于 macOS 13 及以上版本，支持 Apple 芯片和 Intel Mac。从 v0.5.0 升级请手动下载 universal.zip，v0.6.0 及以上版本可在「通用」中检查更新。此版本使用固定的自签名证书，未经 Apple 公证。macOS 可能会阻止首次打开。升级后若提示授权，请重新授予辅助功能权限。' \
             "ScreenBridge-$version-universal.zip" "ScreenBridge-$version-source.zip" SHA256SUMS appcast.xml
 
   # Bind the Pages environment directly. The upload only needs its two credentials.
