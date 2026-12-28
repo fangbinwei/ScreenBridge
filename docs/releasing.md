@@ -2,19 +2,25 @@
 
 A release is a tag on an audited commit. GitHub hosts the downloads. Cloudflare Pages serves the website and a static version file. No update server or Worker is required.
 
-每次发布使用一个经过验证的 Git 标签。GitHub Releases 托管安装包和源码，Cloudflare Pages 提供静态网页和版本文件，无需部署更新服务器或 Worker。
+每次发布使用一个经过验证的 Git 标签。GitHub Releases 托管通用安装包，源码由 GitHub 根据标签自动打包，Cloudflare Pages 提供静态网页和版本文件，无需部署更新服务器或 Worker。
 
 ## Local checks · 本地检查
 
-Use a clean Git checkout with full Xcode selected. The first line of `VERSION` is the three-part release version. The second is the increasing build number. Update both, the changelog and the two READMEs before committing. These commands do not install, tag, upload or publish anything.
+On a Mac with full Xcode and Homebrew OpenSSL 3, run `bash scripts/preflight.sh` while developing. The privacy scan covers the Git index. Stage new files before relying on it. For a release, update both lines of `VERSION` (version and increasing build number), the changelog and both READMEs. Commit the changes and run `bash scripts/preflight.sh --release`. It tests a temporary local clone and discards its build output. Neither command installs the app or publishes a release.
 
-请在干净的 Git 工作区中选用完整 Xcode。`VERSION` 第一行是三段式版本号，第二行是递增的构建号。发布前更新两项、更新日志及双语 README 并提交。下列命令不会安装、打标签、上传或发布。
+开发时选用完整 Xcode，安装 Homebrew 的 OpenSSL 3，运行 `bash scripts/preflight.sh`。隐私扫描检查 Git 暂存区，新增文件需先暂存才能被检查。发布前更新 `VERSION` 的版本号和递增构建号、更新记录和双语 README。提交后在干净的工作区运行 `bash scripts/preflight.sh --release`。脚本在临时本地副本里演练，退出时清理产物。两种模式均不会安装应用或发版。
+
+To keep the output for inspection, run these steps in a clean checkout. 如需保留构建产物，在干净的工作区分步运行以下命令。
 
 ```sh
+python3 scripts/check-privacy.py
+python3 .github/tests/test-retry.py
 python3 scripts/check-crossing.py
 swift test
 python3 scripts/test-appcast.py --tool .build/artifacts/*/Sparkle/bin/sign_update
 python3 scripts/test-site.py
+python3 scripts/test-appcast.py --verify-only
+python3 .github/tests/test-release.py
 SCREENBRIDGE_SIGN_IDENTITY=- bash scripts/build-app.sh --universal
 SCREENBRIDGE_SIGN_IDENTITY=- bash scripts/build-app.sh --dev --universal
 bash scripts/test-install.sh --dev
@@ -23,11 +29,11 @@ python3 -I scripts/test-release-signing.py --directory dist/release
 ```
 
 - `dist/site/` is a local preview with offline downloads and no indexing. Open both languages and test the two ZIPs. Use a fresh directory when testing an archive.
-- `dist/release/` contains the assets listed in `SHA256SUMS`. Use only the files for the current version. The GitHub source archives generated from the tag are distinct from the curated source ZIP.
+- Only the universal ZIP in `dist/release/` goes into GitHub Release assets. Keep the local source ZIP for offline previews and `SHA256SUMS` for pipeline checks. GitHub provides its own source archives for each tag.
 - A build without Git history or with uncommitted changes cannot be packaged by the release script. Rebuild after changing commits.
 - Verify first launch on a separate Mac, Accessibility approval, upgrades from the previous version, calibration, undo, unplugging and reconnecting displays. The test installer simulates opening the app. It cannot establish that a downloaded app will pass Gatekeeper.
 
-本地预览在 `dist/site/`，其中两个下载链接均指向本地文件。发布产物在 `dist/release/`，以本版的 `SHA256SUMS` 为准。下载的源码包仍可编译应用。制作正式发布包需要干净的 Git 检出，切换提交后要重新构建。另用一台 Mac 检查浏览器下载后的首次启动、辅助功能授权、旧版升级、校准、撤销和热插拔。安装脚本的模拟测试不能代替 Gatekeeper 检查。
+本地预览在 `dist/site/`，其中两个下载链接均指向本地文件。GitHub Release 只上传 `dist/release/` 里的通用安装包。自制源码包用于离线预览，`SHA256SUMS` 用于内部校验。官网的源码下载指向 GitHub 按标签自动生成的压缩包。制作正式发布包需要干净的 Git 检出，切换提交后要重新构建。另用一台 Mac 检查浏览器下载后的首次启动、辅助功能授权、旧版升级、校准、撤销和热插拔。安装脚本的模拟测试不能代替 Gatekeeper 检查。
 
 On macOS 14 or later, run `syspolicy_check distribution dist/ScreenBridge.app` on the release build. Local ad hoc builds and self-signed releases do not pass distribution assessment. Keep the warning visible. For standard distribution, follow [Apple’s signing and notarization guide](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) and retest the downloaded ZIP.
 
@@ -53,9 +59,9 @@ Keep the Sparkle private key in Keychain with a secure backup. Only the public k
 
 用钥匙串保管 Sparkle 私钥并安全备份。仓库仅保存公钥。GitHub 的 `release-signing` 环境只允许受保护的 `v*.*.*` 标签使用，私钥以 Base64 格式保存在该环境的 `SPARKLE_PRIVATE_KEY` 中，普通分支和 PR 均不使用它。密钥丢失时需要安排手动升级。
 
-The tag workflow signs the exact universal ZIP and `appcast.xml` with the pinned Sparkle tool. The Pages job downloads both from GitHub Releases, verifies both signatures against the pinned public key, and deploys the XML unchanged alongside the legacy JSON file. Verify both public files after publishing. Sparkle signatures do not provide Apple notarization.
+The tag workflow signs the universal ZIP and `appcast.xml` with the pinned Sparkle tool. The release description includes the public, signed XML as a Base64 HTML comment so Pages can rebuild after Actions artifacts expire. **Preserve the `screenbridge-appcast-v1` comment when editing release notes.** Pages verifies the feed and the downloaded ZIP against the pinned public key before deploying the XML unchanged alongside the JSON file. Missing, duplicate or invalid metadata stops deployment. Releases v0.6.0 through v0.6.2 still use their original XML attachment. Keep those assets available.
 
-标签工作流用固定版本的 Sparkle 工具签署通用安装包和 `appcast.xml`。Pages 从 GitHub Releases 获取并验证两份文件，再把签名清单和旧版所需的 JSON 文件一起部署。发布后请核对两个线上文件。Sparkle 签名不能替代 Apple 公证。
+标签工作流用固定版本的 Sparkle 工具签署安装包和 `appcast.xml`。发布说明中的 HTML 注释保存一份 Base64 编码的公开签名清单，方便 CI 产物过期后重新部署。**编辑发布说明时请保留 `screenbridge-appcast-v1` 注释。** Pages 先用固定公钥校验清单和下载的安装包，再将原始 XML 和 JSON 一起部署。清单缺失、重复或无效时，部署会中止。v0.6.0 至 v0.6.2 仍从原有附件读取清单，请保留旧版文件。
 
 ## App signing · 应用签名
 
@@ -66,9 +72,14 @@ From 0.6.2 onward the public ZIP uses a dedicated, long-lived self-signed identi
 - Keep a recoverable backup outside the repository. Pin the SHA-256 fingerprint of the DER leaf in `Resources/ReleaseSigning.sha256`. Never reuse the Dev identity.
 - In `release-signing`, store the single-line Base64 encoding of the password-protected PKCS#12 as `SCREENBRIDGE_SIGNING_P12` and its password as `SCREENBRIDGE_SIGNING_PASSWORD`. Use a code-signing certificate compatible with macOS system OpenSSL and a single-line password. Restrict creation of release tags to the owner, prevent tag changes and deletions, and restrict the environment to tags matching `v*.*.*`.
 - Branch and PR checks use disposable credentials on a copy. On an owner-pushed tag, the signing job verifies the commit and archives, signs the outer app in a temporary keychain, repacks it, then checks both architectures and the designated requirement. Only then does a separate step sign the ZIP and feed with Sparkle. A missing or mismatched identity blocks release.
-- To check downloaded assets at the matching tag, run `python3 -I scripts/sign-release.py --verify --directory dist/release` on macOS and `python3 scripts/sign-appcast.py --verify --directory dist/release`. The first check requires both ZIPs and SHA256SUMS.
+- For public verification, check out the published tag and put the universal ZIP and its matching signed feed in a fresh directory. For the current version, fetch the feed from the site. Use the two commands below on macOS. In CI the stricter `--verify` mode of `sign-release.py` also requires the internal source ZIP and checksums.
 
-在仓库外安全备份签名身份，只将证书 DER 的 SHA-256 指纹写入上述文件。正式版与 Dev 使用不同的签名身份。请在受保护的 `release-signing` 环境中分别保存带密码的 PKCS#12 文件的单行 Base64 编码和单行密码，只允许仓库所有者创建正式标签，禁止改写和删除标签。普通分支和 PR 仅用一次性证书验证副本。正式任务先校验提交和压缩包，在临时钥匙串中为应用签名，重新打包并核验两种架构的证书和身份要求。下一步才用独立的 Sparkle 密钥给最终 ZIP 和更新清单签名。证书缺失或不匹配会中止发布。验收时检出对应标签，下载两份 ZIP、SHA256SUMS 和 appcast.xml，执行上面的两条验签命令。
+在仓库外安全备份签名身份，只将证书 DER 的 SHA-256 指纹写入上述文件。正式版与 Dev 使用不同的签名身份。请在受保护的 `release-signing` 环境中分别保存带密码的 PKCS#12 文件的单行 Base64 编码和单行密码，只允许仓库所有者创建正式标签，禁止改写和删除标签。普通分支和 PR 仅用一次性证书验证副本。正式任务先校验提交和压缩包，在临时钥匙串中为应用签名，重新打包并核验两种架构的证书和身份要求。下一步才用独立的 Sparkle 密钥给最终 ZIP 和更新清单签名。证书缺失或不匹配会中止发布。验收时检出对应的发布标签，把通用安装包和同版本的签名清单放入新目录。官网提供当前版本的清单。在 macOS 上运行以下命令。CI 仍用 `sign-release.py --verify` 额外检查内部源码包和校验和。
+
+```sh
+python3 -I scripts/sign-release.py --verify-download --directory dist/download
+python3 -I scripts/sign-appcast.py --verify --directory dist/download
+```
 
 ## GitHub
 
@@ -76,11 +87,20 @@ Enable private vulnerability reporting and protect release tags. Check the repos
 
 开启私密漏洞报告，保护发布标签，核对仓库可见性、默认分支和工作流权限。推送分支、提交 PR 或手动运行 Build and release 仅执行验证。**推送与 VERSION 一致的 vX.Y.Z 标签会在测试通过后正式发版。** 请对计划发布的 main 提交打标签。仅发布任务需要写入内容权限。正式版使用自签名证书，未经 Apple 公证，需保留发版及官网提示。
 
-### macOS runner failures · macOS 构建机不可用
+### CI checks and macOS availability · CI 检查与构建机分配
 
-If GitHub reports that it could not assign a hosted runner to `verify` on the latest push to `main`, the retry workflow requests one more attempt. It requires a successful Linux job and no macOS steps started. Tests, PRs, tags, manual runs and deployments never trigger an automatic retry. GitHub may still email you about the first failure. Check the latest attempt in Actions before rerunning anything. Test the policy offline with `python3 .github/tests/test-retry.py`.
+| Trigger · 触发条件 | What runs · 检查内容 |
+| --- | --- |
+| Branch push, including `main` · 分支推送 | Linux checks for privacy, the website, update verification and workflow behavior · 在 Linux 检查隐私、官网、更新验签和 CI 规则 |
+| Pull request · 拉取请求 | The same checks, plus Mac mapping and Swift tests for changes outside docs and the website · 涉及应用等改动时，额外在 Mac 上检查指针映射并运行 Swift 测试 |
+| Manual **Build and release** · 手动运行 | Full Mac rehearsal on the selected host, with disposable keys · 在指定机型上用临时密钥演练完整构建 |
+| Version tag push · 正式标签推送 | Full checks, then isolated signing, publication and website deployment in the official repository · 正式仓库完整检查通过后，独立签名、发布并部署官网 |
 
-如果 `main` 最新推送的 Linux 检查通过，macOS 任务尚未执行任何步骤，且 GitHub 明确报告未能分配托管构建机，工作流会自动重试一次。测试失败、PR、标签、手动运行和部署均不会触发重试。首次失败仍可能收到邮件，先在 Actions 查看最后一次运行结果。可用 `python3 .github/tests/test-retry.py` 离线验证重试规则。
+If a Mac job cannot finish, a read-only check inspects its job record and annotations. A job with no runner, no steps and GitHub’s explicit capacity error gets one backup in the same run. Automatic builds switch to Apple silicon. Manual runs keep the selected host. Verification and signing can each use one backup. A started job, a failed test, a signing error or a deployment failure requires investigation. Publishing requires the signing job’s explicit completion signal.
+
+若 Mac 任务未完成，只读检查会核对该次任务及错误记录。仅当未分配机器、未执行任何步骤，且 GitHub 明确报告未能分配托管构建机时，才在同一次运行中启用备用任务。自动构建改用 Apple 芯片，手动演练保留指定机型。构建和签名各最多重试一次。已经开始运行的任务、测试或签名错误以及部署失败均不自动重试。发布必须收到签名成功的明确标记。
+
+Check the original job and the final result in Actions if you receive a failure notification. The workflow does not change email preferences. 收到失败通知时，请在 Actions 中查看原任务的报错和整次运行的最终结果。此流程不更改邮件偏好。
 
 ## Cloudflare Pages
 
@@ -114,9 +134,9 @@ python3 scripts/render-site.py --repository fangbinwei/ScreenBridge \
   --base-url https://screenbridge.nicelittle.app/ --release "v$(head -1 VERSION)" --output dist/pages
 ```
 
-Verify canonical and language links, both downloads and the checksum after deployment. Compare the live feed with the generated one using `curl -fsS -A ScreenBridge https://screenbridge.nicelittle.app/appcast.json | cmp - dist/pages/appcast.json`. Check for updates from an older build. If needed, revert the Pages deployment and publish a corrected release with a higher version and build number. Keep previous release assets available.
+Verify the language and canonical links, the universal ZIP, the source link and both feeds after deployment. Compare the live feed with the generated one using `curl -fsS -A ScreenBridge https://screenbridge.nicelittle.app/appcast.json | cmp - dist/pages/appcast.json`. Check for updates from an older build. If needed, revert the Pages deployment and publish a corrected release with a higher version and build number. Keep previous release assets available.
 
-部署后核对规范网址、语言切换、两份下载和校验值。用上面的命令核对线上版本文件，再从旧版应用手动检查更新。如有问题，回退 Pages 部署，使用更高版本号和构建号发布修复版，并保留旧版下载。
+部署后核对规范网址、语言切换、通用安装包、源码链接和两份更新清单。用上面的命令核对线上版本文件，再从旧版应用手动检查更新。如有问题，回退 Pages 部署，使用更高版本号和构建号发布修复版，并保留旧版下载。
 
 ## Site metrics · 官网数据
 

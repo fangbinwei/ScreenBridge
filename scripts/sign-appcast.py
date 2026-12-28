@@ -3,6 +3,7 @@ import argparse
 import base64
 import functools
 import hashlib
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -18,6 +19,7 @@ REPOSITORY = 'fangbinwei/ScreenBridge'
 RELEASES = f'https://github.com/{REPOSITORY}/releases'
 FEED = 'https://screenbridge.nicelittle.app/appcast.xml'
 BUNDLE = 'local.screenbridge.app'
+MAX_FEED = 16384
 
 
 @functools.lru_cache(maxsize=1)
@@ -88,9 +90,27 @@ def feed_body(version, build, archive, signature):
 '''.encode('ascii')
 
 
+def feed_from_release(path, version):
+    # A release editor can change the notes. Only use this copy after verifying it.
+    release = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(release, dict) or release.get('tag_name') != f'v{version}':
+        raise ValueError('Unexpected release tag')
+    body = release.get('body')
+    marker = '<!-- screenbridge-appcast-v1:'
+    if not isinstance(body, str) or body.count(marker) != 1:
+        raise ValueError('Expected one signed appcast in the release notes')
+    match = re.search(r'^<!-- screenbridge-appcast-v1:([A-Za-z0-9+/=]+) -->\r?$', body, re.M)
+    if not match or len(match[1]) > 4 * ((MAX_FEED + 2) // 3):
+        raise ValueError('Invalid appcast in the release notes')
+    data = base64.b64decode(match[1], validate=True)
+    if len(data) > MAX_FEED or base64.b64encode(data).decode('ascii') != match[1]:
+        raise ValueError('Invalid appcast encoding')
+    return data
+
+
 def verify(feed, archive, version, build, public_key):
     # Sparkle appends a signature comment to the exact signed XML bytes.
-    if feed.stat().st_size > 16384:
+    if feed.stat().st_size > MAX_FEED:
         raise ValueError('Unexpected feed size')
     xml, _, trailer = feed.read_bytes().partition(b'<!-- sparkle-signatures:\n')
     signed = re.fullmatch(rb'edSignature: (\S+)\nlength: ([0-9]+)\n-->\n', trailer)
@@ -128,7 +148,10 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--tool', type=Path, help='Sparkle sign_update executable')
     mode.add_argument('--verify', action='store_true', help='Only verify with the public key')
+    parser.add_argument('--release-json', type=Path, help='Restore the signed feed from a GitHub release after verification')
     args = parser.parse_args()
+    if args.release_json and not args.verify:
+        parser.error('--release-json requires --verify')
     private_key = os.environ.pop('SPARKLE_PRIVATE_KEY', '').strip()
     version, build = (ROOT / 'VERSION').read_text().splitlines()
     number = r'(?:0|[1-9][0-9]{0,8})'
@@ -138,7 +161,13 @@ def main():
     decode(public_key, 32)
     archive = args.directory / f'ScreenBridge-{version}-universal.zip'
     feed = args.directory / 'appcast.xml'
-    if args.verify:
+    if args.release_json:
+        with tempfile.TemporaryDirectory(dir=args.directory) as work:
+            staged = Path(work) / feed.name
+            staged.write_bytes(feed_from_release(args.release_json, version))
+            verify(staged, archive, version, build, public_key)
+            staged.replace(feed)
+    elif args.verify:
         verify(feed, archive, version, build, public_key)
     else:
         if not private_key:

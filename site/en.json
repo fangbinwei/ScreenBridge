@@ -40,7 +40,7 @@
   "installAccess": "Open ScreenBridge and allow Accessibility access. You may need to do this again after upgrading from v0.6.1 or earlier. If the app still asks with the switch on, quit it, remove its old entry, then add and allow the new copy.",
   "app": "Download ScreenBridge",
   "signing": "Starting with v0.6.2, releases use the same self-signed certificate. Apple hasn’t notarized the app. macOS may block it on first launch. Only open software you trust.",
-  "installHelp": "Move ScreenBridge.app to Applications and open it. In General, click Open System Settings. Allow ScreenBridge under Privacy & Security → Accessibility, then return to General to enable it.",
+  "installHelp": "Drag ScreenBridge.app to Applications and open it. Follow the prompt in General to open System Settings, then allow ScreenBridge to control your pointer.",
   "build": "Build from source",
   "source": "Download source code",
   "rightLevel": "On the right display, level with the starting point",
@@ -54,8 +54,8 @@
   "approach": "Moving toward the top-right corner…",
   "slips": "The pointer slips past the corner onto the next screen.",
   "instructions": "Installation",
-  "platform": "macOS 13 or later · Apple silicon and Intel",
+  "platform": "macOS 13+ · One download for Apple silicon and Intel Macs",
   "viewSource": "View on GitHub",
-  "notes": "Release notes",
+  "notes": "Release notes on GitHub",
   "privacy": "Pointer correction works offline. ScreenBridge only goes online to check for or download updates and asks before installing. It doesn’t record keystrokes or pointer paths."
 }

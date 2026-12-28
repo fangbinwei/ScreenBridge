@@ -157,6 +157,35 @@ final class ArrangementModelTests: XCTestCase {
         XCTAssertEqual(desk.writes, 0)
     }
 
+    func testEnableRequestsAccessThenResumesAfterGrant() {
+        // An empty desk lets us observe automatic resume without installing a real event tap.
+        desk.displays = []
+        let app = model()
+        app.trusted = false
+        var requests = 0
+        app.toggle { requests += 1; return false }
+        XCTAssertEqual(requests, 1)
+        XCTAssertTrue(settings.bool(forKey: "resumeOnLaunch"))
+        XCTAssertFalse(app.enabled)
+        XCTAssertFalse(app.waitingForDisplays)
+        XCTAssertEqual(app.status, tr("status.access"))
+        app.refreshAccess(false)
+        XCTAssertFalse(app.enabled)
+        XCTAssertEqual(requests, 1)
+
+        app.refreshAccess(true)
+        XCTAssertTrue(app.trusted)
+        XCTAssertTrue(app.waitingForDisplays)
+        XCTAssertFalse(app.needsAccessRecovery)
+        app.toggle { XCTFail("Pausing must not request permission"); return false }
+        XCTAssertFalse(settings.bool(forKey: "resumeOnLaunch"))
+        app.refreshAccess(false)
+        app.refreshAccess(true)
+        XCTAssertFalse(app.waitingForDisplays)
+        XCTAssertFalse(app.enabled)
+        XCTAssertEqual(desk.writes, 0)
+    }
+
     private func settle(_ model: Model, line: UInt = #line) {
         let deadline = Date().addingTimeInterval(2)
         while model.arranging, Date() < deadline {

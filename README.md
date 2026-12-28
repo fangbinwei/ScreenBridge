@@ -12,8 +12,8 @@
 
 Requires **macOS 13 or later** on Apple silicon or Intel.
 
-1. Download the `-universal.zip` file, unzip it, and move `ScreenBridge.app` to Applications.
-2. Open the app and grant **Accessibility** access so it can move the pointer.
+1. Download the Mac app from the release page. On older releases, choose the file ending in `-universal.zip`. Unzip it and move `ScreenBridge.app` to Applications.
+2. Open ScreenBridge. In **General**, choose **Open System Settings…** and allow ScreenBridge to control the pointer.
 3. In **General**, make sure **Enable ScreenBridge** is on. Try moving your pointer between displays.
 
 > Starting with v0.6.2, ScreenBridge releases use a dedicated, self-signed certificate. Apple hasn’t notarized the app. If macOS blocks it on first launch, [read Apple’s guidance](https://support.apple.com/en-us/102445) and only open a build you trust.

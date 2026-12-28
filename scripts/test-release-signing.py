@@ -63,11 +63,13 @@ def test(directory, work):
     pin = work / 'Resources/ReleaseSigning.sha256'
     wrong = hashlib.sha256(b'other certificate').hexdigest()
 
-    def run(case, *, verify=False, provide_key=False, reject=None):
+    def run(case, *, verify=False, download=False, provide_key=False, reject=None):
         args = [sys.executable, '-I', work / 'scripts/sign-release.py', '--directory', release]
         child = env.copy()
         if verify:
             args.append('--verify')
+        elif download:
+            args.append('--verify-download')
         elif provide_key:
             child.update(SCREENBRIDGE_SIGNING_P12=p12, SCREENBRIDGE_SIGNING_PASSWORD=password)
         search = ['/usr/bin/security', 'list-keychains', '-d', 'user']
@@ -102,6 +104,11 @@ def test(directory, work):
     expected = [f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}' for p in (app, source)]
     if sums.read_text().splitlines() != expected:
         raise RuntimeError('Checksums do not match the final archives')
+    source.unlink()
+    sums.unlink()
+    run('wrong public certificate', download=True, reject='Certificate does not match')
+    pin.write_text(fingerprint + '\n')
+    run('standalone public download', download=True)
     print('Release signing and rejection checks passed with a disposable certificate')
 
 

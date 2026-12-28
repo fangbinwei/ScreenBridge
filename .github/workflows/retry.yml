@@ -1,84 +1,73 @@
-name: Retry unavailable macOS runner
+name: Check macOS runner availability
 on:
-  workflow_run:
-    workflows: ['Build and release']
-    types: [completed]
-    branches: [main]
+  workflow_call:
+    inputs:
+      target:
+        required: true
+        type: string
+    outputs:
+      retry:
+        value: ${{ jobs.inspect.outputs.retry }}
 
-permissions: {}
+permissions:
+  actions: read
+  checks: read
 
 jobs:
-  retry:
-    if: >-
-      github.run_attempt == '1' &&
-      github.event.workflow_run.run_attempt == 1 &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.path == '.github/workflows/build.yml' &&
-      github.event.workflow_run.conclusion == 'failure'
+  inspect:
     runs-on: ubuntu-latest
     timeout-minutes: 3
-    concurrency: retry-run-${{ github.event.workflow_run.id }}
-    permissions:
-      actions: write
-      checks: read
-      contents: read
+    outputs:
+      retry: ${{ steps.capacity.outputs.retry }}
     steps:
-      # This job has a write token. Never check out the triggering revision or
-      # consume its artifacts, caches, scripts or outputs.
-      - name: Retry only a job that never acquired a hosted runner
+      # Inspect only this attempt. No checkout, secrets, write permissions or rerun API.
+      - name: Confirm that GitHub could not assign a hosted Mac
+        id: capacity
         env:
           GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ inputs.target }}
         shell: python3 {0}
         run: |
           import json
           import os
           import subprocess
+          import time
 
           repo = os.environ['GITHUB_REPOSITORY']
+          run = os.environ['GITHUB_RUN_ID']
+          attempt = os.environ['GITHUB_RUN_ATTEMPT']
+          target = os.environ['TARGET']
           unavailable = 'The job was not acquired by Runner of type hosted even after multiple attempts'
 
           def get(path):
               return json.loads(subprocess.check_output(['gh', 'api', f'repos/{repo}/{path}']))
 
-          def eligible(run):
-              return (run['event'] == 'push' and run['head_branch'] == 'main'
-                      and run['head_repository']['full_name'] == repo
-                      and run['path'] == '.github/workflows/build.yml'
-                      and run['status'] == 'completed' and run['conclusion'] == 'failure'
-                      and run['run_attempt'] == 1)
-
-          def retry(run):
-              if not eligible(run):
-                  return
-              path = f"actions/runs/{run['id']}"
-              jobs = get(f'{path}/attempts/1/jobs')['jobs']
-              active = sorted((j for j in jobs if j['conclusion'] != 'skipped'), key=lambda j: j['name'])
-              if [j['name'] for j in active] != ['checks', 'verify']:
-                  return
-              checks, verify = active
-              # GitHub also reruns dependent jobs. Verify the actual branch ref
-              # recorded by the Linux job to exclude even a same-named tag.
-              if checks['conclusion'] != 'success' or not any(
-                  step['name'] == 'Test CI retry policy (refs/heads/main)' and step['conclusion'] == 'success'
-                  for step in checks['steps']
-              ):
-                  return
-              if (verify['conclusion'] not in ('cancelled', 'failure') or verify['steps'] != []
-                      or verify['runner_id'] or verify['runner_name']):
-                  return
-              job = verify['id']
-              notes = get(f'check-runs/{job}/annotations')
-              if [n['message'] for n in notes if n['annotation_level'] == 'failure'] != [unavailable]:
-                  return
-              # Discard delayed deliveries and races with a newer push or manual rerun.
-              if get('git/ref/heads/main')['object']['sha'] != run['head_sha']:
-                  return
-              latest = get(path)
-              if not eligible(latest) or latest['head_sha'] != run['head_sha']:
-                  return
-              subprocess.run(['gh', 'api', '--method', 'POST', f'repos/{repo}/actions/jobs/{job}/rerun'], check=True)
-              print(f'Requested one retry for macOS job {job}.')
-
-          with open(os.environ['GITHUB_EVENT_PATH']) as event:
-              retry(json.load(event)['workflow_run'])
+          if target not in ('verify', 'sign'):
+              raise SystemExit('Unexpected macOS job')
+          jobs = get(f'actions/runs/{run}/attempts/{attempt}/jobs')['jobs']
+          matches = [job for job in jobs if job['name'] == target]
+          if len(matches) != 1:
+              raise SystemExit(f'Cannot identify the original {target} job')
+          job = matches[0]
+          if (job['status'] != 'completed' or job['conclusion'] not in ('cancelled', 'failure')
+                  or job['steps'] != [] or job['runner_id'] or job['runner_name']
+                  or job['labels'] not in (['macos-15-intel'], ['macos-26'])):
+              raise SystemExit(f'{target} did not complete successfully. Check the original job logs.')
+          prefix = f"{os.environ['GITHUB_API_URL']}/repos/{repo}/check-runs/"
+          check = job['check_run_url']
+          check_id = check[len(prefix):]
+          if not check.startswith(prefix) or not check_id.isdecimal():
+              raise SystemExit('Unexpected check run URL')
+          # The check annotations can arrive just after the job finishes.
+          for delay in (0, 2, 5):
+              if delay:
+                  time.sleep(delay)
+              notes = get(f'check-runs/{check_id}/annotations')
+              failures = [n['message'] for n in notes if n['annotation_level'] == 'failure']
+              if failures:
+                  break
+          if failures != [unavailable]:
+              raise SystemExit(f'No unambiguous runner shortage for {target}. Check its annotations.')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              print('retry=true', file=out)
+          print(f'No runner was assigned to {target}. Allowing one backup job.')

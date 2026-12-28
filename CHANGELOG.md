@@ -2,6 +2,13 @@
 
 [English README](README.md) · [中文说明](README.zh-CN.md)
 
+## 0.6.3 (46) · Easier setup · 简化授权与下载
+
+- If ScreenBridge needs permission to control the pointer, open System Settings directly from General or the menu bar. ScreenBridge starts once you grant access.
+- 未授权时，点「通用」首行的「打开系统设置…」或菜单栏的「授权并启用…」。允许控制指针后，ScreenBridge 会自动启用。
+- The release page now links directly to one Mac download for Apple silicon and Intel.
+- 发布页提供一个通用安装包，Apple 芯片和 Intel Mac 都能用。
+
 ## 0.6.2 (45) · Release signing · 正式版签名
 
 - Releases now use the same self-signed certificate to help preserve Accessibility access across updates. Upgrading from v0.6.1 or earlier may require granting access again. Apple hasn’t notarized the app.

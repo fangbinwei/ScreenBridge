@@ -524,7 +524,7 @@ final class Model: ObservableObject {
     /// Turn protection back on as the user last left it: at launch, or once the
     /// Accessibility grant arrives. An unusable arrangement waits for the displays.
     private func resume() {
-        if !AXIsProcessTrusted() {
+        if !trusted {
             status = tr("status.access")
         } else if validation != nil {
             pause(message: tr("status.waiting"))
@@ -711,12 +711,14 @@ final class Model: ObservableObject {
         engine.systemCorners = systemCorners
         engine.router = router
     }
-    func toggle() {
+    /// The menu bar and General share the same explicit request to enable.
+    /// Remember it while macOS handles permission, without starting the tap early.
+    func toggle(requestAccess: () -> Bool = Model.requestAccess) {
         // Pausing while displays reconnect cancels automatic resume.
         if enabled || waitingForDisplays { wantsEnabled = false; pause(); return }
         wantsEnabled = true
-        if let error = validation { status = error; return }
-        guard AXIsProcessTrusted() else { status = tr("status.grantFirst"); return }
+        trusted = requestAccess()
+        guard trusted, validation == nil else { return resume() }
         saveAndApply(); start()
     }
     private func start() {
@@ -807,20 +809,24 @@ final class Model: ObservableObject {
         pause()
     }
 
-    private func refreshAccess(_ allowed: Bool) {
-        let granted = allowed && !trusted
-        if allowed != trusted { trusted = allowed }
+    func refreshAccess(_ allowed: Bool) {
+        guard allowed != trusted else { return }
+        trusted = allowed
         if (enabled || waitingForDisplays) && !allowed {
             pause(message: tr("status.revoked"))
-        } else if granted && wantsEnabled && !enabled && !waitingForDisplays {
+        } else if allowed && wantsEnabled && !enabled && !waitingForDisplays {
             resume()
+        } else {
+            stateChanged?()
         }
     }
-    func authorize() {
+    private static func requestAccess() -> Bool {
+        if AXIsProcessTrusted() { return true }
         let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-        refreshAccess(AXIsProcessTrustedWithOptions(options))
-        if !trusted, let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+        if AXIsProcessTrustedWithOptions(options) { return true }
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }
+        return false
     }
 }

@@ -146,7 +146,9 @@ def sign_app(app, pin, encoded, password):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--directory', type=Path, required=True)
-    parser.add_argument('--verify', action='store_true')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--verify', action='store_true', help='Check the internal release and manifest')
+    mode.add_argument('--verify-download', action='store_true', help='Check the public ZIP at its tagged revision')
     args = parser.parse_args()
     encoded = os.environ.pop('SCREENBRIDGE_SIGNING_P12', '')
     password = os.environ.pop('SCREENBRIDGE_SIGNING_PASSWORD', '')
@@ -160,14 +162,15 @@ def main():
     source = args.directory / f'ScreenBridge-{version}-source.zip'
     sums = args.directory / 'SHA256SUMS'
     checksum = FEED['checksum']
-    expected = checksum(archive) + checksum(source)
-    if sums.read_text().splitlines()[:2] != expected.splitlines():
-        raise ValueError('Release checksums changed')
+    if not args.verify_download:
+        expected = checksum(archive) + checksum(source)
+        if sums.read_text().splitlines()[:2] != expected.splitlines():
+            raise ValueError('Release checksums changed')
     FEED['check_bundle'](archive, version, build, public)
     with tempfile.TemporaryDirectory(dir=args.directory) as tmp:
         work = Path(tmp)
         app = unpack(archive, work / 'input')
-        if args.verify:
+        if args.verify or args.verify_download:
             verify_identity(app, pin)
         else:
             if sums.read_text() != expected or (args.directory / 'appcast.xml').exists():

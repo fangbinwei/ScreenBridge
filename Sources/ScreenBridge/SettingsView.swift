@@ -11,6 +11,7 @@ private let paneWidth: CGFloat = 540
 struct GeneralPane: View {
     @ObservedObject var model: Model
     @ObservedObject var updates: UpdateChecker
+    @State private var showsAccessHelp = false
 
     private var updateMessage: String? {
         guard updates.canCheck else { return tr("updates.development") }
@@ -28,9 +29,9 @@ struct GeneralPane: View {
 
     private var height: CGFloat {
         let rows = CGFloat(model.displays.count) * 42
-        let extra: CGFloat = (model.trusted ? 0 : 74) + (updates.available == nil ? 0 : 48)
+        let extra: CGFloat = (model.trusted ? 0 : 18) + (updates.available == nil ? 0 : 48)
             + (model.validation == nil ? 0 : 48)
-            + (model.needsAccessRecovery ? 146 : 0)
+            + (model.needsAccessRecovery ? (showsAccessHelp ? 146 : 32) : 0)
             + (model.rehearsal ? 0 : 136)
         return min(372 + rows + extra, (NSScreen.main?.visibleFrame.height ?? 900) - 110)
     }
@@ -40,31 +41,39 @@ struct GeneralPane: View {
     var body: some View {
         Form {
             Section {
-                Toggle(isOn: running) {
-                    Text(tr("general.enable", AppEdition.name))
-                    Text(model.status)
-                }
-                .toggleStyle(.switch)
-                .disabled(!model.trusted || (!running.wrappedValue && model.validation != nil))
-                if !model.trusted {
-                    LabeledContent(tr("general.permission", AppEdition.name)) {
-                        Button(tr("general.grant")) { model.authorize() }
+                if model.trusted {
+                    Toggle(isOn: running) {
+                        Text(tr("general.enable", AppEdition.name))
+                        Text(model.status)
+                    }
+                    .toggleStyle(.switch)
+                    .disabled(!running.wrappedValue && model.validation != nil)
+                } else {
+                    LabeledContent {
+                        Button(tr("general.grant")) { model.toggle() }
+                            .buttonStyle(.borderedProminent)
+                            .fixedSize()
+                    } label: {
+                        Text(tr("general.enable", AppEdition.name))
+                        Text(tr("status.access"))
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     if model.needsAccessRecovery {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(tr("general.recoverTitle")).fontWeight(.medium)
-                            Text(tr("general.recoverSteps", AppEdition.name))
-                                .font(.callout).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if Bundle.main.bundleURL.pathExtension == "app" {
-                                Button {
-                                    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
-                                } label: {
-                                    Label(tr("general.reveal"), systemImage: "folder")
+                        DisclosureGroup(tr("general.recoverTitle"), isExpanded: $showsAccessHelp) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(tr("general.recoverSteps", AppEdition.name))
+                                    .font(.callout).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if Bundle.main.bundleURL.pathExtension == "app" {
+                                    Button {
+                                        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                                    } label: {
+                                        Label(tr("general.reveal"), systemImage: "folder")
+                                    }
                                 }
                             }
+                            .padding(.vertical, 3)
                         }
-                        .padding(.vertical, 3)
                     }
                 }
                 if let error = model.validation {

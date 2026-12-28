@@ -86,7 +86,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let state = NSMenuItem(title: model.enabled ? "● \(model.runningStatus)" : model.waitingForDisplays ? tr("menu.wait") : tr("menu.paused"), action: nil, keyEquivalent: "")
         menu.addItem(state)
         add(menu, tr("menu.settings"), #selector(showSettings), ",")
-        add(menu, model.enabled || model.waitingForDisplays ? tr("menu.pause") : tr("menu.enable"), #selector(toggle), "")
+        let enable = model.trusted ? tr("menu.enable") : tr("menu.enableWithAccess")
+        add(menu, model.enabled || model.waitingForDisplays ? tr("menu.pause") : enable, #selector(toggle), "")
         if model.recordingDiagnostics {
             add(menu, tr("debug.menu"), #selector(stopDebugging), "")
         }

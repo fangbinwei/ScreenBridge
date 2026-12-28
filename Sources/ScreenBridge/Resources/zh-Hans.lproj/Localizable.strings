@@ -99,8 +99,7 @@
 "general.enable" = "启用 %1$@";
 "general.grant" = "打开系统设置…";
 "general.icon" = "在菜单栏显示图标";
-"general.permission" = "在系统设置中允许 %1$@ 控制指针。";
-"general.recoverTitle" = "系统设置里的开关已经打开了？";
+"general.recoverTitle" = "已授权，仍无法启用？";
 "general.recoverSteps" = "1. 在访达中找到 %1$@，然后退出应用。\n2. 在系统设置中选中它的旧条目，点「−」移除。\n3. 点「+」添加刚才找到的应用，允许访问后重新打开它。";
 "general.reveal" = "在访达中显示";
 "general.spotlight" = "隐藏后可从 Spotlight 打开设置。";
@@ -157,6 +156,7 @@
 "menu.cut" = "剪切";
 "menu.edit" = "编辑";
 "menu.enable" = "启用";
+"menu.enableWithAccess" = "授权并启用…";
 "menu.hide" = "隐藏 ScreenBridge";
 "menu.minimize" = "最小化";
 "menu.paste" = "粘贴";
@@ -220,11 +220,10 @@
 "snap.limit" = "到边界了";
 "snap.right" = "右边对齐";
 "snap.top" = "顶边对齐";
-"status.access" = "请授权辅助功能，授权后自动启用。";
+"status.access" = "请在系统设置中允许控制指针，授权后会自动启用。";
 "status.changed" = "显示器配置已变化，当前排列无法保护。排列可用后会自动继续。";
 "status.corners" = "触发角保护已启用 · 跨屏位置校正已关闭";
 "status.failed" = "鼠标监听启动失败，请退出应用后重新打开。";
-"status.grantFirst" = "请先授权辅助功能，再点击启用。";
 "status.noDisplays" = "未检测到显示器，显示器恢复后会自动继续。";
 "status.paused" = "已暂停";
 "status.restart" = "鼠标监听未能恢复，请重新启用。";

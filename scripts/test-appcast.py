@@ -2,6 +2,7 @@
 import argparse
 import base64
 import hashlib
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -63,9 +64,11 @@ class Fixture:
         self.sums.write_text(''.join(f'{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n'
                                      for p in (self.archive, self.source)))
 
-    def invoke(self, verify=False, fails=False, key=None):
+    def invoke(self, verify=False, fails=False, key=None, release_json=None):
         env = os.environ.copy()
         mode = ['--verify'] if verify else ['--tool', TOOL]
+        if release_json:
+            mode += ['--release-json', release_json]
         if not verify:
             env['SPARKLE_PRIVATE_KEY'] = self.key if key is None else key
         result = subprocess.run([sys.executable, self.script, '--directory', self.root, *mode],
@@ -109,6 +112,34 @@ class PublicVerificationTests(Fixture, unittest.TestCase):
         self.package()
         self.make_feed()
         self.assertIn('Wrong app', self.invoke(verify=True, fails=True))
+
+    def test_restore_from_single_download_release(self):
+        self.make_feed()
+        signed = self.feed.read_bytes()
+        self.feed.unlink()
+        self.source.unlink()
+        self.sums.unlink()
+        release = self.root / 'release.json'
+        encoded = base64.b64encode(signed).decode()
+        marker = f'<!-- screenbridge-appcast-v1:{encoded} -->'
+        release.write_text(json.dumps(dict(tag_name='v1.2.3', body=f'Download\r\n\r\n{marker}\r\n')))
+        self.invoke(verify=True, release_json=release)
+        self.assertEqual(self.feed.read_bytes(), signed)
+
+        for tag, body in [('v1.2.4', marker), ('v1.2.3', ''), ('v1.2.3', None),
+                          ('v1.2.3', marker + '\n' + marker),
+                          ('v1.2.3', marker.replace(encoded, '!')),
+                          ('v1.2.3', marker.replace(encoded, 'A' * 22000)),
+                          ('v1.2.3', marker.replace(encoded, base64.b64encode(b'!' + signed[1:]).decode()))]:
+            release.write_text(json.dumps(dict(tag_name=tag, body=body)))
+            self.invoke(verify=True, fails=True, release_json=release)
+            self.assertEqual(self.feed.read_bytes(), signed)
+
+        release.write_text(json.dumps(dict(tag_name='v1.2.3', body=marker)))
+        self.archive.write_bytes(b'!' + self.archive.read_bytes()[1:])
+        self.feed.unlink()
+        self.assertIn('Signature does not match', self.invoke(verify=True, fails=True, release_json=release))
+        self.assertFalse(self.feed.exists())
 
 
 class AppcastTests(Fixture, unittest.TestCase):

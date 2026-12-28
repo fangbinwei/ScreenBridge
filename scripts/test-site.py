@@ -84,21 +84,35 @@ class WebsiteTests(unittest.TestCase):
 
     def test_pages(self):
         self.render('--repository', REPO, '--release', 'v' + VERSION, '--base-url', BASE)
-        asset = f'https://github.com/{REPO}/releases/download/v{VERSION}/'
         for lang, other in [('en', 'zh-Hans'), ('zh-Hans', 'en')]:
             page = self.read(lang + '/index.html')
             self.assertNotIn('noindex', page)
             self.assertIn(f'rel="canonical" href="{BASE}{lang}/"', page)
             self.assertIn(f'hreflang="{other}" href="{BASE}{other}/"', page)
             self.assertIn(f'href="../{other}/"', page)
-            for name in (f'ScreenBridge-{VERSION}-universal.zip', f'ScreenBridge-{VERSION}-source.zip', 'SHA256SUMS'):
-                self.assertIn(f'href="{asset}{name}"', page)
             schema = json.loads(page.split('application/ld+json">')[1].split('</script>')[0])
             self.assertEqual(schema['softwareVersion'], VERSION)
         self.assertIn(BASE + 'sitemap.xml', self.read('robots.txt'))
         urls = ElementTree.fromstring(self.read('sitemap.xml'))
         self.assertEqual([row[0].text for row in urls], [BASE + 'en/', BASE + 'zh-Hans/'])
         self.assertFalse(list(self.out.rglob('*.zip')))
+
+    def test_only_the_universal_app_needs_a_release_asset(self):
+        self.render('--repository', REPO, '--release', 'v' + VERSION, '--base-url', BASE)
+        repo = f'https://github.com/{REPO}'
+        app = f'{repo}/releases/download/v{VERSION}/ScreenBridge-{VERSION}-universal.zip'
+        for path in self.out.rglob('*.html'):
+            with self.subTest(page=path.relative_to(self.out)):
+                page = path.read_text(encoding='utf-8')
+                self.assertEqual(page.count('href="' + repo + '/releases/download/'), 1)
+                self.assertIn(f'<a class="btn" href="{app}" download>', page)
+                self.assertIn(f'href="{repo}/releases/tag/v{VERSION}"', page)
+                schema = json.loads(page.split('application/ld+json">')[1].split('</script>')[0])
+                self.assertEqual(schema['downloadUrl'], app)
+                source = page.split('<details id="build">')[1].split('</details>')[0]
+                self.assertIn(f'href="{repo}/archive/refs/tags/v{VERSION}.zip"', source)
+                self.assertNotIn('SHA256SUMS', page)
+                self.assertNotIn('-source.zip', page)
 
     def test_update_feed_only_for_public_releases(self):
         feed = self.out / 'appcast.json'

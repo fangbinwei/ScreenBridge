@@ -13,7 +13,7 @@ runs:
     - name: Test both site languages
       shell: bash
       run: python3 scripts/test-site.py
-    - name: Require the latest published release and both downloads
+    - name: Require the latest release and its universal Mac download
       env:
         GH_TOKEN: ${{ github.token }}
       shell: bash
@@ -34,9 +34,7 @@ runs:
         echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
         jq -e --arg version "${tag#v}" '
           .draft == false and .prerelease == false and
-          ([.assets[] | select(.state == "uploaded" and .size > 0) | .name] |
-            contains(["ScreenBridge-\($version)-universal.zip", "ScreenBridge-\($version)-source.zip", "SHA256SUMS"]) and
-            ($version == "0.5.0" or contains(["appcast.xml"])))
+          any(.assets[]; .state == "uploaded" and .size > 0 and .name == "ScreenBridge-\($version)-universal.zip")
         ' "$RUNNER_TEMP/release.json"
     - name: Render only the static pages
       shell: bash
@@ -61,9 +59,16 @@ runs:
       run: |
         update="$RUNNER_TEMP/update"
         mkdir -p "$update"
-        gh release download "$RELEASE_TAG" --dir "$update" -p appcast.xml \
-          -p "ScreenBridge-${RELEASE_TAG#v}-universal.zip"
-        python3 scripts/sign-appcast.py --verify --directory "$update"
+        gh release download "$RELEASE_TAG" --dir "$update" -p "ScreenBridge-${RELEASE_TAG#v}-universal.zip"
+        # Older releases published the signed feed as a separate attachment.
+        args=(--verify --directory "$update")
+        case "$RELEASE_TAG" in
+          v0.6.0|v0.6.1|v0.6.2)
+            gh release download "$RELEASE_TAG" --dir "$update" -p appcast.xml ;;
+          *)
+            args+=(--release-json "$RUNNER_TEMP/release.json") ;;
+        esac
+        python3 scripts/sign-appcast.py "${args[@]}"
         cp "$update/appcast.xml" dist/pages/
     - name: Install Wrangler
       shell: bash

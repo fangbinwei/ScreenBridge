@@ -40,7 +40,7 @@
   "installAccess": "打开应用并允许辅助功能访问。从 v0.6.1 或更早版本升级时，可能需要重新授权。若开关已打开仍提示授权，退出应用，移除旧的授权条目，再添加并允许新版本。",
   "app": "下载 ScreenBridge",
   "signing": "从 v0.6.2 起，正式版使用固定的自签名证书，未经 Apple 公证。macOS 可能会阻止首次打开。请确认来源可信后再使用。",
-  "installHelp": "把 ScreenBridge.app 拖到「应用程序」并打开。在「通用」里点「打开系统设置」，在「隐私与安全性 → 辅助功能」中允许 ScreenBridge 移动指针，再回到「通用」启用它。",
+  "installHelp": "把 ScreenBridge.app 拖入「应用程序」并打开。按「通用」里的提示前往系统设置，允许 ScreenBridge 控制指针。",
   "build": "从源码构建",
   "source": "下载源码",
   "rightLevel": "右屏，指针沿直线移动",
@@ -54,8 +54,8 @@
   "approach": "鼠标正移向主屏右上角…",
   "slips": "指针经过右上角，滑进了旁边的屏幕。",
   "instructions": "安装说明",
-  "platform": "macOS 13 及以上版本 · 支持 Apple 芯片和 Intel Mac",
+  "platform": "macOS 13+ · Apple 芯片和 Intel Mac 共用一个安装包",
   "viewSource": "在 GitHub 查看源码",
-  "notes": "更新日志",
+  "notes": "在 GitHub 查看更新说明",
   "privacy": "跨屏校正离线可用，不记录按键或指针轨迹。应用只在检查或下载更新时联网，安装前会请你确认。"
 }

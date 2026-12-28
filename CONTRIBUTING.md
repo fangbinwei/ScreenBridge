@@ -22,14 +22,19 @@ For [display arrangement](docs/display-arrangement.md) tests, build synthetic fi
 
 编写[屏幕排列](docs/display-arrangement.md)测试时，请使用合成样本。显示器原始 EDID 可能在多个字段中包含序列号。暂存改动后，提交前请运行 `python3 scripts/check-privacy.py` 检查待提交的文件。
 
-Select full Xcode for XCTest. These macOS checks leave the real pointer and display arrangement alone. 运行 XCTest 需要完整的 Xcode。以下检查不会移动桌面指针或修改系统排列。
+### Local checks · 本地预检
+
+On macOS, select full Xcode and install Homebrew’s `openssl@3`. Run the following command during development, even with uncommitted changes. It checks the Git index for private data, tests the website and release workflows, then runs pointer mapping, app and Sparkle tests. It leaves your pointer and display arrangement alone.
+
+在 Mac 上选用完整的 Xcode，并用 Homebrew 安装 `openssl@3`。开发期间可随时运行下列命令，无需先提交。它会检查 Git 暂存区中的隐私信息，测试官网、发布流程、指针映射、应用和 Sparkle 更新功能，不会移动指针或改变屏幕排列。
 
 ```sh
-swift run MappingChecks
-swift test
-python3 scripts/check-crossing.py
-python3 scripts/test-site.py
+bash scripts/preflight.sh
 ```
+
+For a release rehearsal, commit your changes and run `bash scripts/preflight.sh --release` from a clean checkout. A temporary clone runs the same checks, builds both universal apps, tests installation and rollback in isolation, and exercises packaging and signing with disposable credentials. The clone is removed on exit. Neither mode replaces your installed app, creates tags or publishes anything.
+
+发布前，提交改动后在干净的工作区运行 `bash scripts/preflight.sh --release`。临时副本会运行上述检查，构建正式版和开发版的通用安装包，在隔离目录测试安装和回滚，并用一次性凭据演练打包和签名。脚本退出后自动清理临时副本。两种模式都不会替换已安装的应用、创建标签或发布内容。
 
 Use in-memory `AppPreferences()` and a temporary folder for `DiagnosticLog` in tests. Leave installed settings and logs untouched.
 

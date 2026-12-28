@@ -88,6 +88,7 @@ dialog ol{margin:16px 0 0;padding-left:1.4em;font-size:15px}
 dialog li+li{margin-top:7px}
 dialog li::marker{color:var(--blue);font-weight:700}
 dialog small{display:block;margin-top:10px;color:var(--soft)}
+dialog h2+small{text-wrap:balance}
 dialog a:not(.btn),footer button{text-decoration:underline;text-underline-offset:4px}
 footer .repo{margin-left:clamp(12px,3vw,35px)}
 footer button{margin-left:auto;margin-right:clamp(12px,3vw,35px)}
@@ -424,7 +425,7 @@ footer .brand svg{width:32px;height:32px}
 <small>{{platform}}</small>
 <!--if app--><a class="btn" href="{{appUrl}}" download>{{app}} · {{version}}</a>
 <small>{{signing}}</small><!--end-->
-<!--if release--><small><a href="{{notesUrl}}">{{notes}}</a> · <a href="{{checksumsUrl}}">SHA-256</a></small><!--end-->
+<!--if release--><small><a href="{{notesUrl}}">{{notes}}</a></small><!--end-->
 <!--if sourceOnly--><a class="btn" href="{{repository}}">{{viewSource}}</a><!--end-->
 <p id="install-brief">{{installHelp}}</p>
 <!--if publicRelease--><ol id="install-steps" hidden>

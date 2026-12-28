@@ -43,7 +43,7 @@ Starting with v0.6.2, official releases use ScreenBridge’s own long-term, self
 
 ## Troubleshooting
 
-- **Already allowed, but still prompted after an update?** Choose **Open System Settings** in General. Locate the app in Finder first (use **Show in Finder** if available), then quit ScreenBridge. In the list of allowed apps, select only its old entry and click **−**. Click **+**, choose the same copy in Applications, allow access and reopen it. Check **Enable ScreenBridge** in General.
+- **Already allowed, but still prompted after an update?** Choose **Open System Settings** in General. If you see **Already granted access?**, expand it and choose **Show in Finder**. Once you have located the app, quit ScreenBridge. In the list of allowed apps, select only its old entry and click **−**. Click **+**, choose the same copy in Applications, allow access and reopen it. Check **Enable ScreenBridge** in General.
 - **Missing menu bar icon?** Closing Settings leaves the app running. If you hid its icon, open ScreenBridge from Spotlight. The app doesn’t add itself to your login items.
 - **Paused after reconnecting a display?** ScreenBridge resumes when the layout is usable again. If you paused it yourself, turn it back on manually.
 - **How do I change languages?** ScreenBridge follows your Mac’s preferred languages. Choose English or Simplified Chinese in **System Settings → General → Language & Region → Applications** and reopen the app.

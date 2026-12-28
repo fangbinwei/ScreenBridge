@@ -12,8 +12,8 @@
 
 需要 **macOS 13 或更高版本**，支持 Apple 芯片和 Intel Mac。
 
-1. 下载文件名以 `-universal.zip` 结尾的安装包，解压后把 `ScreenBridge.app` 拖到「应用程序」。
-2. 打开应用，按提示授予「辅助功能」权限，允许它移动指针。
+1. 下载 Mac 版安装包，解压后把 `ScreenBridge.app` 拖到「应用程序」。旧版发布页请选择以 `-universal.zip` 结尾的文件。
+2. 打开 ScreenBridge，在「通用」里点「打开系统设置…」，允许 ScreenBridge 控制指针。
 3. 确认「通用」里的「启用 ScreenBridge」已打开，试着把鼠标滑到另一块屏幕。
 
 > 从 v0.6.2 起，正式版使用固定的自签名证书，未经 Apple 公证。如果 macOS 阻止首次打开，请先阅读 [Apple 的安全说明](https://support.apple.com/zh-cn/102445)，确认来源可信后再使用。

@@ -38,10 +38,9 @@ def render(template, lang, messages, root, base, repository, tag, downloads, ver
                 languageUrl=root + other + ('/' if base else '/index.html'),
                 version=version, repository=repository)
     if tag:
-        assets = f'{repository}/releases/download/{tag}/'
-        data.update(appUrl=assets + f'ScreenBridge-{version}-universal.zip',
-                    sourceUrl=assets + f'ScreenBridge-{version}-source.zip',
-                    notesUrl=f'{repository}/releases/tag/{tag}', checksumsUrl=assets + 'SHA256SUMS')
+        data.update(appUrl=f'{repository}/releases/download/{tag}/ScreenBridge-{version}-universal.zip',
+                    sourceUrl=f'{repository}/archive/refs/tags/{tag}.zip',
+                    notesUrl=f'{repository}/releases/tag/{tag}')
     elif downloads:
         data.update(appUrl=root + 'ScreenBridge.zip', sourceUrl=root + 'ScreenBridge-source.zip')
     else:
@@ -120,7 +119,7 @@ def main():
         parser.error('--release requires --repository and the tag matching VERSION')
     template = (SITE / 'template.html').read_text(encoding='utf-8')
     generated = {'lang', 'other', 'root', 'language', 'metadata', 'languageUrl', 'repository',
-                 'version', 'sourceUrl', 'appUrl', 'notesUrl', 'checksumsUrl'}
+                 'version', 'sourceUrl', 'appUrl', 'notesUrl'}
     required = {key for _, key in TOKEN.findall(template)} - generated
     catalogs = {lang: read_messages(lang, required | {'instructions'}) for lang in LANGUAGES}
     if args.downloads:
