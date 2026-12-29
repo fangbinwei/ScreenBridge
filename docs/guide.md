@@ -36,6 +36,8 @@ Choose an action for a corner of the main display in **Hot Corners**, then slide
 
 Choose **Check for Updates** in the menu bar or **General**. Automatic checks are off by default. If enabled, ScreenBridge checks daily while running and shows a dot by its menu bar icon when an update is available.
 
+Starting with v0.6.5, if a manual check fails, General shows the reason. ScreenBridge may then check GitHub once for a newer stable release. If you’re offline, the proxy asks for authentication or you cancel, it skips this step. A GitHub result only links to the release page. It won’t replace a saved version or enable in-app installation. To install in the app, check again when the website is available.
+
 - **Upgrading from v0.5.0?** This version can only notify you. Choose **View on GitHub**, download and unzip the `-universal.zip` file, quit ScreenBridge and replace the copy in Applications.
 - **In v0.6.0 or later**, open **General → Review Update…** when a newer version is available. Confirm in the Sparkle dialog to download and install it. Checking for updates alone never downloads or installs the app. You can still use **View on GitHub** to update manually.
 
@@ -56,7 +58,7 @@ Debug Mode is off by default in v0.6.0 and later, including ScreenBridge Dev. Th
 2. Reproduce the issue. For pointer issues, make sure **Enable ScreenBridge** is on. The menu bar icon shows **REC** while recording. Pausing tracking or closing Settings leaves the recording open.
 3. Click **Stop and Save** or choose **Stop Debugging and Save Log** from the menu bar. Finder selects `last-session.json`.
 
-To troubleshoot an update check, start recording **before** clicking **Check for Updates** and wait for the result before saving. If a manual check fails, the summary includes only its latest failure category in `lastManualUpdateFailure`. URLs, proxy settings and raw errors are excluded. Automatic checks and cancellations leave this field unchanged.
+To troubleshoot an update check, start recording **before** clicking **Check for Updates** and wait for the result before saving. In v0.6.5 and later, `lastManualUpdateFailure` records only the most recent manual website check failure category, even when GitHub returns a result. URLs, proxy settings and raw errors are excluded. Automatic checks and cancellations leave this field unchanged.
 
 Quitting normally during a recording also saves it. Each save replaces the previous summary. It includes macOS and app versions, recording times, Accessibility and tracking status, display counts, crossing settings, event counts, timing and errors. ScreenBridge never uploads the log. Review it before sharing it in a [bug report](../CONTRIBUTING.md).
 
@@ -86,7 +88,7 @@ Clearing the release app’s data also removes the Sparkle update cache in `~/Li
 
 Pointer alignment and hot corners work offline. Even in Debug Mode, ScreenBridge doesn’t record keystrokes, pointer paths or screen contents.
 
-Update checks fetch [appcast.json](https://screenbridge.nicelittle.app/appcast.json) and compare versions on your Mac. The request doesn’t include your installed version, display layout, preferences or diagnostics. In v0.6.0 or later, clicking **Review Update…** asks Sparkle to verify the signed `appcast.xml` from the same site. If you confirm, Sparkle downloads the universal ZIP from GitHub Releases and verifies its signature before unpacking it.
+Update checks fetch [appcast.json](https://screenbridge.nicelittle.app/appcast.json) and compare versions on your Mac. Automatic checks contact only the website. Starting with v0.6.5, a failed manual check may also request `api.github.com/repos/fangbinwei/ScreenBridge/releases/latest` without signing in. Neither request includes your installed version, display layout, preferences or diagnostics. In v0.6.0 or later, clicking **Review Update…** asks Sparkle to verify the signed `appcast.xml` from the same site. If you confirm, Sparkle downloads the universal ZIP from GitHub Releases and verifies its signature before unpacking it.
 
 The website uses [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/) for aggregate page views and referrals. Selecting the app download shows the installation guide and links directly to GitHub Releases. The app doesn’t report installations or launches.
 

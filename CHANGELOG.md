@@ -2,6 +2,15 @@
 
 [English README](README.md) · [中文说明](README.zh-CN.md)
 
+## 0.6.5 (48) · Update checks and diagnostics · 更新检查与诊断
+
+- When a manual update check fails, General explains why. If GitHub lists a newer stable version, you may also see a link to its release notes. In-app installation still requires the signed update feed.
+- 手动检查更新失败时，「通用」会显示具体原因。如果在 GitHub 查到更新的正式版，还会提供发布页链接。应用内安装仍需通过官网的签名验证。
+- Start a diagnostic recording before checking for updates to save the website failure category locally. The summary leaves out URLs, proxy settings and raw error messages.
+- 先开始采集，再手动检查更新，就能在本地诊断摘要中看到官网检查失败的类别。摘要不包含网址、代理设置或原始报错。
+- You can check again after cancelling a request. Automatic retries stay scheduled if your Mac’s clock moves back during a check.
+- 取消检查后可立即重试。检查期间即使系统时间回拨，开启自动检查后仍会按计划重试。
+
 ## 0.6.4 (47) · A steadier Settings window · 设置窗口不再跳动
 
 - Settings stays the same size and in the same place when you switch tabs or expand Display Sizes. On smaller screens, scroll within each tab.

@@ -45,6 +45,10 @@ Use a higher stable `X.Y.Z` for every published fix. The app compares those thre
 
 每次发布修复都要提高正式版本号 `X.Y.Z`。应用比较这三个数字，只改构建号不会触发提醒。只有同时提供匹配的 `--release` 和 `--base-url` 才生成 `appcast.json`。应用从官网根目录直接读取版本文件，不跟随重定向。文件只提供版本号。构建时写入的仓库名（CI 使用 `GITHUB_REPOSITORY`，本地默认为 `fangbinwei/ScreenBridge`）必须与 `UpdateChecker.swift` 中的仓库一致，应用才会检查更新。分发自己的分支时，请同时修改该文件内的版本文件地址与仓库名，本地构建也需设置 `GITHUB_REPOSITORY`。Pages 上传前会核对两项配置，上传后会检查官网是否直接返回 HTTP 200 和本次生成的版本文件。上线后检查失败不会自动回退部署。
 
+In v0.6.5 and later, a failed manual check can make one anonymous GitHub latest-release request, except when offline, cancelled or prompted for proxy authentication. Automatic checks use the website alone. Test the fallback with fixtures. A newer stable GitHub tag may show a link but must never change the saved version, badge, skipped version or Sparkle input. A successful website response, even a stale one, skips GitHub.
+
+从 v0.6.5 起，手动检查失败后可匿名查询一次 GitHub 最新正式版。断网、取消或代理要求身份验证时跳过。自动检查只访问官网。用模拟响应验收备用查询，确认新的正式版标签只提供链接，不改变缓存、菜单提醒、已跳过版本或传给 Sparkle 的版本。官网正常返回版本号时，即使内容滞后，也不会查询 GitHub。
+
 ### Signed updates · 更新签名
 
 Local signature tests use Homebrew’s `openssl@3` on macOS. Pages verification runs with OpenSSL 3 on Ubuntu. Run `python3 scripts/test-appcast.py --verify-only` to test the verifier without Sparkle.
@@ -134,9 +138,9 @@ python3 scripts/render-site.py --repository fangbinwei/ScreenBridge \
   --base-url https://screenbridge.nicelittle.app/ --release "v$(head -1 VERSION)" --output dist/pages
 ```
 
-Verify the language and canonical links, the universal ZIP, the source link and both feeds after deployment. Compare the live feed with the generated one using `curl -fsS -A ScreenBridge https://screenbridge.nicelittle.app/appcast.json | cmp - dist/pages/appcast.json`. Check for updates from an older build. If needed, revert the Pages deployment and publish a corrected release with a higher version and build number. Keep previous release assets available.
+Verify the language and canonical links, the universal ZIP, the source link and both feeds after deployment. Compare the live feed with the generated one using `curl -fsS -A ScreenBridge https://screenbridge.nicelittle.app/appcast.json | cmp - dist/pages/appcast.json`. Confirm that the JSON version, signed XML item and latest stable GitHub tag agree. Check for updates from an older build. If needed, revert the Pages deployment and publish a corrected release with a higher version and build number. Keep previous release assets available.
 
-部署后核对规范网址、语言切换、通用安装包、源码链接和两份更新清单。用上面的命令核对线上版本文件，再从旧版应用手动检查更新。如有问题，回退 Pages 部署，使用更高版本号和构建号发布修复版，并保留旧版下载。
+部署后核对规范网址、语言切换、通用安装包、源码链接和两份更新清单。用上面的命令核对线上版本文件，确认 JSON 版本号、签名 XML 中的版本及 GitHub 最新正式版标签一致，再从旧版应用手动检查更新。如有问题，回退 Pages 部署，使用更高版本号和构建号发布修复版，并保留旧版下载。
 
 ## Site metrics · 官网数据
 
