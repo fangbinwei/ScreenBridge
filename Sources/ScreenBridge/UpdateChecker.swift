@@ -102,7 +102,7 @@ enum UpdateFeed {
         switch http.statusCode {
         case 200: break
         case 301, 302, 303, 307, 308: throw CheckFailure.sourceRejected
-        case 401: throw CheckFailure.authenticationRequired
+        case 401, 511: throw CheckFailure.authenticationRequired
         case 407: throw CheckFailure.proxyConnection
         case 429: throw CheckFailure.rateLimit
         case 500...599: throw CheckFailure.server

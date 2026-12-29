@@ -21,13 +21,13 @@ enum CheckFailure: String, Error, Encodable, CaseIterable {
         guard let code = (error as? URLError)?.code else { return .unavailable }
         switch code {
         case .cancelled, .userCancelledAuthentication: return nil
-        case .userAuthenticationRequired: return .authenticationRequired
+        case .userAuthenticationRequired, .clientCertificateRequired, .clientCertificateRejected:
+            return .authenticationRequired
         case .notConnectedToInternet: return .offline
         case .timedOut: return .timeout
         case .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .networkConnectionLost: return .network
         case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
-             .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid,
-             .clientCertificateRejected, .clientCertificateRequired: return .tls
+             .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid: return .tls
         case .dataLengthExceedsMaximum: return .tooLarge
         case .cannotParseResponse: return .invalid
         default: return .unavailable

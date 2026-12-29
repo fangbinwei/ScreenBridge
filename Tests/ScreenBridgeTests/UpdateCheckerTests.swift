@@ -65,6 +65,7 @@ private final class FeedFixture: URLProtocol {
             client?.urlProtocol(self, didFailWithError: error)
             return
         case "auth": status = 401
+        case "networkAuth": status = 511
         case "authRequired": client?.urlProtocol(self, didFailWithError: URLError(.userAuthenticationRequired)); return
         case "authCancelled": client?.urlProtocol(self, didFailWithError: URLError(.userCancelledAuthentication)); return
         case "proxy": status = 407
@@ -407,7 +408,8 @@ final class UpdateCheckerTests: XCTestCase {
         defer { checker.stopForExit() }
 
         for (input, reason): (String, CheckFailure) in [
-            ("auth", .authenticationRequired), ("authRequired", .authenticationRequired), ("proxy", .proxyConnection)
+            ("auth", .authenticationRequired), ("authRequired", .authenticationRequired),
+            ("networkAuth", .authenticationRequired), ("proxy", .proxyConnection)
         ] {
             XCTAssertNotNil(log.begin())
             fixture = input
@@ -424,6 +426,37 @@ final class UpdateCheckerTests: XCTestCase {
         await checker.checkNow()?.value
         XCTAssertEqual(checker.available?.number, "1.10.0")
         XCTAssertFalse(settings.bool(forKey: "updates.retry"))
+    }
+
+    @MainActor func testClientCertificateChallengesDoNotStartGitHub() async throws {
+        let log = recordingLog()
+        for code: URLError.Code in [.clientCertificateRequired, .clientCertificateRejected] {
+            XCTAssertNotNil(log.begin())
+            var calls = 0
+            let checker = UpdateChecker(defaults: AppPreferences(), version: "1.0.0", fallback: {
+                calls += 1
+                return ReleaseVersion("1.2.0")!
+            }, fetch: { throw URLError(code) })
+            await checker.checkNow(recording: log.current)?.value
+            XCTAssertEqual(calls, 0, "Client authentication must not start a second request (\(code.rawValue))")
+            XCTAssertEqual(checker.status, .failed(.authenticationRequired))
+            XCTAssertEqual(try savedReport(log)["lastManualUpdateFailure"] as? String, "authenticationRequired")
+            XCTAssertFalse(checker.busy)
+        }
+    }
+
+    @MainActor func testServerCertificateFailuresRetainManualGitHubHint() async {
+        let version = ReleaseVersion("1.2.0")!
+        for code: URLError.Code in [.serverCertificateHasBadDate, .serverCertificateUntrusted,
+                                     .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid,
+                                     .secureConnectionFailed] {
+            let checker = UpdateChecker(defaults: AppPreferences(), version: "1.0.0", fallback: {
+                version
+            }, fetch: { throw URLError(code) })
+            await checker.checkNow()?.value
+            XCTAssertEqual(checker.status, .gitHubHint(.tls, version), String(code.rawValue))
+            XCTAssertNil(checker.available)
+        }
     }
 
     @MainActor func testNoGitHubQueryForBackgroundSuccessBlockedOrCancelledChecks() async {
