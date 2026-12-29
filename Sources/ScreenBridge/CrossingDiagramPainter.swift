@@ -4,7 +4,7 @@ import BridgeCore
 /// Where the diagram's millimeters fall in the view: to scale, centered, with room for
 /// the names under the displays.
 struct DiagramLayout {
-    static let height: CGFloat = 290
+    static let height: CGFloat = 278
     static let labelSpace: CGFloat = 30
     static let editorHeight: CGFloat = 24
     static let editorWidth: CGFloat = 116
@@ -34,6 +34,50 @@ struct DiagramLayout {
     func rect(_ mm: CGRect) -> CGRect {
         CGRect(origin: point(mm.origin), size: CGSize(width: mm.width * scale, height: mm.height * scale))
     }
+    /// Keep both lines of a display's caption together. The gap between stacked
+    /// displays scales with the picture and is usually too small for a caption.
+    func labelFrames(in picture: CrossingDiagram) -> [String: CGRect] {
+        let canvas = CGRect(origin: .zero, size: size)
+        var occupied = picture.screens.map { rect($0.frame) }
+        var labels: [String: CGRect] = [:]
+        let h = Self.labelSpace
+        for screen in picture.screens {
+            let frame = rect(screen.frame)
+            let width = min(size.width, max(frame.width, 80))
+            let x = min(max(frame.midX - width / 2, 0), size.width - width)
+            // Leave room for the field under a side caption without moving the
+            // caption when the user first reveals that field.
+            let y = min(max(frame.midY - (h + Self.editorHeight) / 2, 0), size.height - h)
+            let side = Self.editorWidth
+            let choices = [
+                CGRect(x: x, y: frame.maxY, width: width, height: h),
+                CGRect(x: x, y: frame.minY - h, width: width, height: h),
+                CGRect(x: frame.maxX + 8, y: y, width: side, height: h),
+                CGRect(x: frame.minX - side - 8, y: y, width: side, height: h)
+            ]
+            func clear(_ box: CGRect) -> Bool {
+                canvas.contains(box) && !occupied.contains { $0.intersects(box) }
+            }
+            guard let box = choices.first(where: clear)
+                    ?? freeStrip(near: frame.midX, y: size.height - h, width: side, height: h, available: clear)
+            else { continue }
+            labels[screen.id] = box
+            occupied.append(box)
+        }
+        return labels
+    }
+    /// In a dense layout, use the closest free space in the bottom strip.
+    private func freeStrip(near x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat,
+                           available: (CGRect) -> Bool) -> CGRect? {
+        var result: CGRect?
+        for left in stride(from: CGFloat.zero, through: size.width - width, by: 4) {
+            let box = CGRect(x: left, y: y, width: width, height: height)
+            if !available(box) { continue }
+            if let current = result, abs(current.midX - x) <= abs(box.midX - x) { continue }
+            result = box
+        }
+        return result
+    }
     /// A field follows the name of its display, including during a drag. If another
     /// display is underneath, try the sides and then the clear strip below the canvas.
     func editorCenters(in picture: CrossingDiagram, for screens: [String]) -> [String: CGPoint] {
@@ -41,19 +85,17 @@ struct DiagramLayout {
         let frames = Dictionary(uniqueKeysWithValues: picture.screens.map { ($0.id, rect($0.frame)) })
         let w = Self.editorWidth, h = Self.editorHeight
         let area = CGRect(x: 0, y: 0, width: size.width, height: size.height + h)
-        var occupied = frames.values.map { frame in
-            let labelAbove = frame.maxY + Self.labelSpace > size.height
-            return CGRect(x: frame.minX, y: labelAbove ? frame.minY - Self.labelSpace : frame.minY,
-                          width: frame.width, height: frame.height + Self.labelSpace)
-                .intersection(CGRect(origin: .zero, size: size))
-        }
+        let labels = labelFrames(in: picture)
+        var occupied = frames.values.map { $0.intersection(CGRect(origin: .zero, size: size)) }
+        occupied.append(contentsOf: labels.values)
         var centers: [String: CGPoint] = [:]
         for id in screens {
             guard let frame = frames[id] else { continue }
-            let x = min(max(frame.midX - w / 2, 0), size.width - w)
+            let anchor = labels[id] ?? frame
+            let x = min(max(anchor.midX - w / 2, 0), size.width - w)
             let y = min(max(frame.midY - h / 2, 0), size.height - h)
             let options = [
-                CGRect(x: x, y: min(frame.maxY + Self.labelSpace, size.height), width: w, height: h),
+                CGRect(x: x, y: min(anchor.maxY, size.height), width: w, height: h),
                 CGRect(x: frame.maxX + 8, y: y, width: w, height: h),
                 CGRect(x: frame.minX - w - 8, y: y, width: w, height: h),
                 CGRect(x: x, y: frame.minY - h - 4, width: w, height: h)
@@ -61,18 +103,8 @@ struct DiagramLayout {
             func available(_ box: CGRect) -> Bool {
                 area.contains(box) && !occupied.contains { $0.intersects(box) }
             }
-            // In a dense layout, use the closest free space in the bottom strip.
-            func freeStrip() -> CGRect? {
-                var result: CGRect?
-                for left in stride(from: CGFloat.zero, through: size.width - w, by: 4) {
-                    let box = CGRect(x: left, y: size.height, width: w, height: h)
-                    if !available(box) { continue }
-                    if let current = result, abs(current.minX - x) <= abs(left - x) { continue }
-                    result = box
-                }
-                return result
-            }
-            let box = options.first(where: available) ?? freeStrip()
+            let box = options.first(where: available)
+                ?? freeStrip(near: anchor.midX, y: size.height, width: w, height: h, available: available)
                 ?? CGRect(x: x, y: size.height, width: w, height: h)
             occupied.append(box)
             centers[id] = CGPoint(x: box.midX, y: box.midY)
@@ -85,6 +117,7 @@ struct DiagramLayout {
 struct DiagramPainter {
     let diagram: CrossingDiagram
     let layout: DiagramLayout
+    let main: String
     /// Display names by id.
     let names: [String: String]
     /// The seam whose row the pointer is over.
@@ -116,37 +149,32 @@ struct DiagramPainter {
         func text(_ string: String, color: Color, size: CGFloat = 10, weight: Font.Weight = .regular) -> Text {
             Text(string).font(.system(size: size, weight: weight)).foregroundColor(color)
         }
-        // Reserve text as we draw. On a small display, a label above the
-        // frame can land exactly where a short seam puts a guide number.
-        var occupied: [CGRect] = []
+        let labels = layout.labelFrames(in: diagram)
+        var occupied = Array(labels.values)
         func clear(_ box: CGRect) -> Bool { !occupied.contains { $0.intersects(box) } }
         // Screens.
         for screen in diagram.screens {
             guard let frame = frames[screen.id] else { continue }
-            let shape = Path(roundedRect: frame, cornerRadius: 5)
-            context.fill(shape, with: .color(.primary.opacity(0.06)))
-            // Outlined: its seam's row is pointed at, or it is moving with a dragged display.
-            let moving = arrangement?.branch.contains(screen.id) ?? false
-            context.stroke(shape, with: .color(lit.contains(screen.id) || moving ? .accentColor : .secondary.opacity(0.7)),
-                           lineWidth: lit.contains(screen.id) ? 2.5 : moving ? 2 : 1)
-            // Name and size on two lines, the name shortened to its display's width so
-            // it never runs into the neighbor.
+            let shape = Path(roundedRect: frame, cornerRadius: 8)
+            let emphasis = lit.contains(screen.id) || arrangement?.branch.contains(screen.id) == true
+                || arrangement?.selected == screen.id
+            let tint: Color = screen.id == main ? .blue : .orange
+            context.fill(shape, with: .color(Color(nsColor: .controlBackgroundColor)))
+            context.fill(shape, with: .linearGradient(Gradient(colors: [
+                tint.opacity(emphasis ? 0.21 : 0.12), tint.opacity(0.04)
+            ]), startPoint: frame.origin, endPoint: CGPoint(x: frame.midX, y: frame.maxY)))
+            context.stroke(shape, with: .color(emphasis ? .accentColor : tint.opacity(0.58)),
+                           lineWidth: emphasis ? 2 : 1.25)
+        }
+        for screen in diagram.screens {
+            guard let box = labels[screen.id] else { continue }
             var label = names[screen.id] ?? tr("display.name")
-            let room = max(frame.width + 12, 60)
-            while label.count > 4, context.resolve(text(label, color: .secondary)).measure(in: CGSize(width: 1000, height: 40)).width > room {
+            while label.count > 4, context.resolve(text(label, color: .primary, size: 11, weight: .medium)).measure(in: CGSize(width: 1000, height: 40)).width > box.width {
                 label = String(label.dropLast(2).trimmingCharacters(in: .whitespaces)) + "…"
             }
-            // The preview keeps its original scale. Move both lines together to the
-            // top of the display when dragging its lower edge out of the canvas.
-            let space = DiagramLayout.labelSpace
-            let top = frame.maxY + space <= layout.size.height ? frame.maxY : frame.minY - space
-            let half = min(room / 2, layout.size.width / 2)
-            let x = min(max(frame.midX, half), layout.size.width - half)
-            let y = max(0, min(top, layout.size.height - space))
-            occupied.append(CGRect(x: x - half, y: y, width: 2 * half, height: space))
-            context.draw(text(label, color: .secondary), at: CGPoint(x: x, y: y + 9), anchor: .center)
+            context.draw(text(label, color: .primary, size: 11, weight: .medium), at: CGPoint(x: box.midX, y: box.minY + 9), anchor: .center)
             let size = "\(Int(screen.frame.width.rounded()))×\(Int(screen.frame.height.rounded())) mm"
-            context.draw(text(size, color: .secondary), at: CGPoint(x: x, y: y + 21), anchor: .center)
+            context.draw(text(size, color: .secondary), at: CGPoint(x: box.midX, y: box.minY + 22), anchor: .center)
         }
         let conflicting = Set(diagram.seams.filter(\.conflicting).map(\.id))
         // Guide lines, their connectors across each seam, and how far off level they land.
@@ -170,10 +198,13 @@ struct DiagramPainter {
                 let label = line.vertical ? CGPoint(x: at + 6, y: frame.midY) : CGPoint(x: frame.midX, y: at - 6)
                 // At the limit several guides can share a single pixel. Keep the
                 // lines, but only draw numbers with room to read them.
-                let box = CGRect(x: label.x - 5, y: label.y - 7, width: 10, height: 14)
+                let number = layer.resolve(text("\(line.index + 1)", color: color, weight: .bold))
+                let extent = number.measure(in: layout.size)
+                let box = CGRect(x: label.x - extent.width / 2, y: label.y - extent.height / 2,
+                                 width: extent.width, height: extent.height)
                 guard clear(box) else { continue }
                 occupied.append(box)
-                layer.draw(text("\(line.index + 1)", color: color, weight: .bold), at: label, anchor: .center)
+                layer.draw(number, at: label, anchor: .center)
                 continue
             }
             guard let from = diagram.lines.first(where: {
@@ -249,7 +280,7 @@ struct DiagramPainter {
             // The display the arrow keys move: the ring the demonstration pointer has
             // when the keys are its own.
             if let selected = arrangement.selected, let frame = frames[selected] {
-                context.stroke(Path(roundedRect: frame.insetBy(dx: -3, dy: -3), cornerRadius: 7), with: .color(.accentColor), lineWidth: 2)
+                context.stroke(Path(roundedRect: frame.insetBy(dx: -3, dy: -3), cornerRadius: 11), with: .color(.accentColor), lineWidth: 2)
             }
             for (screen, hint) in arrangement.hints where arrangement.label?.screen != screen { plate(hint, on: screen) }
             if let label = arrangement.label { plate(label.text, on: label.screen) }
@@ -330,8 +361,14 @@ struct DiagramPainter {
         if pointer.hint {
             let hint = context.resolve(text(tr("diagram.drag"), color: .white, weight: .semibold))
             let extent = hint.measure(in: CGSize(width: 200, height: 40))
-            let plate = CGRect(x: here.x + 16, y: here.y + 6, width: extent.width + 10, height: extent.height + 4)
-            context.fill(Path(roundedRect: plate, cornerRadius: 4), with: .color(.accentColor))
+            let width = extent.width + 16
+            // On compact diagrams leave the numbered guides clear, even if
+            // the hint has to sit on the other side of the pointer.
+            let positions = [here.x + 16, here.x - width - 6, frame.midX - width - 8]
+            guard let plate = positions.map({
+                CGRect(x: $0, y: here.y - 5, width: width, height: extent.height + 8)
+            }).first(where: { frame.contains($0) && clear($0) }) else { return }
+            context.fill(Path(roundedRect: plate, cornerRadius: plate.height / 2), with: .color(.accentColor))
             context.draw(hint, at: CGPoint(x: plate.midX, y: plate.midY), anchor: .center)
         }
     }

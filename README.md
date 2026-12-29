@@ -18,7 +18,7 @@ Requires **macOS 13 or later** on Apple silicon or Intel.
 
 > Starting with v0.6.2, ScreenBridge releases use a dedicated, self-signed certificate. Apple hasn’t notarized the app. If macOS blocks it on first launch, [read Apple’s guidance](https://support.apple.com/en-us/102445) and only open a build you trust.
 
-If the pointer still jumps, open **Settings → Displays** and drag the screens to match your desk. Releasing the mouse changes the display arrangement in macOS. Dragging files and windows still works as usual.
+If the pointer still jumps, open **Settings → Displays**. Drag an orange display to match your desk, or click it to [fine-tune its position](docs/guide.md#fine-adjustments). Releasing the mouse changes the display arrangement in macOS. Dragging files and windows still works as usual.
 
 ## Update or uninstall
 

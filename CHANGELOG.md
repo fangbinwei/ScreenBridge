@@ -2,6 +2,15 @@
 
 [English README](README.md) · [中文说明](README.zh-CN.md)
 
+## 0.6.4 (47) · A steadier Settings window · 设置窗口不再跳动
+
+- Settings stays the same size and in the same place when you switch tabs or expand Display Sizes. On smaller screens, scroll within each tab.
+- 切换「通用」「跨屏」「触发角」或展开「屏幕尺寸」时，窗口大小和位置保持不变。小屏幕上可在页面内滚动。
+- The display diagram now uses blue for the main display and orange for its neighbors. Undo, restore, display sizes and the calibration demo are above the diagram.
+- 示意图用蓝色标出主屏，橙色标出邻屏。撤销、恢复排列、屏幕尺寸和校准演示集中在图上方。
+- With stacked displays, names and fine-tuning controls move to the side when space is tight. Guide numbers stay readable in compact layouts.
+- 上下摆放屏幕时，如果两屏之间空间不足，屏幕名称和微调框会移到侧边。小窗口里的校准线编号也更容易看清。
+
 ## 0.6.3 (46) · Easier setup · 简化授权与下载
 
 - If ScreenBridge needs permission to control the pointer, open System Settings directly from General or the menu bar. ScreenBridge starts once you grant access.

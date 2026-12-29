@@ -6,7 +6,7 @@
 
 Move the pointer across the seam. If it goes where you expect, you can close Settings. Test without dragging a file or window, since macOS handles those crossings.
 
-![Display settings for a laptop, a main display and a portrait display.](assets/displays-en.png)
+![The laptop display is orange, to the left of the blue main display. Numbered guides run across both screens.](assets/displays-en.png)
 
 1. Open **Settings → Displays** and drag the arrow to preview a crossing. Choose **Watch Calibration Demo** or **How to Calibrate…** for a walkthrough that leaves your layout unchanged.
 2. Drag a neighboring display in the diagram to match its position on your desk. Move side-by-side displays up or down and stacked displays left or right. Hold Option to skip snapping or press Esc to cancel.
@@ -16,7 +16,7 @@ Move the pointer across the seam. If it goes where you expect, you can close Set
 
 ### Fine adjustments
 
-Select a neighboring display and edit the number below its name. It measures the distance between display centers in millimeters. Zero lines up the centers. Positive values move the display down, or right for stacked displays. Each step moves 1 mm. Repeated steps take effect together after a half-second pause. On macOS 14 or later, use the arrow keys for 1 mm steps or Shift and an arrow for 10 mm.
+Click a neighboring display and edit the number that appears below or beside it. It measures the distance between display centers in millimeters. Zero lines up the centers. Positive values move the display down, or right for stacked displays. Each step moves 1 mm. Repeated steps take effect together after a half-second pause. On macOS 14 or later, use the arrow keys for 1 mm steps or Shift and an arrow for 10 mm.
 
 ### Multiple displays
 

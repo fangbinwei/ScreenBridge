@@ -175,15 +175,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func showSettings() { openSettings(general: false) }
     private func openSettings(general: Bool) {
         if window == nil {
-            // HIG › Settings › macOS: toolbar panes, the title names the pane, the last
-            // pane is restored, minimize and zoom are dimmed, the window fits its pane.
-            window = NSWindow(contentViewController: SettingsTabs(model: model, updates: updates))
-            if AppEdition.isDev { window.subtitle = AppEdition.name }
-            window.styleMask = [.titled, .closable]
-            window.isReleasedWhenClosed = false
+            let tabs = SettingsTabs(model: model, updates: updates)
+            window = tabs.makeWindow(visibleFrame: NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 900, height: 760))
             window.center()
             NotificationCenter.default.addObserver(self, selector: #selector(settingsWillClose(_:)),
                                                     name: NSWindow.willCloseNotification, object: window)
+        } else if !window.isVisible {
+            fitSettingsToScreen()
         }
         // Select the destination before recording visible hints. Checking for
         // updates must not dismiss the introduction on a previously selected tab.
@@ -196,6 +194,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+    }
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        if window?.isVisible == true { fitSettingsToScreen() }
+    }
+    private func fitSettingsToScreen() {
+        guard let screen = window.screen ?? NSScreen.main else { return }
+        SettingsTabs.fit(window, to: screen.visibleFrame)
     }
     @objc private func settingsWillClose(_ notification: Notification) {
         model.showCornerZones = false
@@ -364,20 +369,25 @@ enum TrackingDiagnostic: String {
     }
 }
 
-/// The toolbar tabs in the settings window.
+/// The window owns its size. Each pane scrolls independently inside that frame.
 final class SettingsTabs: NSTabViewController {
     private let model: Model
+    private let navigation = SettingsToolbar()
+
     init(model: Model, updates: UpdateChecker) {
         self.model = model
         super.init(nibName: nil, bundle: nil)
-        tabStyle = .toolbar
+        tabStyle = .unspecified
+        transitionOptions = []
+        canPropagateSelectedChildViewControllerTitle = false
+        title = AppEdition.name
         func pane<Content: View>(_ title: String, _ symbol: String, _ content: Content) -> NSTabViewItem {
             let host = NSHostingController(rootView: content)
-            host.sizingOptions = .preferredContentSize
+            host.sizingOptions = []
             host.title = title
             let item = NSTabViewItem(viewController: host)
             item.label = title
-            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+            navigation.choices.append(.init(title: title, symbol: symbol))
             return item
         }
         let last = model.defaults.integer(forKey: "settingsPane")
@@ -386,10 +396,48 @@ final class SettingsTabs: NSTabViewController {
         addTabViewItem(pane(tr("tab.corners"), "rectangle.dashed", CornersPane(model: model)))
         selectedTabViewItemIndex = tabViewItems.indices.contains(last) ? last : 0
         model.crossingVisible = selectedTabViewItemIndex == 1
+        navigation.selected = selectedTabViewItemIndex
+        navigation.select = { [weak self] index in
+            guard let self, self.selectedTabViewItemIndex != index else { return }
+            self.selectedTabViewItemIndex = index
+        }
     }
+
+    func makeWindow(visibleFrame: NSRect) -> NSWindow {
+        let window = NSWindow(contentViewController: self)
+        window.styleMask = [.titled, .closable]
+        window.isReleasedWhenClosed = false
+        window.title = AppEdition.name
+        let toolbar = NSToolbar(identifier: "ScreenBridge.settings")
+        toolbar.delegate = navigation
+        if #available(macOS 15, *) { toolbar.allowsDisplayModeCustomization = false }
+        toolbar.displayMode = .iconOnly
+        toolbar.centeredItemIdentifier = SettingsToolbar.identifier
+        window.toolbarStyle = .unified
+        window.toolbar = toolbar
+        Self.fit(window, to: visibleFrame)
+        return window
+    }
+
+    /// A retained window may reopen on a different display. Its size depends only
+    /// on that display and the title bar, never on which pane is selected.
+    static func fit(_ window: NSWindow, to visibleFrame: NSRect) {
+        let old = window.frame
+        let titleBarHeight = old.height - window.contentLayoutRect.height
+        let available = visibleFrame.insetBy(dx: 12, dy: 12)
+        guard available.width > 0, available.height > titleBarHeight else { return }
+        let width = min(720, available.width)
+        let height = min(612 + titleBarHeight, available.height)
+        if old.size == NSSize(width: width, height: height), visibleFrame.contains(old) { return }
+        let x = min(max(old.minX, available.minX), available.maxX - width)
+        let y = min(max(old.maxY - height, available.minY), available.maxY - height)
+        window.setFrame(NSRect(x: x, y: y, width: width, height: height), display: window.isVisible)
+    }
+
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
     override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
         super.tabView(tabView, didSelect: tabViewItem)
+        navigation.selected = selectedTabViewItemIndex
         model.crossingVisible = selectedTabViewItemIndex == 1
         model.defaults.set(selectedTabViewItemIndex, forKey: "settingsPane")
         releaseFirstField()
@@ -405,5 +453,100 @@ final class SettingsTabs: NSTabViewController {
     override func viewDidAppear() {
         super.viewDidAppear()
         releaseFirstField()
+    }
+}
+
+/// Separate from NSTabViewController's automatic per-pane toolbar items.
+@MainActor
+private final class SettingsToolbar: NSObject, NSToolbarDelegate {
+    static let identifier = NSToolbarItem.Identifier("ScreenBridge.panes")
+    private weak var selector: NSHostingView<PaneSelector>?
+    var choices: [PaneSelector.Choice] = []
+    var select: (Int) -> Void = { _ in }
+    var selected = 0 {
+        didSet { selector?.rootView.selected = selected }
+    }
+
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.flexibleSpace, Self.identifier]
+    }
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.flexibleSpace, Self.identifier, .flexibleSpace]
+    }
+    @objc private func selectPane(_ sender: NSMenuItem) {
+        select(sender.tag)
+    }
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier identifier: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        guard identifier == Self.identifier else { return nil }
+        let item = NSToolbarItem(itemIdentifier: identifier)
+        item.label = AppEdition.name
+        let control = NSHostingView(rootView: PaneSelector(items: choices, selected: selected, select: select))
+        control.setFrameSize(control.fittingSize)
+        selector = control
+        item.view = control
+        // The whole selector can move into the overflow menu on a narrow screen.
+        let menu = NSMenu(title: item.label)
+        for (index, choice) in choices.enumerated() {
+            let entry = menu.addItem(withTitle: choice.title, action: #selector(selectPane(_:)), keyEquivalent: "")
+            entry.tag = index
+            entry.target = self
+        }
+        let fallback = NSMenuItem(title: item.label, action: nil, keyEquivalent: "")
+        fallback.submenu = menu
+        item.menuFormRepresentation = fallback
+        item.autovalidates = false
+        return item
+    }
+}
+
+/// A single row in the title bar. The tab controller still owns selection,
+/// focus changes, and the lifetime of each pane.
+private struct PaneSelector: View {
+    struct Choice {
+        let title: String
+        let symbol: String
+    }
+    let items: [Choice]
+    var selected: Int
+    let select: (Int) -> Void
+    @State private var hovered: Int?
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items.indices, id: \.self) { index in
+                let active = selected == index
+                Button {
+                    select(index)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: items[index].symbol)
+                            .accessibilityHidden(true)
+                        Text(items[index].title)
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(active ? .accentColor : Color(nsColor: .labelColor).opacity(0.76))
+                    .padding(.horizontal, 14)
+                    .frame(minWidth: 80, minHeight: 30)
+                    .background {
+                        if active {
+                            Capsule().fill(Color(nsColor: .controlBackgroundColor))
+                                .shadow(color: .black.opacity(0.12), radius: 2, y: 1)
+                        } else if hovered == index {
+                            Capsule().fill(Color(nsColor: .labelColor).opacity(0.06))
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .onHover { inside in
+                    if inside { hovered = index } else if hovered == index { hovered = nil }
+                }
+                .accessibilityAddTraits(active ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .fixedSize()
+        .background(Color(nsColor: .labelColor).opacity(0.055), in: Capsule())
     }
 }

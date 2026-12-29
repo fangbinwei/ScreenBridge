@@ -1,11 +1,39 @@
 import SwiftUI
 import BridgeCore
 
-// Settings follow HIG › Patterns › Settings (macOS): toolbar panes (see
-// SettingsWindow), grouped forms, switches for the settings that govern a group,
-// changes applied immediately, nothing critical at the bottom of the window.
+/// Use the same leading edge and hierarchy for controls in all three panes.
+private struct SettingLabel: View {
+    let title: String
+    let detail: String?
+    let icon: String
+    let tint: Color
 
-private let paneWidth: CGFloat = 540
+    init(_ title: String, _ detail: String? = nil, icon: String, tint: Color = .accentColor) {
+        self.title = title
+        self.detail = detail
+        self.icon = icon
+        self.tint = tint
+    }
+
+    var body: some View {
+        HStack(spacing: 11) {
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 30, height: 30)
+                .background(tint.opacity(0.11), in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).fontWeight(.medium)
+                if let detail {
+                    Text(detail).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(.vertical, 1)
+    }
+}
 
 /// General settings for protection, permissions, the menu bar, updates and displays.
 struct GeneralPane: View {
@@ -27,14 +55,6 @@ struct GeneralPane: View {
         }
     }
 
-    private var height: CGFloat {
-        let rows = CGFloat(model.displays.count) * 42
-        let extra: CGFloat = (model.trusted ? 0 : 18) + (updates.available == nil ? 0 : 48)
-            + (model.validation == nil ? 0 : 48)
-            + (model.needsAccessRecovery ? (showsAccessHelp ? 146 : 32) : 0)
-            + (model.rehearsal ? 0 : 136)
-        return min(372 + rows + extra, (NSScreen.main?.visibleFrame.height ?? 900) - 110)
-    }
     private var running: Binding<Bool> {
         Binding(get: { model.enabled || model.waitingForDisplays }, set: { _ in model.toggle() })
     }
@@ -43,8 +63,8 @@ struct GeneralPane: View {
             Section {
                 if model.trusted {
                     Toggle(isOn: running) {
-                        Text(tr("general.enable", AppEdition.name))
-                        Text(model.status)
+                        SettingLabel(tr("general.enable", AppEdition.name), model.status, icon: "power",
+                                     tint: model.enabled ? .green : .secondary)
                     }
                     .toggleStyle(.switch)
                     .disabled(!running.wrappedValue && model.validation != nil)
@@ -54,9 +74,8 @@ struct GeneralPane: View {
                             .buttonStyle(.borderedProminent)
                             .fixedSize()
                     } label: {
-                        Text(tr("general.enable", AppEdition.name))
-                        Text(tr("status.access"))
-                            .fixedSize(horizontal: false, vertical: true)
+                        SettingLabel(tr("general.enable", AppEdition.name), tr("status.access"),
+                                     icon: "hand.raised", tint: .orange)
                     }
                     if model.needsAccessRecovery {
                         DisclosureGroup(tr("general.recoverTitle"), isExpanded: $showsAccessHelp) {
@@ -79,22 +98,14 @@ struct GeneralPane: View {
                 if let error = model.validation {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                 }
-            }
-            Section {
                 Toggle(isOn: $model.showMenuBarIcon) {
-                    Text(tr("general.icon"))
-                    Text(tr("general.spotlight"))
+                    SettingLabel(tr("general.icon"), tr("general.spotlight"), icon: "menubar.rectangle")
                 }.toggleStyle(.switch)
             }
             Section {
                 HStack {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(updates.installed.map { AppEdition.name + " " + $0.number } ?? AppEdition.name)
-                        if let message = updateMessage {
-                            Text(message).font(.callout).foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(minHeight: 34, alignment: .leading)
+                    SettingLabel(updates.installed.map { AppEdition.name + " " + $0.number } ?? AppEdition.name,
+                                 updateMessage, icon: "shippingbox", tint: .indigo)
                     Spacer()
                     Button(tr("updates.check")) { updates.checkNow() }
                         .disabled(!updates.canCheck || updates.busy)
@@ -124,19 +135,20 @@ struct GeneralPane: View {
                     }
                 }
                 Toggle(isOn: Binding(get: { updates.automatic }, set: updates.setAutomatic)) {
-                    Text(tr("updates.automatic"))
-                    Text(tr(model.showMenuBarIcon ? "updates.hint" : "updates.hintHidden"))
+                    SettingLabel(tr("updates.automatic"), tr(model.showMenuBarIcon ? "updates.hint" : "updates.hintHidden"),
+                                 icon: "arrow.triangle.2.circlepath", tint: .indigo)
                 }
                 .toggleStyle(.switch)
                 .disabled(!updates.canCheck || updates.holdsUpdateFiles)
             }
             Section(tr("general.displays")) {
                 ForEach(model.displays) { screen in
-                    Label {
-                        Text(model.displayLabel(screen.id))
-                        Text("\(Int(screen.bounds.width))×\(Int(screen.bounds.height))")
-                    } icon: {
-                        Image(systemName: screen.bounds.height > screen.bounds.width ? "rectangle.portrait" : "display")
+                    LabeledContent {
+                        Text("\(Int(screen.bounds.width)) × \(Int(screen.bounds.height))")
+                            .monospacedDigit().foregroundStyle(.secondary)
+                    } label: {
+                        Label(model.displayLabel(screen.id), systemImage:
+                            screen.bounds.height > screen.bounds.width ? "rectangle.portrait" : "display")
                     }
                 }
             }
@@ -145,7 +157,6 @@ struct GeneralPane: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: paneWidth, height: height)
     }
 }
 
@@ -161,18 +172,10 @@ private struct LocalDataSection: View {
     var body: some View {
         Section {
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    if model.recordingDiagnostics {
-                        Label(tr("debug.active"), systemImage: "record.circle.fill")
-                            .foregroundStyle(.red)
-                    } else {
-                        Text(tr("debug.title"))
-                    }
-                    Text(tr(model.recordingDiagnostics
-                            ? (model.enabled ? "debug.recording" : "debug.paused") : "debug.hint"))
-                        .font(.callout).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                SettingLabel(tr(model.recordingDiagnostics ? "debug.active" : "debug.title"),
+                             tr(model.recordingDiagnostics ? (model.enabled ? "debug.recording" : "debug.paused") : "debug.hint"),
+                             icon: model.recordingDiagnostics ? "record.circle.fill" : "waveform.path.ecg",
+                             tint: model.recordingDiagnostics ? .red : .secondary)
                 Spacer(minLength: 0)
                 Button(tr(model.recordingDiagnostics ? "debug.stop" : "debug.start")) {
                     errorKey = nil
@@ -334,7 +337,7 @@ struct CrossingPane: View {
             }
         }
         // Keep one row per existing short edge throughout a drag. A newly short
-        // edge borrows the instruction line below, so the window never resizes.
+        // edge borrows the instruction line so the diagram stays in place.
         for link in links where link.shortEdge {
             guard let drag = dragsByLink[link.id] else { continue }
             if let plan = model.candidate, plan.drag.link == link.id, !plan.shortEdge {
@@ -390,121 +393,112 @@ struct CrossingPane: View {
         }
         .popover(isPresented: $helpShown, arrowEdge: .bottom) { CalibrationHelp() }
     }
-    /// The window follows the pane: as tall as its rows need, never taller than the screen.
-    private var height: CGFloat {
-        var rows: CGFloat = links.isEmpty ? 390 : 574
-        if !links.isEmpty { rows += DiagramLayout.editorHeight }
-        if links.count > 1 { rows += 16 } // Second line reserved for crossing hints.
-        // The lines above and under the picture.
-        if showsIntroduction { rows += 24 }
-        if model.arrangementNotice != nil { rows += 22 }
-        if model.rehearsal { rows += 22 }
-        rows += CGFloat(links.isEmpty ? (model.displaysMirrored ? 1 : 0) : arrangementNotes.count) * 22
-        let sized = sizeDisplays
-        if !sized.isEmpty { rows += 84 + CGFloat(sized.count) * 48 + (sized.contains(where: unreliable) ? 30 : 0) }
-        return min(rows, (NSScreen.main?.visibleFrame.height ?? 900) - 110)
+    private var instruction: String {
+        if let drag = newShortEdge { return shortEdgeMessage(drag) }
+        if dragsByLink.isEmpty { return tr(model.enabled ? "layout.test" : "layout.paused") }
+        if model.rehearsal { return tr("layout.preview") }
+        if showsIntroduction && model.candidate == nil { return tr("layout.try") + " " + tr("layout.dragHint") }
+        return tr("layout.instructions")
+    }
+
+    private var tools: some View {
+        HStack(spacing: 12) {
+            let adjusting = model.candidate != nil
+            let corrected = model.config.correctCursor
+            let status = adjusting ? "diagram.calibrating" : !model.enabled ? "diagram.paused"
+                : corrected ? "diagram.aligned" : "diagram.unaligned"
+            HStack(spacing: 6) {
+                Circle()
+                    .fill(adjusting ? Color.accentColor : !model.enabled ? .secondary : corrected ? .green : .orange)
+                    .frame(width: 7, height: 7)
+                Text(tr(status)).font(.callout.weight(.medium))
+            }
+            .help(tr(status))
+            Spacer(minLength: 4)
+            Button(action: model.undoArrangement) {
+                Label(tr("layout.undo"), systemImage: "arrow.uturn.backward").labelStyle(.iconOnly)
+                    .frame(width: 22, height: 22).contentShape(Rectangle())
+            }
+            .help(tr("layout.undo"))
+            .disabled(!model.canUndoArrangement || model.arranging)
+            Button {
+                model.beginRestoreConfirmation()
+                restoreAsked = true
+            } label: {
+                Label(tr("layout.restore"), systemImage: "clock.arrow.circlepath").labelStyle(.iconOnly)
+                    .frame(width: 22, height: 22).contentShape(Rectangle())
+            }
+            .help(tr("layout.restore"))
+            .disabled(!model.canRestoreOpeningArrangement || model.arranging)
+            .confirmationDialog(tr("layout.confirm"), isPresented: $restoreAsked) {
+                Button(tr("button.restore")) { model.restoreOpeningArrangement() }
+                Button(tr("button.cancel"), role: .cancel) {}
+            }
+            .onChange(of: restoreAsked) { open in
+                if !open { model.endRestoreConfirmation() }
+            }
+            Divider().frame(height: 14)
+            if let main = model.mainID, !offsetLinks.isEmpty, model.arrangementAvailable {
+                Button(tr("offset.calibrate")) { model.showsOffsetCalibration.toggle() }
+                    .disabled(model.arranging || model.rehearsal || model.candidate != nil)
+                    .popover(isPresented: $model.showsOffsetCalibration) { offsetCalibration(main: main) }
+            }
+            if !model.displays.allSatisfy(needsSizeRow) {
+                Button {
+                    model.sizesRequested.toggle()
+                } label: {
+                    Label(tr(model.sizesRequested ? "size.collapse" : "size.title"), systemImage: "ruler")
+                        .labelStyle(.titleAndIcon)
+                }
+            }
+            calibrationButton
+        }
+        .buttonStyle(.borderless)
+        .lineLimit(1)
+        .padding(.horizontal, 6)
+        .frame(minHeight: 24)
     }
 
     var body: some View {
+        GeometryReader { viewport in
+            // Leave room for the controls on short displays. Below this size the
+            // form scrolls, so the diagram and its drag targets stay usable.
+            content(pictureHeight: max(196, min(DiagramLayout.height, viewport.size.height - 334)))
+        }
+    }
+
+    private func content(pictureHeight: CGFloat) -> some View {
         Form {
             Section {
-                if let main = model.mainID {
-                    // One row: the picture with what belongs to it, no dividers between.
-                    VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !links.isEmpty { tools }
+                    if let main = model.mainID {
                         CrossingDiagramView(diagram: model.router.diagram(from: main), router: model.router, main: main,
-                                            displays: model.displays, corrected: model.config.correctCursor,
-                                            paused: !model.enabled, highlighted: hovered ?? editing,
+                                            displays: model.displays, pictureHeight: pictureHeight, instruction: instruction,
+                                            warning: newShortEdge != nil || (dragsByLink.isEmpty && !model.enabled),
+                                            highlighted: hovered ?? editing,
                                             drags: model.drags, candidate: model.candidate,
                                             previewDiagram: model.previewRouter?.diagram(from: main),
                                             busy: model.arranging, hinting: model.needsArrangementHint,
                                             onPreview: model.preview, onApply: model.apply, onCancel: model.cancelArrangement,
                                             onCommitStep: model.commitPendingStep,
                                             onStep: model.step, position: model.position, editor: positionEditor)
-                        // What the last move came to when not as asked, and what kind of build this is.
                         if let notice = model.arrangementNotice {
-                            Text(notice).font(.caption).foregroundStyle(.orange)
+                            Text(notice).font(.callout).foregroundStyle(.orange)
                         }
                         if model.rehearsal {
-                            Text(tr("layout.rehearsal")).font(.caption).foregroundStyle(.orange)
-                        }
-                        if !links.isEmpty {
-                            ForEach(arrangementNotes, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
-                            if showsIntroduction {
-                                HStack(spacing: 12) {
-                                    Text(tr("layout.try")).fontWeight(.medium)
-                                    calibrationButton.buttonStyle(.link)
-                                }
-                            }
-                            if let drag = newShortEdge {
-                                Text(shortEdgeMessage(drag)).font(.caption).foregroundStyle(.orange)
-                            } else if !dragsByLink.isEmpty {
-                                Text(showsIntroduction && model.candidate == nil ? tr("layout.dragHint")
-                                     : model.rehearsal ? tr("layout.preview")
-                                     : tr("layout.instructions"))
-                                    .font(.caption).foregroundStyle(.secondary)
-                            } else {
-                                Text(model.enabled ? tr("layout.test")
-                                                   : tr("layout.paused"))
-                                    .font(.caption).foregroundStyle(model.enabled ? Color.secondary : Color.orange)
-                            }
+                            Text(tr("layout.rehearsal")).font(.callout).foregroundStyle(.orange)
                         }
                     }
-                }
-                if links.isEmpty {
-                    // One display, or several that share no edge in the system arrangement.
-                    Label(model.displays.count < 2 ? tr("layout.single")
-                            : tr("layout.disjoint"),
-                          systemImage: "display").foregroundStyle(.secondary)
-                    // Two displays mirroring leave one, and nothing above says why.
-                    if model.displaysMirrored {
-                        Text(tr("layout.mirror")).font(.caption).foregroundStyle(.secondary)
-                    }
-                } else {
-                    HStack {
-                        Button(action: model.undoArrangement) {
-                            Label(tr("layout.undo"), systemImage: "arrow.uturn.backward").labelStyle(.iconOnly)
+                    if links.isEmpty {
+                        Label(tr(model.displays.count < 2 ? "layout.single" : "layout.disjoint"),
+                              systemImage: "display").foregroundStyle(.secondary)
+                        if model.displaysMirrored {
+                            Text(tr("layout.mirror")).font(.callout).foregroundStyle(.secondary)
                         }
-                        .help(tr("layout.undo"))
-                        .disabled(!model.canUndoArrangement || model.arranging)
-                        Button {
-                            model.beginRestoreConfirmation()
-                            restoreAsked = true
-                        } label: {
-                            Label(tr("layout.restore"), systemImage: "clock.arrow.circlepath").labelStyle(.iconOnly)
-                        }
-                        .help(tr("layout.restore"))
-                        .disabled(!model.canRestoreOpeningArrangement || model.arranging)
-                        Spacer()
-                        if let main = model.mainID, !offsetLinks.isEmpty, model.arrangementAvailable {
-                            Button(tr("offset.calibrate")) { model.showsOffsetCalibration.toggle() }
-                                .disabled(model.arranging || model.rehearsal || model.candidate != nil)
-                                .popover(isPresented: $model.showsOffsetCalibration) {
-                                    offsetCalibration(main: main)
-                                }
-                        }
-                        if !model.displays.allSatisfy(needsSizeRow) {
-                            Button(tr(model.sizesRequested ? "size.collapse" : "size.title")) {
-                                model.sizesRequested.toggle()
-                            }
-                        }
-                        if !showsIntroduction { calibrationButton }
+                    } else {
+                        ForEach(arrangementNotes, id: \.self) { Text($0).font(.callout).foregroundStyle(.secondary) }
                     }
-                    .confirmationDialog(tr("layout.confirm"), isPresented: $restoreAsked) {
-                        Button(tr("button.restore")) { model.restoreOpeningArrangement() }
-                        Button(tr("button.cancel"), role: .cancel) {}
-                    }
-                    .onChange(of: restoreAsked) { open in
-                        if !open { model.endRestoreConfirmation() }
-                    }
-                    Toggle(isOn: $model.config.correctCursor) {
-                        Text(tr("layout.align"))
-                        Text(tr("layout.alignHint"))
-                    }.toggleStyle(.switch)
-                    Toggle(isOn: $model.config.crossBeyond) {
-                        Text(tr("layout.nearest"))
-                        Text(tr("layout.nearestHint"))
-                    }.toggleStyle(.switch)
-                    Toggle(tr("layout.guides"), isOn: $model.showGuides).toggleStyle(.switch)
                 }
             }
             if !sizeDisplays.isEmpty {
@@ -514,21 +508,31 @@ struct CrossingPane: View {
                             .foregroundStyle(.orange)
                     }
                     ForEach(sizeDisplays) { display in sizeRows(display).disabled(model.arranging) }
-                    Text(tr("size.explain"))
-                        .font(.caption).foregroundStyle(.secondary)
+                    Text(tr("size.explain")).font(.callout).foregroundStyle(.secondary)
                 } header: {
                     Text(tr("size.title"))
                 }
             }
+            if !links.isEmpty {
+                Section {
+                    Toggle(isOn: $model.config.correctCursor) {
+                        SettingLabel(tr("layout.align"), tr("layout.alignHint"), icon: "cursorarrow.rays")
+                    }
+                    Toggle(isOn: $model.config.crossBeyond) {
+                        SettingLabel(tr("layout.nearest"), tr("layout.nearestHint"), icon: "arrow.left.and.right", tint: .teal)
+                    }
+                    Toggle(isOn: $model.showGuides) {
+                        SettingLabel(tr("layout.guides"), icon: "ruler", tint: .orange)
+                    }
+                }
+                .toggleStyle(.switch)
+            }
         }
-        // Leaving the pane ends a request for the size rows (closing the window does too,
-        // in the window's own close handler: the pane outlives its window).
         .onDisappear {
             model.sizesRequested = false
             model.showsOffsetCalibration = false
         }
         .formStyle(.grouped)
-        .frame(width: 720, height: height)
     }
 
     private func offsetCalibration(main: String) -> some View {
@@ -679,7 +683,7 @@ struct CornersPane: View {
                         CornerPicker(model: model, corner: .bottomRight)
                     }
                 }
-                .padding(.vertical, 6)
+                .padding(.vertical, 16)
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(tr("corners.intro"))
@@ -699,11 +703,13 @@ struct CornersPane: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             Section {
-                area(tr("corners.guard"), value: $model.config.corner, range: 0...200, fallback: 48,
+                area(tr("corners.guard"), icon: "shield", tint: .blue, value: $model.config.corner, range: 0...200, fallback: 48,
                      help: tr("corners.guardHelp"))
-                area(tr("corners.trigger"), value: $model.config.trigger, range: 1...48, fallback: 4,
+                area(tr("corners.trigger"), icon: "cursorarrow.click", tint: .orange, value: $model.config.trigger, range: 1...48, fallback: 4,
                      help: tr("corners.triggerHelp"))
-                Toggle(tr("corners.show"), isOn: $model.showCornerZones).toggleStyle(.switch)
+                Toggle(isOn: $model.showCornerZones) {
+                    SettingLabel(tr("corners.show"), icon: "eye", tint: .indigo)
+                }.toggleStyle(.switch)
                 HStack {
                     Spacer()
                     Button(tr("corners.reset")) { model.resetCornerAreas() }
@@ -717,31 +723,61 @@ struct CornersPane: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: paneWidth, height: model.cornerConflicts.isEmpty ? 490 : 580)
+    }
+
+    private func alignment(for corner: ScreenCorner) -> Alignment {
+        switch corner {
+        case .topLeft: .topLeading
+        case .topRight: .topTrailing
+        case .bottomLeft: .bottomLeading
+        case .bottomRight: .bottomTrailing
+        }
     }
 
     private var screen: some View {
-        RoundedRectangle(cornerRadius: 8)
-            .fill(Color.accentColor.opacity(0.18))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.5)))
-            .overlay(Text(tr("corners.main")).font(.caption).foregroundStyle(.secondary))
-            .frame(maxWidth: .infinity, minHeight: 110)
-            .accessibilityHidden(true)
+        ZStack {
+            RoundedRectangle(cornerRadius: 14)
+                .fill(LinearGradient(colors: [.blue.opacity(0.18), .indigo.opacity(0.11)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(.blue.opacity(0.4))
+            VStack(spacing: 5) {
+                Image(systemName: "display").font(.title)
+                Text(tr("corners.main")).font(.callout.weight(.medium))
+            }.foregroundStyle(.secondary)
+            ForEach(ScreenCorner.allCases, id: \.self) { corner in
+                let active = model.cornerSetting(corner).action != 0
+                let color: Color = model.cornerConflicts[corner] != nil ? .orange : active ? .accentColor : .secondary
+                Circle()
+                    .fill(color.opacity(active ? 1 : 0.25))
+                    .frame(width: 8, height: 8)
+                    .padding(4)
+                    .background(color.opacity(active ? 0.15 : 0), in: Circle())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment(for: corner))
+                    .padding(8)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 178)
+        .accessibilityHidden(true)
     }
 
-    private func area(_ title: String, value raw: Binding<Double>, range: ClosedRange<Double>, fallback: Double,
+    private func area(_ title: String, icon: String, tint: Color, value raw: Binding<Double>,
+                      range: ClosedRange<Double>, fallback: Double,
                       help: String) -> some View {
         // A field accepts any number; only a value inside the range is ever stored.
         let value = Binding(get: { raw.wrappedValue },
                             set: { raw.wrappedValue = BridgeConfiguration.clamped($0, to: range, fallback: fallback) })
-        return LabeledContent(title) {
+        return LabeledContent {
             HStack {
                 Slider(value: value, in: range, step: 1) { editing in model.editingCornerZones = editing }
                 TextField(title, value: value, format: .number).labelsHidden()
                     .frame(width: 48).multilineTextAlignment(.trailing)
                 Text("pt").foregroundStyle(.secondary)
             }
-        }.help(help)
+        } label: {
+            SettingLabel(title, icon: icon, tint: tint)
+        }
+        .help(help)
     }
 }
 

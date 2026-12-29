@@ -129,7 +129,7 @@
 "layout.extended" = "The preview extends the shared edge between %1$@ and %2$@.";
 "layout.external" = "Your display arrangement changed in macOS. ScreenBridge kept the new layout.";
 "layout.guides" = "Show alignment guides";
-"layout.instructions" = "Drag to line up matching guides. Release to update the macOS layout. Click a display to enter a position in mm.";
+"layout.instructions" = "Drag a display to match your desk. Release to apply the layout in macOS. Click to fine-tune its position.";
 "layout.invalid" = "Enter the missing or invalid display sizes below before moving a display.";
 "layout.mirror" = "You can’t rearrange displays while mirroring is on.";
 "layout.multiple" = "%1$@ touches several displays. Move it in System Settings → Displays → Arrange.";

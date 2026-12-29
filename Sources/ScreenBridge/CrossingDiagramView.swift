@@ -11,10 +11,9 @@ struct CrossingDiagramView<Editor: View>: View {
     let router: ScreenRouter
     let main: String
     let displays: [Display]
-    let corrected: Bool
-    /// ScreenBridge is paused: the picture previews the settings; the real pointer
-    /// still follows the system arrangement.
-    let paused: Bool
+    let pictureHeight: CGFloat
+    let instruction: String
+    let warning: Bool
     /// The seam whose offset row the pointer is over.
     let highlighted: String?
     /// By display id: how it can be dragged, or why not.
@@ -87,7 +86,7 @@ struct CrossingDiagramView<Editor: View>: View {
     private var pointer: DiagramPointer {
         if let walked, usable(walked) { return walked }
         let bounds = mainScreen?.bounds ?? .zero
-        return DiagramPointer(screen: main, point: CGPoint(x: bounds.minX + 0.5 * max(bounds.width - 1, 0),
+        return DiagramPointer(screen: main, point: CGPoint(x: bounds.minX + 0.58 * max(bounds.width - 1, 0),
                                                            y: bounds.minY + 0.25 * max(bounds.height - 1, 0)))
     }
     private var pointerScreen: CrossingDiagram.Screen? { diagram.screens.first { $0.id == pointer.screen } }
@@ -139,7 +138,7 @@ struct CrossingDiagramView<Editor: View>: View {
                 Canvas { context, size in
                     // The real diagram's layout also while a move is shown.
                     guard let layout = DiagramLayout(diagram, in: size) else { return }
-                    var painter = DiagramPainter(diagram: candidate == nil ? diagram : previewDiagram ?? diagram, layout: layout,
+                    var painter = DiagramPainter(diagram: candidate == nil ? diagram : previewDiagram ?? diagram, layout: layout, main: main,
                                                  names: Dictionary(displays.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first }),
                                                  highlighted: highlighted)
                     if let candidate {
@@ -238,18 +237,19 @@ struct CrossingDiagramView<Editor: View>: View {
                     updateHand()
                 }
             }
-            .frame(height: DiagramLayout.height)
-            .overlay(alignment: .topLeading) {
-                if !diagram.seams.isEmpty {
-                    // While a display is moved the picture and the lines on the screens show
-                    // where rows would continue with correction on, whatever the switches say.
-                    Text(candidate != nil ? tr("diagram.calibrating") : paused ? tr("diagram.paused") : corrected ? tr("diagram.aligned") : tr("diagram.unaligned"))
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 8).padding(.vertical, 3)
-                        .background(Capsule().fill(candidate != nil ? Color.accentColor.opacity(0.3)
-                                                   : paused ? Color.secondary.opacity(0.2)
-                                                   : corrected ? Color.green.opacity(0.2) : Color.orange.opacity(0.2)))
+            .frame(height: pictureHeight)
+            .background {
+                Canvas { context, size in
+                    var grid = Path()
+                    for x in stride(from: 8.0, to: size.width, by: 16) {
+                        for y in stride(from: 8.0, to: size.height, by: 16) {
+                            grid.addEllipse(in: CGRect(x: x, y: y, width: 1.5, height: 1.5))
+                        }
+                    }
+                    context.fill(grid, with: .color(.secondary.opacity(0.16)))
                 }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
             // Switching panes leaves nothing half made: no move, no step waiting to be applied.
             .onDisappear { pinnedEditor = nil; hover = nil; endDrag(); endMove(); selected = nil; show(.none); onCancel() }
@@ -295,7 +295,7 @@ struct CrossingDiagramView<Editor: View>: View {
             .padding(.bottom, diagram.seams.isEmpty ? 0 : DiagramLayout.editorHeight)
             .overlay {
                 GeometryReader { proxy in
-                    if let layout = DiagramLayout(diagram, in: CGSize(width: proxy.size.width, height: DiagramLayout.height)) {
+                    if let layout = DiagramLayout(diagram, in: CGSize(width: proxy.size.width, height: pictureHeight)) {
                         let shown = draggable.filter { revealed.contains($0.link) }
                         // Follow a drag live, but keep step targets at their committed
                         // positions throughout a burst (including keyboard / VoiceOver).
@@ -316,16 +316,17 @@ struct CrossingDiagramView<Editor: View>: View {
                     }
                 }
             }
-            // With multiple seams two different outcomes can appear together.
-            // Reserve the same space even while the pointer has no warning.
+            // Keep the diagram and switches still as the pointer crosses a seam.
             if !diagram.seams.isEmpty {
-                let note = pointerNote
-                Text(note.isEmpty ? " " : note)
-                    .font(.caption).foregroundStyle(.secondary)
-                    .lineLimit(diagram.seams.count > 1 ? 2 : 1, reservesSpace: true)
+                let note = dragging || (walked != nil && (hover != nil || focused)) ? pointerNote : ""
+                Text(note.isEmpty || warning ? instruction : note)
+                    .font(.callout)
+                    .foregroundStyle(warning ? Color.orange : .secondary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2, reservesSpace: true)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityHidden(note.isEmpty)
+                    .frame(maxWidth: .infinity)
+                    .help(instruction)
             }
         }
     }

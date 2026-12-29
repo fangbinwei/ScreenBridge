@@ -24,7 +24,7 @@
 "corners.defaults" = "保护区域 48 pt，触发区域 4 pt";
 "corners.disable" = "要使用 ScreenBridge，请在「系统设置 → 桌面与程序坞 → 触发角」里将对应角落改为「–」。";
 "corners.entry" = "%1$@（%2$@）";
-"corners.guard" = "保护区域：";
+"corners.guard" = "保护区域";
 "corners.guardHelp" = "被邻屏挡住的角，在这段边缘往外推会被挡住，顺着边缘推到角尖。0 = 不加护栏。按住 Shift 可越过，使用 Shift 触发的角落除外。";
 "corners.guarded" = "被邻屏挡住 · 有护栏";
 "corners.handled" = "由 macOS 触发的角落：%1$@。";
@@ -43,7 +43,7 @@
 "corners.summary" = "触发角：%1$@。";
 "corners.system" = "这个角由 macOS 触发「%1$@」。邻屏挡住这个角时，才会使用 ScreenBridge 的设置。";
 "corners.systemLabel" = "%1$@角现由系统触发，系统设置里设的是%2$@";
-"corners.trigger" = "触发区域：";
+"corners.trigger" = "触发区域";
 "corners.triggerHelp" = "指针进入角尖这个范围就执行动作。默认 4，与系统触发角一样大；调大更容易误触。";
 "delta.above" = "高 %1$@ mm";
 "delta.aligned" = "已对齐";
@@ -129,7 +129,7 @@
 "layout.extended" = "预览中，%1$@ 和 %2$@ 相接的边缘已加长。";
 "layout.external" = "检测到新的屏幕排列，已保留系统中的位置。";
 "layout.guides" = "在屏幕上显示对齐线";
-"layout.instructions" = "拖动屏幕，让同号的对齐线连成直线。松手会更改系统排列。点一下屏幕可输入毫米数。";
+"layout.instructions" = "按桌上的位置拖动屏幕，松手后同步到系统。点按屏幕可微调。";
 "layout.invalid" = "部分屏幕尺寸无效，请先在下方填写尺寸再调整位置。";
 "layout.mirror" = "正在镜像显示，摆放功能已停用。";
 "layout.multiple" = "%1$@ 同时挨着几块屏，摆放请在系统设置的「排列」里调整。";
