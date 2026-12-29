@@ -34,7 +34,7 @@ enum UpdateFeed {
     // A fork must set its own release source before enabling update checks.
     static let repository = "fangbinwei/ScreenBridge"
     static let endpoint = URL(string: "https://screenbridge.nicelittle.app/appcast.json")!
-    private static let byteLimit = 4096
+    private static let github = URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
 
     private final class NoRedirect: NSObject, URLSessionTaskDelegate {
         func urlSession(_ session: URLSession, task: URLSessionTask,
@@ -44,21 +44,56 @@ enum UpdateFeed {
         }
     }
 
-    static func fetch() async throws -> ReleaseVersion {
+    private static func makeSession(timeout: TimeInterval, wait: Bool) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
         config.urlCache = nil
-        config.waitsForConnectivity = true
-        config.timeoutIntervalForResource = 15
-        let session = URLSession(configuration: config)
+        config.waitsForConnectivity = wait
+        config.timeoutIntervalForResource = timeout
+        return URLSession(configuration: config)
+    }
+
+    static func fetch() async throws -> ReleaseVersion {
+        let session = makeSession(timeout: 15, wait: true)
         defer { session.invalidateAndCancel() }
         return try await read(from: session)
     }
 
+    static func fetchGitHub() async throws -> ReleaseVersion {
+        let session = makeSession(timeout: 6, wait: false)
+        defer { session.invalidateAndCancel() }
+        return try await readGitHub(from: session)
+    }
+
     static func read(from session: URLSession) async throws -> ReleaseVersion {
+        struct Feed: Decodable { let version: String }
+        let data = try await readData(from: session, endpoint: endpoint, accept: "application/json", byteLimit: 4096)
+        let feed = try JSONDecoder().decode(Feed.self, from: data)
+        guard let version = ReleaseVersion(feed.version) else { throw CheckFailure.invalidVersion }
+        return version
+    }
+
+    /// Only a stable tag is useful here. Ignore asset URLs, descriptions and release links.
+    static func readGitHub(from session: URLSession) async throws -> ReleaseVersion {
+        struct Release: Decodable {
+            let tag_name: String
+            let draft, prerelease: Bool
+        }
+        let data = try await readData(from: session, endpoint: github, accept: "application/vnd.github+json",
+                                      byteLimit: 128 * 1024)
+        let release = try JSONDecoder().decode(Release.self, from: data)
+        guard !release.draft, !release.prerelease, release.tag_name.hasPrefix("v"),
+              let version = ReleaseVersion(String(release.tag_name.dropFirst())) else {
+            throw CheckFailure.invalidVersion
+        }
+        return version
+    }
+
+    private static func readData(from session: URLSession, endpoint: URL, accept: String,
+                                 byteLimit: Int) async throws -> Data {
         var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue(accept, forHTTPHeaderField: "Accept")
         request.setValue("ScreenBridge", forHTTPHeaderField: "User-Agent")
         let (bytes, response) = try await session.bytes(for: request, delegate: NoRedirect())
         guard let http = response as? HTTPURLResponse, http.url == endpoint else {
@@ -78,17 +113,15 @@ enum UpdateFeed {
             guard data.count < byteLimit else { throw CheckFailure.tooLarge }
             data.append(byte)
         }
-        struct Feed: Decodable { let version: String }
-        let feed = try JSONDecoder().decode(Feed.self, from: data)
-        guard let version = ReleaseVersion(feed.version) else { throw CheckFailure.invalidVersion }
-        return version
+        return data
     }
 }
 
 @MainActor
 final class UpdateChecker: ObservableObject {
     enum Status: Equatable {
-        case idle, checking, current, failed(CheckFailure), skipped, installing, staged, installFailed
+        case idle, checking, checkingGitHub, current, failed(CheckFailure), skipped, installing, staged, installFailed
+        case gitHubHint(CheckFailure, ReleaseVersion)
     }
     @Published private(set) var status: Status = .idle {
         didSet {
@@ -110,13 +143,21 @@ final class UpdateChecker: ObservableObject {
     let installed: ReleaseVersion?
     let canCheck: Bool
     private let installer: UpdateInstalling?
-    var supportsInstallation: Bool { canCheck && installer != nil }
+    /// A manual hint has no path to the installer, badge or persistent update preferences.
+    var gitHubHint: ReleaseVersion? {
+        guard case .gitHubHint(_, let version) = status else { return nil }
+        return version
+    }
+    var supportsInstallation: Bool { canCheck && installer != nil && gitHubHint == nil }
     var holdsUpdateFiles: Bool { status == .installing || status == .staged }
-    var busy: Bool { status == .checking || holdsUpdateFiles }
+    private var checking: Bool { status == .checking || status == .checkingGitHub }
+    var busy: Bool { checking || holdsUpdateFiles }
     private let defaults: AppPreferences
     private let fetch: () async throws -> ReleaseVersion
+    private let fallback: (() async throws -> ReleaseVersion)?
     private let now: () -> Date
     private var timer: Timer?
+
     /// Bind a recording to the first manual click, even if it joins a background check.
     private final class Attempt {
         var manual = false
@@ -137,18 +178,21 @@ final class UpdateChecker: ObservableObject {
                   version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
                   repository: Bundle.main.object(forInfoDictionaryKey: "ScreenBridgeRepository") as? String ?? "",
                   development: AppEdition.isDev || rehearsal,
-                  installer: rehearsal ? nil : UpdateInstaller())
+                  installer: rehearsal ? nil : UpdateInstaller(),
+                  fallback: UpdateFeed.fetchGitHub)
     }
 
     init(defaults: AppPreferences, version: String?,
          repository: String = UpdateFeed.repository, development: Bool = false,
          installer: UpdateInstalling? = nil,
+         fallback: (() async throws -> ReleaseVersion)? = nil,
          now: @escaping () -> Date = Date.init,
          fetch: @escaping () async throws -> ReleaseVersion = UpdateFeed.fetch) {
         self.defaults = defaults
         self.installer = installer
         self.now = now
         self.fetch = fetch
+        self.fallback = fallback
         installed = version.flatMap(ReleaseVersion.init)
         canCheck = !development && installed != nil && repository.lowercased() == UpdateFeed.repository.lowercased()
         automatic = canCheck && defaults.bool(forKey: "updates.automatic")
@@ -176,7 +220,7 @@ final class UpdateChecker: ObservableObject {
         request?.task.cancel()
         request = nil
         automatic = false
-        if status == .checking { status = .idle }
+        if checking { status = .idle }
     }
 
     func setAutomatic(_ enabled: Bool) {
@@ -185,6 +229,7 @@ final class UpdateChecker: ObservableObject {
         defaults.set(enabled, forKey: "updates.automatic")
         if enabled {
             if case .failed = status { status = .idle }
+            if gitHubHint != nil { status = .idle }
             restoreNotice()
             checkIfDue()
         } else {
@@ -201,7 +246,7 @@ final class UpdateChecker: ObservableObject {
     }
 
     func skip() {
-        guard let available, !busy else { return }
+        guard let available, !busy, gitHubHint == nil else { return }
         defaults.set(available.number, forKey: "updates.skipped")
         self.available = nil
         status = .skipped
@@ -276,7 +321,7 @@ final class UpdateChecker: ObservableObject {
         // An interrupted or failed check at login should not cost a whole day.
         defaults.set(true, forKey: "updates.retry")
         if automatic { schedule(after: retry) }
-        let task = Task { [weak self, fetch] in
+        let task = Task { [weak self, fetch, fallback] in
             // A cancelled transport may finish after a replacement has already started.
             defer {
                 if let self, self.request?.attempt === attempt {
@@ -285,25 +330,34 @@ final class UpdateChecker: ObservableObject {
                 }
             }
             guard !Task.isCancelled else { return }
-            let result: Result<ReleaseVersion, Error>
-            do { result = .success(try await fetch()) }
-            catch { result = .failure(error) }
-            guard !Task.isCancelled, let self else { return }
-            let manual = attempt.manual
             let latest: ReleaseVersion
-            switch result {
-            case .failure(let error):
-                // Preserve any verified release. Background failures and cancellations stay silent.
-                if manual, let reason = CheckFailure.reason(for: error) {
-                    attempt.recording?.record { $0.lastManualUpdateFailure = reason }
-                    self.status = .failed(reason)
+            do {
+                latest = try await fetch()
+            } catch {
+                guard !Task.isCancelled else { return }
+                guard attempt.manual, let reason = CheckFailure.reason(for: error) else {
+                    self?.status = .idle
+                    return
+                }
+
+                // Keep the website failure and its retry schedule even if GitHub responds.
+                var hint: ReleaseVersion?
+                if let fallback, reason != .offline, reason != .proxyConnection {
+                    self?.status = .checkingGitHub
+                    hint = try? await fallback()
+                }
+                guard !Task.isCancelled, let self else { return }
+                attempt.recording?.record { $0.lastManualUpdateFailure = reason }
+                let previous = self.defaults.string(forKey: "updates.latest").flatMap(ReleaseVersion.init)
+                if let hint, hint > installed, hint >= (previous ?? installed), hint != self.available {
+                    self.status = .gitHubHint(reason, hint)
                 } else {
-                    self.status = .idle
+                    self.status = .failed(reason)
                 }
                 return
-            case .success(let version):
-                latest = version
             }
+            guard !Task.isCancelled, let self else { return }
+            let manual = attempt.manual
             self.defaults.removeObject(forKey: "updates.retry")
             if self.automatic { self.schedule(after: self.day) }
             self.defaults.set(latest.number, forKey: "updates.latest")

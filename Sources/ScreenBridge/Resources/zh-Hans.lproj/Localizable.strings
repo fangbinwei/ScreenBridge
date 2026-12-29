@@ -240,6 +240,10 @@
 "updates.available" = "发现新版本 %1$@";
 "updates.check" = "检查更新";
 "updates.checking" = "正在检查更新…";
+"updates.cachedVersion" = "上次从官网查到的版本是 %1$@。";
+"updates.checkingGitHub" = "官网检查失败，正在查询 GitHub…";
+"updates.gitHubHint" = "在 GitHub 查看新版本 %1$@";
+"updates.gitHubHintDetail" = "如需在应用内安装，请等官网恢复后重新检查。";
 "updates.current" = "已是最新版本。";
 "updates.development" = "此构建版本不支持检查更新。";
 "updates.failure.offline" = "当前没有网络连接。联网后请重试。";

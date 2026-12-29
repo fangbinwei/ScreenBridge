@@ -240,6 +240,10 @@
 "updates.available" = "Version %1$@ available";
 "updates.check" = "Check for Updates";
 "updates.checking" = "Checking for updates…";
+"updates.cachedVersion" = "The last successful website check found version %1$@.";
+"updates.checkingGitHub" = "Couldn’t check the website. Checking GitHub…";
+"updates.gitHubHint" = "View version %1$@ on GitHub";
+"updates.gitHubHintDetail" = "To install in the app, try again when the website is available.";
 "updates.current" = "You’re up to date.";
 "updates.development" = "Update checks aren’t available in this build.";
 "updates.failure.offline" = "You’re offline. Reconnect and try again.";

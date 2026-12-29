@@ -47,7 +47,8 @@ struct GeneralPane: View {
         case .idle: return nil
         case .checking: return tr("updates.checking")
         case .current: return tr("updates.current")
-        case .failed(let cause): return tr(cause.messageKey)
+        case .checkingGitHub: return tr("updates.checkingGitHub")
+        case .failed(let cause), .gitHubHint(let cause, _): return tr(cause.messageKey)
         case .skipped: return tr("updates.skipped")
         case .installing: return tr("updates.installing")
         case .staged: return tr("updates.staged")
@@ -112,7 +113,15 @@ struct GeneralPane: View {
                     }
                     .disabled(!updates.canCheck || updates.busy)
                 }
-                if let version = updates.available {
+                if let hint = updates.gitHubHint {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Link(tr("updates.gitHubHint", hint.number), destination: hint.releaseURL)
+                        if let cached = updates.available {
+                            Text(tr("updates.cachedVersion", cached.number)).font(.callout).foregroundStyle(.secondary)
+                        }
+                        Text(tr("updates.gitHubHintDetail")).font(.callout).foregroundStyle(.secondary)
+                    }
+                } else if let version = updates.available {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
                             Label(tr("updates.available", version.number), systemImage: "arrow.down.circle")
