@@ -212,6 +212,97 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertNil(try savedReport(log)["lastManualUpdateFailure"])
     }
 
+    @MainActor func testCancellingReturnedCheckAllowsManualRetry() async throws {
+        var calls = 0
+        let checker = UpdateChecker(defaults: settings, version: "1.0.0", fetch: {
+            calls += 1
+            return try XCTUnwrap(ReleaseVersion("1.0.0"))
+        })
+        let cancelled = try XCTUnwrap(checker.checkNow())
+        cancelled.cancel()
+        await cancelled.value
+        XCTAssertFalse(checker.busy, "Cancelled check still busy")
+        let retry = try XCTUnwrap(checker.checkNow())
+        XCTAssertNotEqual(cancelled, retry, "Retry reused cancelled task")
+        await retry.value
+        XCTAssertEqual(calls, 1, "Retry must fetch")
+        XCTAssertEqual(checker.status, .current)
+    }
+
+    @MainActor func testCancelledResponseCannotOverwriteReplacement() async throws {
+        let log = recordingLog()
+        XCTAssertNotNil(log.begin())
+        let started = expectation(description: "First transport suspended")
+        var reply: CheckedContinuation<ReleaseVersion, Never>?
+        var calls = 0
+        let checker = UpdateChecker(defaults: settings, version: "1.0.0", fetch: {
+            calls += 1
+            if calls == 1 {
+                return await withCheckedContinuation {
+                    reply = $0
+                    started.fulfill()
+                }
+            }
+            return ReleaseVersion("1.1.0")!
+        })
+        let old = try XCTUnwrap(checker.checkNow(recording: log.current))
+        await fulfillment(of: [started], timeout: 3)
+        old.cancel()
+        let retry = try XCTUnwrap(checker.checkNow())
+        XCTAssertNotEqual(old, retry)
+        reply?.resume(returning: ReleaseVersion("9.9.9")!)
+        await retry.value
+        await old.value
+        XCTAssertFalse(checker.busy)
+        XCTAssertEqual(calls, 2)
+        XCTAssertEqual(checker.available?.number, "1.1.0")
+        XCTAssertEqual(settings.string(forKey: "updates.latest"), "1.1.0")
+        XCTAssertNil(try savedReport(log)["lastManualUpdateFailure"])
+    }
+
+    @MainActor func testCancellationWhileFetchingReleasesManualRecording() async throws {
+        let log = recordingLog()
+        XCTAssertNotNil(log.begin())
+        var cancel: Task<Void, Never>?
+        let checker = UpdateChecker(defaults: settings, version: "1.0.0", fetch: {
+            cancel?.cancel()
+            throw URLError(.timedOut)
+        })
+        cancel = try XCTUnwrap(checker.checkNow(recording: log.current))
+        await cancel?.value
+        XCTAssertFalse(checker.busy)
+        XCTAssertEqual(checker.status, .idle)
+        await checker.checkNow()?.value
+        XCTAssertEqual(checker.status, .failed(.timeout))
+        XCTAssertNil(try savedReport(log)["lastManualUpdateFailure"])
+    }
+
+    @MainActor func testEnableDuringManualFailureAfterClockRollback() async throws {
+        for rollback in [false, true] {
+            var now = Date()
+            var requests = 0
+            let defaults = AppPreferences()
+            let checker = UpdateChecker(defaults: defaults, version: "1.0.0", now: { now }, fetch: {
+                requests += 1
+                throw URLError(.timedOut)
+            })
+            let manual = try XCTUnwrap(checker.checkNow())
+            if rollback { now.addTimeInterval(-1) }
+            checker.setAutomatic(true)
+            await manual.value
+            XCTAssertEqual(requests, 1)
+            XCTAssertTrue(checker.automatic)
+            XCTAssertTrue(defaults.bool(forKey: "updates.retry"))
+            let timer = Mirror(reflecting: checker).children.first { $0.label == "timer" }?.value as? Timer
+            XCTAssertEqual(timer?.isValid, true, "Retry must stay scheduled")
+            if let timer { XCTAssertEqual(timer.fireDate.timeIntervalSinceNow, 3600, accuracy: 3.0) }
+            now.addTimeInterval(rollback ? 3601 : 3600)
+            await checker.checkIfDue()?.value
+            XCTAssertEqual(requests, 2)
+            checker.stopForExit()
+        }
+    }
+
     func testStableVersionGrammarAndOrdering() throws {
         let versions = ["0.0.0", "0.9.9", "0.10.0", "0.10.12", "1.0.0", "10.0.0"]
         let parsed = try versions.map { try XCTUnwrap(ReleaseVersion($0)) }

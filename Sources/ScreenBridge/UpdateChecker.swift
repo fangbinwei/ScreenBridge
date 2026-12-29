@@ -114,12 +114,21 @@ final class UpdateChecker: ObservableObject {
     var holdsUpdateFiles: Bool { status == .installing || status == .staged }
     var busy: Bool { status == .checking || holdsUpdateFiles }
     private let defaults: AppPreferences
-    private weak var manualRecording: DiagnosticLog.Recording?
     private let fetch: () async throws -> ReleaseVersion
     private let now: () -> Date
     private var timer: Timer?
-    private var request: Task<Void, Never>?
-    private var manual = false
+    /// Bind a recording to the first manual click, even if it joins a background check.
+    private final class Attempt {
+        var manual = false
+        weak var recording: DiagnosticLog.Recording?
+
+        func join(_ recording: DiagnosticLog.Recording?) {
+            guard !manual else { return }
+            manual = true
+            self.recording = recording
+        }
+    }
+    private var request: (attempt: Attempt, task: Task<Void, Never>)?
     private let day: TimeInterval = 24 * 60 * 60
     private let retry: TimeInterval = 60 * 60
 
@@ -156,7 +165,7 @@ final class UpdateChecker: ObservableObject {
 
     deinit {
         timer?.invalidate()
-        request?.cancel()
+        request?.task.cancel()
     }
 
     /// Cancel manual checks as well as scheduled checks so a late response cannot
@@ -164,11 +173,10 @@ final class UpdateChecker: ObservableObject {
     func stopForExit() {
         timer?.invalidate()
         timer = nil
-        request?.cancel()
+        request?.task.cancel()
         request = nil
         automatic = false
-        manual = false
-        manualRecording = nil
+        if status == .checking { status = .idle }
     }
 
     func setAutomatic(_ enabled: Bool) {
@@ -183,9 +191,9 @@ final class UpdateChecker: ObservableObject {
             timer?.invalidate()
             timer = nil
             available = nil
-            if !manual {
+            if request?.attempt.manual != true {
                 if request != nil { defaults.removeObject(forKey: "updates.lastAttempt") }
-                request?.cancel()
+                request?.task.cancel()
                 request = nil
                 status = .idle
             }
@@ -254,35 +262,40 @@ final class UpdateChecker: ObservableObject {
 
     private func start(manually: Bool, recording: DiagnosticLog.Recording? = nil) -> Task<Void, Never>? {
         guard !defaults.cleared, canCheck, !holdsUpdateFiles, let installed else { return nil }
-        // A manual click can join a background check. Bind only the recording
-        // active at the first click, never a session started while awaiting a reply.
-        if manually && !manual {
-            manual = true
-            manualRecording = recording
+        if let request, !request.task.isCancelled {
+            if manually { request.attempt.join(recording) }
+            // Automatic checks may have just been enabled during a manual one.
+            // A clock rollback can make it due immediately, with no timer yet.
+            if automatic && timer?.isValid != true { schedule(after: retry) }
+            return request.task
         }
-        if let request { return request }
+        let attempt = Attempt()
+        if manually { attempt.join(recording) }
         status = .checking
         defaults.set(now(), forKey: "updates.lastAttempt")
         // An interrupted or failed check at login should not cost a whole day.
         defaults.set(true, forKey: "updates.retry")
         if automatic { schedule(after: retry) }
-        request = Task { [weak self, fetch] in
+        let task = Task { [weak self, fetch] in
+            // A cancelled transport may finish after a replacement has already started.
+            defer {
+                if let self, self.request?.attempt === attempt {
+                    self.request = nil
+                    if Task.isCancelled { self.status = .idle }
+                }
+            }
             guard !Task.isCancelled else { return }
             let result: Result<ReleaseVersion, Error>
             do { result = .success(try await fetch()) }
             catch { result = .failure(error) }
             guard !Task.isCancelled, let self else { return }
-            let manual = self.manual
-            let recording = self.manualRecording
-            self.request = nil
-            self.manual = false
-            self.manualRecording = nil
+            let manual = attempt.manual
             let latest: ReleaseVersion
             switch result {
             case .failure(let error):
                 // Preserve any verified release. Background failures and cancellations stay silent.
                 if manual, let reason = CheckFailure.reason(for: error) {
-                    recording?.record { $0.lastManualUpdateFailure = reason }
+                    attempt.recording?.record { $0.lastManualUpdateFailure = reason }
                     self.status = .failed(reason)
                 } else {
                     self.status = .idle
@@ -298,6 +311,7 @@ final class UpdateChecker: ObservableObject {
             self.available = latest > installed && (manual || !skipped) ? latest : nil
             self.status = latest <= installed ? .current : (self.available == nil ? .skipped : .idle)
         }
-        return request
+        request = (attempt, task)
+        return task
     }
 }
