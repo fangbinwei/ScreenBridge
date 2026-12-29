@@ -47,7 +47,7 @@ struct GeneralPane: View {
         case .idle: return nil
         case .checking: return tr("updates.checking")
         case .current: return tr("updates.current")
-        case .failed: return tr("updates.failed")
+        case .failed(let cause): return tr(cause.messageKey)
         case .skipped: return tr("updates.skipped")
         case .installing: return tr("updates.installing")
         case .staged: return tr("updates.staged")
@@ -107,8 +107,10 @@ struct GeneralPane: View {
                     SettingLabel(updates.installed.map { AppEdition.name + " " + $0.number } ?? AppEdition.name,
                                  updateMessage, icon: "shippingbox", tint: .indigo)
                     Spacer()
-                    Button(tr("updates.check")) { updates.checkNow() }
-                        .disabled(!updates.canCheck || updates.busy)
+                    Button(tr("updates.check")) {
+                        updates.checkNow(recording: model.diagnosticRecording)
+                    }
+                    .disabled(!updates.canCheck || updates.busy)
                 }
                 if let version = updates.available {
                     HStack {

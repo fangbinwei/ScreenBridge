@@ -61,23 +61,35 @@ enum UpdateFeed {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("ScreenBridge", forHTTPHeaderField: "User-Agent")
         let (bytes, response) = try await session.bytes(for: request, delegate: NoRedirect())
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200, http.url == endpoint,
-              http.expectedContentLength <= byteLimit else { throw URLError(.badServerResponse) }
+        guard let http = response as? HTTPURLResponse, http.url == endpoint else {
+            throw CheckFailure.sourceRejected
+        }
+        switch http.statusCode {
+        case 200: break
+        case 301, 302, 303, 307, 308: throw CheckFailure.sourceRejected
+        case 407: throw CheckFailure.proxyConnection
+        case 429: throw CheckFailure.rateLimit
+        case 500...599: throw CheckFailure.server
+        default: throw CheckFailure.http
+        }
+        guard http.expectedContentLength <= byteLimit else { throw CheckFailure.tooLarge }
         var data = Data()
         for try await byte in bytes {
-            guard data.count < byteLimit else { throw URLError(.dataLengthExceedsMaximum) }
+            guard data.count < byteLimit else { throw CheckFailure.tooLarge }
             data.append(byte)
         }
         struct Feed: Decodable { let version: String }
         let feed = try JSONDecoder().decode(Feed.self, from: data)
-        guard let version = ReleaseVersion(feed.version) else { throw URLError(.cannotParseResponse) }
+        guard let version = ReleaseVersion(feed.version) else { throw CheckFailure.invalidVersion }
         return version
     }
 }
 
 @MainActor
 final class UpdateChecker: ObservableObject {
-    enum Status: Equatable { case idle, checking, current, failed, skipped, installing, staged, installFailed }
+    enum Status: Equatable {
+        case idle, checking, current, failed(CheckFailure), skipped, installing, staged, installFailed
+    }
     @Published private(set) var status: Status = .idle {
         didSet {
             if oldValue == .installing && status != .installing { onInstallerClosed?() }
@@ -102,6 +114,7 @@ final class UpdateChecker: ObservableObject {
     var holdsUpdateFiles: Bool { status == .installing || status == .staged }
     var busy: Bool { status == .checking || holdsUpdateFiles }
     private let defaults: AppPreferences
+    private weak var manualRecording: DiagnosticLog.Recording?
     private let fetch: () async throws -> ReleaseVersion
     private let now: () -> Date
     private var timer: Timer?
@@ -155,6 +168,7 @@ final class UpdateChecker: ObservableObject {
         request = nil
         automatic = false
         manual = false
+        manualRecording = nil
     }
 
     func setAutomatic(_ enabled: Bool) {
@@ -162,7 +176,7 @@ final class UpdateChecker: ObservableObject {
         automatic = enabled
         defaults.set(enabled, forKey: "updates.automatic")
         if enabled {
-            if status == .failed { status = .idle }
+            if case .failed = status { status = .idle }
             restoreNotice()
             checkIfDue()
         } else {
@@ -234,16 +248,19 @@ final class UpdateChecker: ObservableObject {
     }
 
     @discardableResult
-    func checkNow() -> Task<Void, Never>? { start(manually: true) }
+    func checkNow(recording: DiagnosticLog.Recording? = nil) -> Task<Void, Never>? {
+        start(manually: true, recording: recording)
+    }
 
-    private func start(manually: Bool) -> Task<Void, Never>? {
+    private func start(manually: Bool, recording: DiagnosticLog.Recording? = nil) -> Task<Void, Never>? {
         guard !defaults.cleared, canCheck, !holdsUpdateFiles, let installed else { return nil }
-        // A user can ask for results while a background check is in flight.
-        if let request {
-            if manually { manual = true }
-            return request
+        // A manual click can join a background check. Bind only the recording
+        // active at the first click, never a session started while awaiting a reply.
+        if manually && !manual {
+            manual = true
+            manualRecording = recording
         }
-        manual = manually
+        if let request { return request }
         status = .checking
         defaults.set(now(), forKey: "updates.lastAttempt")
         // An interrupted or failed check at login should not cost a whole day.
@@ -251,20 +268,34 @@ final class UpdateChecker: ObservableObject {
         if automatic { schedule(after: retry) }
         request = Task { [weak self, fetch] in
             guard !Task.isCancelled else { return }
-            let latest = try? await fetch()
+            let result: Result<ReleaseVersion, Error>
+            do { result = .success(try await fetch()) }
+            catch { result = .failure(error) }
             guard !Task.isCancelled, let self else { return }
+            let manual = self.manual
+            let recording = self.manualRecording
             self.request = nil
-            defer { self.manual = false }
-            guard let latest else {
-                // Keep any previously verified release visible during an outage.
-                self.status = self.manual ? .failed : .idle
+            self.manual = false
+            self.manualRecording = nil
+            let latest: ReleaseVersion
+            switch result {
+            case .failure(let error):
+                // Preserve any verified release. Background failures and cancellations stay silent.
+                if manual, let reason = CheckFailure.reason(for: error) {
+                    recording?.record { $0.lastManualUpdateFailure = reason }
+                    self.status = .failed(reason)
+                } else {
+                    self.status = .idle
+                }
                 return
+            case .success(let version):
+                latest = version
             }
             self.defaults.removeObject(forKey: "updates.retry")
             if self.automatic { self.schedule(after: self.day) }
             self.defaults.set(latest.number, forKey: "updates.latest")
             let skipped = self.defaults.string(forKey: "updates.skipped") == latest.number
-            self.available = latest > installed && (self.manual || !skipped) ? latest : nil
+            self.available = latest > installed && (manual || !skipped) ? latest : nil
             self.status = latest <= installed ? .current : (self.available == nil ? .skipped : .idle)
         }
         return request

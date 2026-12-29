@@ -18,6 +18,10 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(Set(english.keys), Set(chinese.keys))
         XCTAssertEqual(english["tab.displays"], "Displays")
         XCTAssertEqual(chinese["tab.displays"], "跨屏")
+        for failure in CheckFailure.allCases {
+            XCTAssertNotNil(english[failure.messageKey], failure.rawValue)
+            XCTAssertNotNil(chinese[failure.messageKey], failure.rawValue)
+        }
         for issue in RoutingIssue.allCases {
             XCTAssertNotNil(english["validation." + issue.rawValue])
         }

@@ -55,6 +55,18 @@ private final class FeedFixture: URLProtocol {
         case "limit":
             body += String(repeating: " ", count: 4096 - body.utf8.count)
             headers["Content-Length"] = "4096"
+        case "dns": client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost)); return
+        case "timeout": client?.urlProtocol(self, didFailWithError: URLError(.timedOut)); return
+        case "tls": client?.urlProtocol(self, didFailWithError: URLError(.serverCertificateUntrusted)); return
+        case "cancel": client?.urlProtocol(self, didFailWithError: URLError(.cancelled)); return
+        case "unknown":
+            let error = NSError(domain: "Fixture", code: 404,
+                                userInfo: [NSLocalizedDescriptionKey: CheckFailureCase.untrusted])
+            client?.urlProtocol(self, didFailWithError: error)
+            return
+        case "proxy": status = 407
+        case "rate": status = 429
+        case "access": status = 403
         case "offline": client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return
         default: break
         }
@@ -75,6 +87,129 @@ final class UpdateCheckerTests: XCTestCase {
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
         return try await UpdateFeed.read(from: session)
+    }
+
+    @MainActor func testManualFailureReasonsAndRecovery() async throws {
+        var inputs = CheckFailureCase.cases.map { ($0.feedFixture, $0.reason) }
+        inputs += [("offline", "offline"), ("tls", "tls"), ("access", "http"),
+                   ("redirect", "sourceRejected"), ("wrongHost", "sourceRejected"),
+                   ("huge", "tooLarge"), ("declaredHuge", "tooLarge"),
+                   ("beta", "invalidVersion"), ("empty", "invalid")]
+        XCTAssertEqual(Set(inputs.map { $0.1 }), Set(CheckFailure.allCases.map { $0.rawValue }))
+        for (id, reason) in inputs {
+            let defaults = AppPreferences()
+            defaults.set(true, forKey: "updates.automatic")
+            defaults.set("1.1.0", forKey: "updates.latest")
+            let installer = FakeInstaller()
+            var next = id
+            let checker = UpdateChecker(defaults: defaults, version: "1.0.0", installer: installer, fetch: {
+                try await self.load(next)
+            })
+            await checker.checkNow()?.value
+            XCTAssertEqual(checker.status, .failed(try XCTUnwrap(CheckFailure(rawValue: reason))), id)
+            XCTAssertEqual(checker.menuUpdate?.number, "1.1.0", id)
+            XCTAssertTrue(defaults.bool(forKey: "updates.retry"), id)
+            XCTAssertNil(checker.checkIfDue(), id)
+            next = "limit"
+            let pending = try XCTUnwrap(checker.checkNow())
+            XCTAssertEqual(checker.status, .checking, id)
+            await pending.value
+            XCTAssertEqual(checker.menuUpdate?.number, "1.10.0", id)
+            XCTAssertEqual(checker.status, .idle, id)
+            XCTAssertFalse(defaults.bool(forKey: "updates.retry"), id)
+            XCTAssertTrue(installer.versions.isEmpty, id)
+            checker.stopForExit()
+        }
+    }
+
+    @MainActor func testAutomaticFailureAndCancellationAreSilent() async throws {
+        settings.set(true, forKey: "updates.automatic")
+        settings.set("1.1.0", forKey: "updates.latest")
+        let log = recordingLog()
+        XCTAssertNotNil(log.begin())
+        var next = "maintenance"
+        let checker = UpdateChecker(defaults: settings, version: "1.0.0", fetch: {
+            try await self.load(next)
+        })
+        let automatic = try XCTUnwrap(checker.checkIfDue())
+        await automatic.value
+        XCTAssertEqual(checker.status, .idle)
+        XCTAssertTrue(settings.bool(forKey: "updates.retry"))
+        next = "cancel"
+        let manual = try XCTUnwrap(checker.checkNow(recording: log.current))
+        await manual.value
+        XCTAssertEqual(checker.status, .idle)
+        XCTAssertEqual(checker.menuUpdate?.number, "1.1.0")
+        XCTAssertNil(CheckFailure.reason(for: CancellationError()))
+        XCTAssertNil(try savedReport(log)["lastManualUpdateFailure"])
+        checker.stopForExit()
+    }
+
+    private func recordingLog() -> DiagnosticLog {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+        return DiagnosticLog(folder: root)
+    }
+
+    private func savedReport(_ log: DiagnosticLog) throws -> [String: Any] {
+        let data = try Data(contentsOf: log.finish())
+        let text = String(decoding: data, as: UTF8.self)
+        for marker in ["test-token-493", "synthetic", "host.invalid", "hidden493", "Fixture"] {
+            XCTAssertFalse(text.contains(marker), marker)
+        }
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    @MainActor func testOnlyManualFailureCategoryEntersRecording() async throws {
+        let log = recordingLog()
+        var fixture = "unknown"
+        let checker = UpdateChecker(defaults: settings, version: "1.0.0", fetch: {
+            try await self.load(fixture)
+        })
+        await checker.checkNow(recording: log.current)?.value
+        XCTAssertEqual(checker.status, .failed(.unavailable))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: log.fileURL.path))
+        XCTAssertNotNil(log.begin())
+        XCTAssertNil(try savedReport(log)["lastManualUpdateFailure"])
+
+        XCTAssertNotNil(log.begin())
+        await checker.checkNow(recording: log.current)?.value
+        fixture = "good"
+        await checker.checkNow(recording: log.current)?.value
+        let report = try savedReport(log)
+        XCTAssertEqual(report["lastManualUpdateFailure"] as? String, "unavailable")
+        XCTAssertEqual(report["failureReason"] as? String, "")
+        XCTAssertEqual(report["failed"] as? Bool, false)
+        XCTAssertNotNil(log.begin())
+        XCTAssertNil(try savedReport(log)["lastManualUpdateFailure"])
+    }
+
+    @MainActor func testJoinedCheckStaysWithOriginalRecording() async throws {
+        let log = recordingLog()
+        settings.set(true, forKey: "updates.automatic")
+        let checker = UpdateChecker(defaults: settings, version: "1.0.0", fetch: {
+            throw URLError(.timedOut)
+        })
+        defer { checker.stopForExit() }
+        let background = try XCTUnwrap(checker.checkIfDue())
+        XCTAssertNotNil(log.begin())
+        XCTAssertEqual(checker.checkNow(recording: log.current), background)
+        await background.value
+        XCTAssertEqual(checker.status, .failed(.timeout))
+        XCTAssertEqual(try savedReport(log)["lastManualUpdateFailure"] as? String, "timeout")
+
+        XCTAssertNotNil(log.begin())
+        let pending = try XCTUnwrap(checker.checkNow(recording: log.current))
+        XCTAssertNil(try savedReport(log)["lastManualUpdateFailure"])
+        XCTAssertNotNil(log.begin())
+        XCTAssertEqual(checker.checkNow(recording: log.current), pending)
+        await pending.value
+        XCTAssertNil(try savedReport(log)["lastManualUpdateFailure"])
+
+        let beforeRecording = try XCTUnwrap(checker.checkNow(recording: log.current))
+        XCTAssertNotNil(log.begin())
+        await beforeRecording.value
+        XCTAssertNil(try savedReport(log)["lastManualUpdateFailure"])
     }
 
     func testStableVersionGrammarAndOrdering() throws {
@@ -363,7 +498,7 @@ final class UpdateCheckerTests: XCTestCase {
         let pending = checker.checkNow()
         checker.setAutomatic(false)
         await pending?.value
-        XCTAssertEqual(checker.status, .failed)
+        XCTAssertEqual(checker.status, .failed(.timeout))
         XCTAssertNil(checker.menuUpdate)
         XCTAssertNil(checker.available)
     }

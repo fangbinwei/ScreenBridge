@@ -32,6 +32,7 @@ final class DiagnosticLog {
         var maxCallbackMS = 0.0
         var failed = false
         var failureReason = ""
+        var lastManualUpdateFailure: CheckFailure?
     }
 
     final class Recording {

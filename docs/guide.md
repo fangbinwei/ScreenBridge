@@ -56,6 +56,8 @@ Debug Mode is off by default in v0.6.0 and later, including ScreenBridge Dev. Th
 2. Reproduce the issue. For pointer issues, make sure **Enable ScreenBridge** is on. The menu bar icon shows **REC** while recording. Pausing tracking or closing Settings leaves the recording open.
 3. Click **Stop and Save** or choose **Stop Debugging and Save Log** from the menu bar. Finder selects `last-session.json`.
 
+To troubleshoot an update check, start recording **before** clicking **Check for Updates** and wait for the result before saving. If a manual check fails, the summary includes only its latest failure category in `lastManualUpdateFailure`. URLs, proxy settings and raw errors are excluded. Automatic checks and cancellations leave this field unchanged.
+
 Quitting normally during a recording also saves it. Each save replaces the previous summary. It includes macOS and app versions, recording times, Accessibility and tracking status, display counts, crossing settings, event counts, timing and errors. ScreenBridge never uploads the log. Review it before sharing it in a [bug report](../CONTRIBUTING.md).
 
 ## Uninstall

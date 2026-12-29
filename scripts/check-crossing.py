@@ -96,6 +96,7 @@ def main():
     run([OUT / 'CrossingProbe', '--self-check'])
     compile_base = engine_link_flags()
     compile_tail = ['Sources/ScreenBridge/AppEdition.swift', 'Sources/ScreenBridge/AppPreferences.swift',
+                    'Sources/ScreenBridge/UpdateCheckFailure.swift',
                     'Sources/ScreenBridge/DiagnosticLog.swift', 'Sources/ScreenBridge/Localization.swift',
                     'Sources/ScreenBridge/CornerActions.swift',
                     'Sources/ScreenBridge/HotCornerSupport.swift', 'Tests/LiveChecks/EngineHarness.swift',

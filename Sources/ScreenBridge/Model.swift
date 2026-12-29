@@ -19,6 +19,7 @@ final class Model: ObservableObject {
         didSet { stateChanged?() }
     }
     var diagnosticURL: URL { engine.diagnostics.fileURL }
+    var diagnosticRecording: DiagnosticLog.Recording? { engine.diagnostics.current }
     private let guides = AlignmentGuides()
     /// Alignment lines across all displays, from the main display.
     @Published var showGuides = false { didSet { refreshGuides() } }

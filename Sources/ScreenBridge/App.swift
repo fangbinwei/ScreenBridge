@@ -162,7 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     @objc private func checkUpdates() {
         showUpdates()
-        updates.checkNow()
+        updates.checkNow(recording: model.diagnosticRecording)
     }
     @objc private func showUpdates() {
         if updates.status == .installing {
