@@ -102,6 +102,7 @@ enum UpdateFeed {
         switch http.statusCode {
         case 200: break
         case 301, 302, 303, 307, 308: throw CheckFailure.sourceRejected
+        case 401: throw CheckFailure.authenticationRequired
         case 407: throw CheckFailure.proxyConnection
         case 429: throw CheckFailure.rateLimit
         case 500...599: throw CheckFailure.server
@@ -342,9 +343,19 @@ final class UpdateChecker: ObservableObject {
 
                 // Keep the website failure and its retry schedule even if GitHub responds.
                 var hint: ReleaseVersion?
-                if let fallback, reason != .offline, reason != .proxyConnection {
+                if let fallback, reason.allowsGitHubFallback {
                     self?.status = .checkingGitHub
-                    hint = try? await fallback()
+                    do {
+                        hint = try await fallback()
+                    } catch {
+                        // Cancellation ends the entire check. Other fallback errors
+                        // leave the original website diagnosis intact.
+                        guard !Task.isCancelled else { return }
+                        if CheckFailure.reason(for: error) == nil {
+                            self?.status = .idle
+                            return
+                        }
+                    }
                 }
                 guard !Task.isCancelled, let self else { return }
                 attempt.recording?.record { $0.lastManualUpdateFailure = reason }

@@ -250,6 +250,7 @@
 "updates.failure.network" = "Can’t reach the update server. Check your connection and try again.";
 "updates.failure.timeout" = "The update check timed out. Check your connection and try again.";
 "updates.failure.tls" = "Can’t establish a secure connection. Check your Mac’s date and time.";
+"updates.failure.authenticationRequired" = "The update request requires authentication. Check your network settings and try again.";
 "updates.failure.proxyConnection" = "The proxy requires authentication. Check your proxy settings.";
 "updates.failure.rateLimit" = "Too many update requests. Wait a while and try again.";
 "updates.failure.server" = "The update server is temporarily unavailable. Try again later.";

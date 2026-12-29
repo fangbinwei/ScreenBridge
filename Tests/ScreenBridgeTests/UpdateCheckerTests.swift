@@ -64,6 +64,9 @@ private final class FeedFixture: URLProtocol {
                                 userInfo: [NSLocalizedDescriptionKey: CheckFailureCase.untrusted])
             client?.urlProtocol(self, didFailWithError: error)
             return
+        case "auth": status = 401
+        case "authRequired": client?.urlProtocol(self, didFailWithError: URLError(.userAuthenticationRequired)); return
+        case "authCancelled": client?.urlProtocol(self, didFailWithError: URLError(.userCancelledAuthentication)); return
         case "proxy": status = 407
         case "rate": status = 429
         case "access": status = 403
@@ -92,6 +95,7 @@ final class UpdateCheckerTests: XCTestCase {
     @MainActor func testManualFailureReasonsAndRecovery() async throws {
         var inputs = CheckFailureCase.cases.map { ($0.feedFixture, $0.reason) }
         inputs += [("offline", "offline"), ("tls", "tls"), ("access", "http"),
+                   ("auth", "authenticationRequired"), ("authRequired", "authenticationRequired"),
                    ("redirect", "sourceRejected"), ("wrongHost", "sourceRejected"),
                    ("huge", "tooLarge"), ("declaredHuge", "tooLarge"),
                    ("beta", "invalidVersion"), ("empty", "invalid")]
@@ -376,6 +380,52 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertEqual(installer.versions, ["1.2.0"])
     }
 
+    @MainActor func testWebsiteAuthenticationCancellationIsSilent() async throws {
+        let log = recordingLog()
+        XCTAssertNotNil(log.begin())
+        var calls = 0
+        let checker = UpdateChecker(defaults: settings, version: "1.0.0", fallback: {
+            calls += 1
+            return ReleaseVersion("1.2.0")!
+        }, fetch: { throw URLError(.userCancelledAuthentication) })
+        await checker.checkNow(recording: log.current)?.value
+        XCTAssertEqual(calls, 0, "Cancelling authentication must not start a second request")
+        XCTAssertEqual(checker.status, .idle)
+        XCTAssertNil(try savedReport(log)["lastManualUpdateFailure"])
+        XCTAssertFalse(checker.busy)
+    }
+
+    @MainActor func testAuthenticationStopsFallbackWithoutGuessingProxy() async throws {
+        let log = recordingLog()
+        settings.set(true, forKey: "updates.automatic")
+        settings.set("1.1.0", forKey: "updates.latest")
+        var fixture = "auth"
+        let checker = UpdateChecker(defaults: settings, version: "1.0.0", fallback: {
+            XCTFail("Unexpected fallback during authentication")
+            throw CheckFailure.unavailable
+        }, fetch: { try await self.load(fixture) })
+        defer { checker.stopForExit() }
+
+        for (input, reason): (String, CheckFailure) in [
+            ("auth", .authenticationRequired), ("authRequired", .authenticationRequired), ("proxy", .proxyConnection)
+        ] {
+            XCTAssertNotNil(log.begin())
+            fixture = input
+            await checker.checkNow(recording: log.current)?.value
+            XCTAssertEqual(checker.status, .failed(reason))
+            fixture = "authCancelled"
+            await checker.checkNow(recording: log.current)?.value
+            XCTAssertEqual(checker.status, .idle)
+            XCTAssertEqual(checker.menuUpdate?.number, "1.1.0")
+            XCTAssertTrue(settings.bool(forKey: "updates.retry"))
+            XCTAssertEqual(try savedReport(log)["lastManualUpdateFailure"] as? String, reason.rawValue)
+        }
+        fixture = "good"
+        await checker.checkNow()?.value
+        XCTAssertEqual(checker.available?.number, "1.10.0")
+        XCTAssertFalse(settings.bool(forKey: "updates.retry"))
+    }
+
     @MainActor func testNoGitHubQueryForBackgroundSuccessBlockedOrCancelledChecks() async {
         let forbidden: () async throws -> ReleaseVersion = {
             XCTFail("Unexpected metadata request")
@@ -438,6 +488,44 @@ final class UpdateCheckerTests: XCTestCase {
             XCTAssertNil(checker.available)
         }
         XCTAssertEqual(try savedReport(log)["lastManualUpdateFailure"] as? String, "timeout")
+    }
+
+    @MainActor func testFallbackCancellationPreservesEarlierDiagnostic() async throws {
+        let log = recordingLog()
+        settings.set(true, forKey: "updates.automatic")
+        settings.set("1.1.0", forKey: "updates.latest")
+        var website = CheckFailure.offline
+        var secondary: Error = CancellationError()
+        var requests = 0
+        let checker = UpdateChecker(defaults: settings, version: "1.0.0", fallback: {
+            requests += 1
+            throw secondary
+        }, fetch: { throw website })
+        defer { checker.stopForExit() }
+
+        XCTAssertNotNil(log.begin())
+        await checker.checkNow(recording: log.current)?.value
+        XCTAssertEqual(checker.status, .failed(.offline))
+        website = .timeout
+        for error: Error in [CancellationError(), URLError(.cancelled), URLError(.userCancelledAuthentication)] {
+            secondary = error
+            await checker.checkNow(recording: log.current)?.value
+            XCTAssertEqual(checker.status, .idle)
+            XCTAssertFalse(checker.busy)
+        }
+        XCTAssertEqual(requests, 3)
+        XCTAssertEqual(try savedReport(log)["lastManualUpdateFailure"] as? String, "offline")
+
+        for error: Error in [URLError(.userAuthenticationRequired), CheckFailure.proxyConnection, CheckFailure.server] {
+            XCTAssertNotNil(log.begin())
+            secondary = error
+            await checker.checkNow(recording: log.current)?.value
+            XCTAssertEqual(checker.status, .failed(.timeout))
+            XCTAssertEqual(try savedReport(log)["lastManualUpdateFailure"] as? String, "timeout")
+        }
+        XCTAssertEqual(requests, 6)
+        XCTAssertEqual(checker.menuUpdate?.number, "1.1.0")
+        XCTAssertTrue(settings.bool(forKey: "updates.retry"))
     }
 
     @MainActor func testDelayedGitHubReplyRespectsRecordingAndExit() async throws {

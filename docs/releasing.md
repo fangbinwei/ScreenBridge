@@ -45,9 +45,9 @@ Use a higher stable `X.Y.Z` for every published fix. The app compares those thre
 
 每次发布修复都要提高正式版本号 `X.Y.Z`。应用比较这三个数字，只改构建号不会触发提醒。只有同时提供匹配的 `--release` 和 `--base-url` 才生成 `appcast.json`。应用从官网根目录直接读取版本文件，不跟随重定向。文件只提供版本号。构建时写入的仓库名（CI 使用 `GITHUB_REPOSITORY`，本地默认为 `fangbinwei/ScreenBridge`）必须与 `UpdateChecker.swift` 中的仓库一致，应用才会检查更新。分发自己的分支时，请同时修改该文件内的版本文件地址与仓库名，本地构建也需设置 `GITHUB_REPOSITORY`。Pages 上传前会核对两项配置，上传后会检查官网是否直接返回 HTTP 200 和本次生成的版本文件。上线后检查失败不会自动回退部署。
 
-In v0.6.5 and later, a failed manual check can make one anonymous GitHub latest-release request, except when offline, cancelled or prompted for proxy authentication. Automatic checks use the website alone. Test the fallback with fixtures. A newer stable GitHub tag may show a link but must never change the saved version, badge, skipped version or Sparkle input. A successful website response, even a stale one, skips GitHub.
+In v0.6.5 and later, a failed manual check can make one anonymous GitHub latest-release request, except when offline, cancelled or asked to authenticate. Cancelling authentication ends the check silently. Only HTTP 407 identifies a proxy challenge. Automatic checks use the website alone. Test the fallback with fixtures. A newer stable GitHub tag may show a link but must never change the saved version, badge, skipped version or Sparkle input. A successful website response, even a stale one, skips GitHub.
 
-从 v0.6.5 起，手动检查失败后可匿名查询一次 GitHub 最新正式版。断网、取消或代理要求身份验证时跳过。自动检查只访问官网。用模拟响应验收备用查询，确认新的正式版标签只提供链接，不改变缓存、菜单提醒、已跳过版本或传给 Sparkle 的版本。官网正常返回版本号时，即使内容滞后，也不会查询 GitHub。
+从 v0.6.5 起，手动检查失败后可匿名查询一次 GitHub 最新正式版。断网、取消或需要身份验证时跳过。取消身份验证时静默结束。只有 HTTP 407 会提示代理需要身份验证。自动检查只访问官网。用模拟响应验收备用查询，确认新的正式版标签只提供链接，不改变缓存、菜单提醒、已跳过版本或传给 Sparkle 的版本。官网正常返回版本号时，即使内容滞后，也不会查询 GitHub。
 
 ### Signed updates · 更新签名
 

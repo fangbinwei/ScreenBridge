@@ -36,7 +36,7 @@ Choose an action for a corner of the main display in **Hot Corners**, then slide
 
 Choose **Check for Updates** in the menu bar or **General**. Automatic checks are off by default. If enabled, ScreenBridge checks daily while running and shows a dot by its menu bar icon when an update is available.
 
-Starting with v0.6.5, if a manual check fails, General shows the reason. ScreenBridge may then check GitHub once for a newer stable release. If you’re offline, the proxy asks for authentication or you cancel, it skips this step. A GitHub result only links to the release page. It won’t replace a saved version or enable in-app installation. To install in the app, check again when the website is available.
+Starting with v0.6.5, if a manual check fails, General shows the reason. ScreenBridge may then check GitHub once for a newer stable release. It skips this step if you’re offline, authentication is required or you cancel the check. Cancelling authentication ends the check without logging a failure. A GitHub result only links to the release page. It won’t replace a saved version or enable in-app installation. To install in the app, check again when the website is available.
 
 - **Upgrading from v0.5.0?** This version can only notify you. Choose **View on GitHub**, download and unzip the `-universal.zip` file, quit ScreenBridge and replace the copy in Applications.
 - **In v0.6.0 or later**, open **General → Review Update…** when a newer version is available. Confirm in the Sparkle dialog to download and install it. Checking for updates alone never downloads or installs the app. You can still use **View on GitHub** to update manually.

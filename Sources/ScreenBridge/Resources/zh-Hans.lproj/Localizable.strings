@@ -250,6 +250,7 @@
 "updates.failure.network" = "无法连接更新服务器。请检查网络连接后重试。";
 "updates.failure.timeout" = "检查更新超时。请检查网络连接后重试。";
 "updates.failure.tls" = "无法建立安全连接。请检查 Mac 的日期和时间。";
+"updates.failure.authenticationRequired" = "检查更新需要身份验证。请检查网络设置后重试。";
 "updates.failure.proxyConnection" = "代理服务器要求身份验证。请检查代理设置。";
 "updates.failure.rateLimit" = "检查更新过于频繁，请稍后再试。";
 "updates.failure.server" = "更新服务器暂时不可用，请稍后重试。";
