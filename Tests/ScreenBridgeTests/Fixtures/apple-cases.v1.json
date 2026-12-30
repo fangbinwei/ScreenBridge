@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "sourceSHA256": "a29bdbaab911ec930d8cdc8286b1b1bf52e088ce5efbc5b67b3f6f4164e4ff62",
+  "automaticCheck": [
+    {
+      "id": "due.first",
+      "elapsedSeconds": null,
+      "retry": false,
+      "due": true
+    },
+    {
+      "id": "due.clockBack",
+      "elapsedSeconds": -1,
+      "retry": false,
+      "due": true
+    },
+    {
+      "id": "due.beforeDay",
+      "elapsedSeconds": 86399,
+      "retry": false,
+      "due": false
+    },
+    {
+      "id": "due.day",
+      "elapsedSeconds": 86400,
+      "retry": false,
+      "due": true
+    },
+    {
+      "id": "due.beforeRetry",
+      "elapsedSeconds": 3599,
+      "retry": true,
+      "due": false
+    },
+    {
+      "id": "due.retry",
+      "elapsedSeconds": 3600,
+      "retry": true,
+      "due": true
+    }
+  ],
+  "updateChoice": [
+    {
+      "id": "choice.skipOffer",
+      "installing": false,
+      "choice": "skip",
+      "result": "skipped"
+    },
+    {
+      "id": "choice.dismissOffer",
+      "installing": false,
+      "choice": "dismiss",
+      "result": "dismissed"
+    },
+    {
+      "id": "choice.skipInstall",
+      "installing": true,
+      "choice": "skip",
+      "result": "dismissed"
+    },
+    {
+      "id": "choice.dismissInstall",
+      "installing": true,
+      "choice": "dismiss",
+      "result": "staged"
+    }
+  ]
+}

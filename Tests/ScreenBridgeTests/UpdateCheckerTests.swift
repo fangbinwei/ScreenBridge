@@ -825,6 +825,65 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertFalse(checker.automatic)
     }
 
+    @MainActor func testLateAutomaticResultCannotReplaceManualResult() async throws {
+        try await checkCancelledResponse(automaticReturnsFirst: false)
+    }
+
+    @MainActor func testLateAutomaticResultCannotFinishPendingManualCheck() async throws {
+        try await checkCancelledResponse(automaticReturnsFirst: true)
+    }
+
+    @MainActor private func checkCancelledResponse(automaticReturnsFirst: Bool) async throws {
+        settings.set(true, forKey: "updates.automatic")
+        let automaticStarted = expectation(description: "automatic request entered fetch")
+        let manualStarted = expectation(description: "manual request entered fetch")
+        var starts = [automaticStarted, manualStarted]
+        var pending: [CheckedContinuation<ReleaseVersion, Error>] = []
+
+        // A server can deliver a response after cancellation. Hold both replies
+        // on the main actor so the test controls which arrives first.
+        @MainActor func fetch() async throws -> ReleaseVersion {
+            guard !starts.isEmpty else { throw CancellationError() }
+            return try await withCheckedThrowingContinuation { reply in
+                pending.append(reply)
+                starts.removeFirst().fulfill()
+            }
+        }
+        let checker = UpdateChecker(defaults: settings, version: "1.0.0", fetch: { try await fetch() })
+        defer {
+            checker.stopForExit()
+            starts.removeAll()
+            for reply in pending { reply.resume(throwing: CancellationError()) }
+        }
+        let automatic = try XCTUnwrap(checker.checkIfDue())
+        await fulfillment(of: [automaticStarted], timeout: 5)
+        guard pending.count == 1 else { return XCTFail("Expected an automatic request") }
+        checker.setAutomatic(false)
+        XCTAssertTrue(automatic.isCancelled)
+        let manual = try XCTUnwrap(checker.checkNow())
+        guard manual != automatic else { return XCTFail("Manual check joined a cancelled request") }
+        await fulfillment(of: [manualStarted], timeout: 5)
+        guard pending.count == 2 else { return XCTFail("Expected a separate manual request") }
+
+        if automaticReturnsFirst {
+            pending.removeFirst().resume(returning: ReleaseVersion("3.0.0")!)
+            await automatic.value
+            XCTAssertEqual(checker.status, .checking)
+            XCTAssertNil(checker.available)
+            XCTAssertNil(settings.string(forKey: "updates.latest"))
+            XCTAssertEqual(checker.checkNow(), manual)
+        }
+        pending.removeLast().resume(returning: ReleaseVersion("2.0.0")!)
+        await manual.value
+        if !automaticReturnsFirst {
+            pending.removeFirst().resume(returning: ReleaseVersion("3.0.0")!)
+            await automatic.value
+        }
+        XCTAssertEqual(checker.status, .idle)
+        XCTAssertEqual(checker.available?.number, "2.0.0")
+        XCTAssertEqual(settings.string(forKey: "updates.latest"), "2.0.0")
+    }
+
     @MainActor func testOutageAndClockChange() async {
         settings.set(true, forKey: "updates.automatic")
         settings.set("2.0.0", forKey: "updates.latest")
