@@ -38,9 +38,15 @@ struct DiagnosticCases: Decodable {
             throw Failure.invalidReport
         }
         func inspect(_ value: String) throws {
-            let folded = value.lowercased()
-            for row in diagnosticExport where row.forbidden.contains(where: folded.contains) {
-                throw Failure.disclosed(row.id)
+            // Search for consecutive scalars even when the next scalar joins the
+            // last character. Keep canonical equivalence for non-ASCII markers.
+            let folded = value.lowercased().decomposedStringWithCanonicalMapping
+            for row in diagnosticExport {
+                for marker in row.forbidden {
+                    if folded.range(of: marker.decomposedStringWithCanonicalMapping, options: .literal) != nil {
+                        throw Failure.disclosed(row.id)
+                    }
+                }
             }
         }
         try inspect(summary)
