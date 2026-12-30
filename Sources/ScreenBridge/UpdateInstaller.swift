@@ -1,7 +1,7 @@
 import Foundation
 import Sparkle
 
-/// The JSON check is a hint. Only a matching signed appcast can start a download.
+/// Neither version source controls the download URL. Require a matching signed appcast.
 extension ReleaseVersion {
     var archiveURL: URL {
         URL(string: "https://github.com/\(UpdateFeed.repository)/releases/download/v\(number)/ScreenBridge-\(number)-universal.zip")!
@@ -16,8 +16,29 @@ extension ReleaseVersion {
     }
 }
 
+extension UpdateOffer {
+    /// Never persist a signed feed alongside the badge. On relaunch, reacquire
+    /// the current release before opening Sparkle and require the same version.
+    func xmlForReview(github: () async throws -> UpdateOffer = UpdateFeed.fetchGitHub) async throws -> Data? {
+        switch source {
+        case .github(let data): return data
+        case .website: return nil
+        case .cached:
+            let fresh: UpdateOffer
+            do { fresh = try await github() }
+            catch {
+                guard CheckFailure.reason(for: error)?.allowsFallback == true else { throw error }
+                return nil // The website's signed feed must still match the cached version.
+            }
+            guard fresh.version == version else { throw CheckFailure.invalidVersion }
+            if case .github(let data) = fresh.source { return data }
+            return nil
+        }
+    }
+}
+
 enum UpdateOutcome: Equatable {
-    case dismissed, skipped, staged, failed
+    case dismissed, skipped, staged, failed, releaseChanged
 
     // Once installation is staged, "skip" cancels only this installation.
     // Dismissing it instead leaves Sparkle's install-on-quit helper running.
@@ -30,7 +51,7 @@ enum UpdateOutcome: Equatable {
 
 @MainActor
 protocol UpdateInstalling: AnyObject {
-    func present(_ version: ReleaseVersion, completion: @escaping (UpdateOutcome) -> Void) throws
+    func present(_ offer: UpdateOffer, completion: @escaping (UpdateOutcome) -> Void) throws
     func focus()
 }
 
@@ -56,6 +77,8 @@ final class UpdateInstaller: NSObject, UpdateInstalling, SPUUpdaterDelegate {
     private let build: Int
     private var updater: SPUUpdater?
     private var userDriver: SPUUserDriver?
+    private var bridge: UpdateFeedBridge?
+    private var activeFeed: URL?
     private var expected: ReleaseVersion?
     private var completion: ((UpdateOutcome) -> Void)?
     private var outcome = UpdateOutcome.dismissed
@@ -80,7 +103,43 @@ final class UpdateInstaller: NSObject, UpdateInstalling, SPUUpdaterDelegate {
         super.init()
     }
 
-    func present(_ version: ReleaseVersion, completion: @escaping (UpdateOutcome) -> Void) throws {
+    func present(_ offer: UpdateOffer, completion: @escaping (UpdateOutcome) -> Void) throws {
+        guard expected == nil else { throw URLError(.cannotLoadFromNetwork) }
+        expected = offer.version
+        outcome = .dismissed
+        self.completion = completion
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                if let xml = try await offer.xmlForReview(), let local = try await Self.handoff(xml) {
+                    bridge = local.bridge
+                    activeFeed = local.url
+                }
+                try openDialog()
+            } catch CheckFailure.invalidVersion {
+                finish(.releaseChanged)
+            } catch {
+                finish(.failed)
+            }
+        }
+    }
+
+    /// A machine may disallow local listeners. Fall back to the original HTTPS
+    /// feed only during setup, never after Sparkle starts verifying an update.
+    static func handoff(_ xml: Data, makeBridge: @MainActor (Data) throws -> UpdateFeedBridge = UpdateFeedBridge.init)
+        async throws -> (bridge: UpdateFeedBridge, url: URL)? {
+        do {
+            let bridge = try makeBridge(xml)
+            let url = try await bridge.start()
+            return (bridge, url)
+        } catch {
+            try Task.checkCancellation()
+            guard CheckFailure.reason(for: error)?.allowsFallback == true else { throw error }
+            return nil
+        }
+    }
+
+    private func openDialog() throws {
         if updater == nil {
             let driver = UpdateDialog(hostBundle: .main, delegate: nil)
             driver.onReadyChoice = { [weak self] choice in
@@ -92,10 +151,7 @@ final class UpdateInstaller: NSObject, UpdateInstalling, SPUUpdaterDelegate {
             updater = instance
             userDriver = driver
         }
-        guard let updater, updater.canCheckForUpdates, expected == nil else { throw URLError(.cannotLoadFromNetwork) }
-        expected = version
-        outcome = .dismissed
-        self.completion = completion
+        guard let updater, updater.canCheckForUpdates else { throw URLError(.cannotLoadFromNetwork) }
         updater.checkForUpdates()
     }
 
@@ -103,7 +159,9 @@ final class UpdateInstaller: NSObject, UpdateInstalling, SPUUpdaterDelegate {
         userDriver?.showUpdateInFocus?()
     }
 
-    func feedURLString(for updater: SPUUpdater) -> String? { Self.feed }
+    func feedURLString(for updater: SPUUpdater) -> String? { activeFeed?.absoluteString ?? Self.feed }
+
+    func updater(_ updater: SPUUpdater, shouldDownloadReleaseNotesForUpdate item: SUAppcastItem) -> Bool { false }
 
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
         guard updateCheck == .updates, expected != nil else { throw URLError(.cancelled) }
@@ -111,6 +169,8 @@ final class UpdateInstaller: NSObject, UpdateInstalling, SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, shouldProceedWithUpdate item: SUAppcastItem,
                  updateCheck: SPUUpdateCheck) throws {
+        bridge?.stop()
+        bridge = nil
         guard updateCheck == .updates, let expected,
               expected.accepts(displayVersion: item.displayVersionString, build: item.versionString,
                                installedBuild: build, url: item.fileURL,
@@ -127,9 +187,17 @@ final class UpdateInstaller: NSObject, UpdateInstalling, SPUUpdaterDelegate {
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
-        guard updateCheck == .updates, let complete = completion else { return }
+        guard updateCheck == .updates else { return }
+        finish(error == nil ? outcome : .failed)
+    }
+
+    private func finish(_ result: UpdateOutcome) {
+        bridge?.stop()
+        bridge = nil
+        activeFeed = nil
         expected = nil
+        let complete = completion
         completion = nil
-        complete(error == nil ? outcome : .failed)
+        complete?(result)
     }
 }

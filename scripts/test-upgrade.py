@@ -105,10 +105,11 @@ def run_app(dest, app):
 
 def test(root, base, scenario, bundle, executable, framework, signer, private, public):
     dest = root / scenario
+    bridge = scenario.startswith("bridge-")
     origin = f'{base}/{scenario}'
     info = dict(CFBundleName='UpdateFixture', CFBundleExecutable='UpdateFixture', CFBundleIdentifier=bundle,
                 CFBundlePackageType='APPL', CFBundleVersion='1', CFBundleShortVersionString='1.0.0', LSUIElement=True,
-                NSAppTransportSecurity={'NSAllowsLocalNetworking': True}, SUFeedURL=origin + '/appcast.xml',
+                SUFeedURL=origin + '/appcast.xml',
                 SUPublicEDKey=public, SUVerifyUpdateBeforeExtraction=True, SURequireSignedFeed=True,
                 SUSignedFeedFailureExpirationInterval=0, SUAllowsPackageUpdates=False,
                 SURequireFeedBundleIdentifier=True, SUEnableAutomaticChecks=False, SUAllowsAutomaticUpdates=False,
@@ -127,9 +128,13 @@ def test(root, base, scenario, bundle, executable, framework, signer, private, p
     feed.write_bytes(xml.replace(SIGNING['BUNDLE'].encode(), identity.encode()))
     SIGNING['sign'](signer, feed, private)
     xml = feed.read_bytes()
-    if scenario == 'bad-feed':
+    if scenario in ('bad-feed', 'bridge-bad-feed'):
         xml = xml.replace(b'<title>ScreenBridge', b'<title>ScreenBridgX')
-    Feed.routes[f'/{scenario}/appcast.xml'] = xml
+    if bridge:
+        # Do not serve the fallback URL. Success requires the production bridge.
+        feed.write_bytes(xml)
+    else:
+        Feed.routes[f'/{scenario}/appcast.xml'] = xml
     if scenario == 'tampered':
         zipped = zipped[:-1] + bytes([zipped[-1] ^ 1])
     if scenario != 'missing':
@@ -138,11 +143,11 @@ def test(root, base, scenario, bundle, executable, framework, signer, private, p
     rows = run_app(dest, app)
     command('codesign', '--verify', '--deep', '--strict', app)
     version = plistlib.loads((app / 'Contents/Info.plist').read_bytes())['CFBundleVersion']
-    if scenario == 'success':
+    if scenario in ('success', 'bridge-success'):
         ok = 'approved' in rows and 'ready' in rows and 'started 2' in rows and version == '2'
     else:
         ok = version == '1' and 'ready' not in rows and bool(rows) and rows[-1].startswith('rejected ')
-        if scenario in ('bad-feed', 'wrong-id'):
+        if scenario in ('bad-feed', 'wrong-id', 'bridge-bad-feed'):
             ok = ok and 'approved' not in rows and 'SUSparkleErrorDomain:1000' in rows[-1]
         elif scenario in ('missing', 'interrupted'):
             ok = ok and 'approved' in rows and 'SUSparkleErrorDomain:2001' in rows[-1]
@@ -171,11 +176,13 @@ print(key.rawRepresentation.base64EncodedString(), key.publicKey.rawRepresentati
         executable = root / 'UpdateFixture'
         source = ROOT / 'Tests' / 'LiveChecks' / 'UpdateFixture.swift'
         command('swiftc', '-parse-as-library', '-F', framework.parent, '-framework', 'Sparkle',
-                '-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks', '-o', executable, source)
+                '-Xlinker', '-rpath', '-Xlinker', '@executable_path/../Frameworks', '-o', executable, source,
+                ROOT / 'Sources' / 'ScreenBridge' / 'UpdateFeedBridge.swift')
         base = f'http://127.0.0.1:{server.server_port}'
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            for scenario in ['bad-feed', 'wrong-id', 'missing', 'interrupted', 'tampered', 'success']:
+            for scenario in ['bad-feed', 'wrong-id', 'missing', 'interrupted', 'tampered', 'success',
+                             'bridge-bad-feed', 'bridge-success']:
                 with disposable_bundle() as bundle:
                     test(root, base, scenario, bundle, executable, framework, signer, private.decode(), public.decode())
         finally:

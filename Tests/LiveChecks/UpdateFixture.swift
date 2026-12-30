@@ -5,8 +5,10 @@ import Sparkle
 
 @main
 @MainActor
-final class UpdateFixture: NSObject, NSApplicationDelegate, SPUUserDriver {
+final class UpdateFixture: NSObject, NSApplicationDelegate, SPUUpdaterDelegate, SPUUserDriver {
     private var updater: SPUUpdater!
+    private var bridge: UpdateFeedBridge?
+    private var localFeed: URL?
     private static let root = Bundle.main.bundleURL.deletingLastPathComponent()
 
     private static func report(_ message: String) {
@@ -32,12 +34,28 @@ final class UpdateFixture: NSObject, NSApplicationDelegate, SPUUserDriver {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        updater = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: self, delegate: nil)
-        do {
-            try updater.start()
-            guard updater.canCheckForUpdates else { fail(URLError(.cannotLoadFromNetwork)) }
-            updater.checkForUpdates()
-        } catch { fail(error) }
+        Task {
+            do {
+                if Self.root.lastPathComponent.hasPrefix("bridge-") {
+                    let xml = try Data(contentsOf: Self.root.appendingPathComponent("appcast.xml"))
+                    let source = try UpdateFeedBridge(feed: xml)
+                    bridge = source
+                    localFeed = try await source.start()
+                }
+                updater = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: self, delegate: self)
+                try updater.start()
+                guard updater.canCheckForUpdates else { fail(URLError(.cannotLoadFromNetwork)) }
+                updater.checkForUpdates()
+            } catch { fail(error) }
+        }
+    }
+
+    func feedURLString(for updater: SPUUpdater) -> String? { localFeed?.absoluteString }
+
+    func updater(_ updater: SPUUpdater, shouldProceedWithUpdate item: SUAppcastItem,
+                 updateCheck: SPUUpdateCheck) throws {
+        bridge?.stop()
+        bridge = nil
     }
 
     private func fail(_ error: Error) -> Never {

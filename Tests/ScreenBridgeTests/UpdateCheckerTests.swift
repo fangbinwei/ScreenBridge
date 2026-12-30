@@ -6,13 +6,30 @@ final class FakeInstaller: UpdateInstalling {
     var focusCount = 0
     func focus() { focusCount += 1 }
     var versions: [String] = []
+    var sources: [UpdateOffer.Source] = []
     var complete: ((UpdateOutcome) -> Void)?
     var refuse = false
 
-    func present(_ version: ReleaseVersion, completion: @escaping (UpdateOutcome) -> Void) throws {
+    func present(_ offer: UpdateOffer, completion: @escaping (UpdateOutcome) -> Void) throws {
         if refuse { throw URLError(.cannotLoadFromNetwork) }
-        versions.append(version.number)
+        versions.append(offer.version.number)
+        sources.append(offer.source)
         complete = completion
+    }
+}
+
+// Adapt version-only fixtures to the primary lookup. Tests never implicitly
+// contact the real website when they simulate a GitHub error.
+extension UpdateChecker {
+    convenience init(defaults: AppPreferences, version: String?, repository: String = UpdateFeed.repository,
+                     development: Bool = false, installer: UpdateInstalling? = nil,
+                     fallback: (() async throws -> ReleaseVersion)? = nil,
+                     now: @escaping () -> Date = Date.init,
+                     fetch: @escaping () async throws -> ReleaseVersion) {
+        self.init(defaults: defaults, version: version, repository: repository, development: development,
+                  installer: installer, website: fallback, now: now, github: {
+            UpdateOffer(version: try await fetch(), source: .website)
+        })
     }
 }
 
@@ -308,80 +325,141 @@ final class UpdateCheckerTests: XCTestCase {
         }
     }
 
-    @MainActor func testGitHubHintCannotBeInstalledOrPersisted() async throws {
+    @MainActor func testGitHubOfferNeedsNoWebsiteAndRequiresExplicitReview() async throws {
+        let installer = FakeInstaller()
+        settings.set(true, forKey: "updates.automatic")
+        let xml = Data("signed fixture".utf8)
+        let release = UpdateOffer(version: ReleaseVersion("1.2.0")!, source: .github(xml))
+        let checker = UpdateChecker(defaults: settings, version: "1.0.0", installer: installer, website: {
+            XCTFail("A successful GitHub check must not contact the website")
+            throw CheckFailure.timeout
+        }, github: { release })
+        defer { checker.stopForExit() }
+        await checker.checkIfDue()?.value
+        XCTAssertEqual(checker.menuUpdate, release.version)
+        XCTAssertFalse(settings.bool(forKey: "updates.retry"))
+        XCTAssertEqual(settings.string(forKey: "updates.latest"), "1.2.0")
+        await checker.checkNow()?.value
+        XCTAssertEqual(checker.status, .idle)
+        XCTAssertTrue(installer.versions.isEmpty)
+        checker.reviewUpdate()
+        XCTAssertEqual(installer.sources, [.github(xml)])
+        installer.complete?(.dismissed)
+        let restarted = UpdateChecker(defaults: settings, version: "1.0.0", installer: installer)
+        restarted.reviewUpdate()
+        XCTAssertEqual(installer.sources, [.github(xml), .cached])
+        installer.complete?(.dismissed)
+        checker.skip()
+        XCTAssertNil(checker.menuUpdate)
+        await checker.checkNow()?.value
+        XCTAssertTrue(checker.showingSkippedVersion)
+        XCTAssertNil(checker.menuUpdate)
+    }
+
+    @MainActor func testWebsiteFallbackUpdatesCacheAndUsesSignedWebsiteFeed() async throws {
         let installer = FakeInstaller()
         settings.set(true, forKey: "updates.automatic")
         settings.set("1.2.0", forKey: "updates.skipped")
-        let log = recordingLog()
-        XCTAssertNotNil(log.begin())
-        var websiteAvailable = false
-        var calls = 0
-        let checker = UpdateChecker(defaults: settings, version: "1.0.0", installer: installer, fallback: {
-            calls += 1
-            return ReleaseVersion("1.2.0")!
-        }, fetch: {
-            if websiteAvailable { return ReleaseVersion("1.3.0")! }
-            throw CheckFailure.server
+        var version = "1.2.0"
+        var order: [String] = []
+        let checker = UpdateChecker(defaults: settings, version: "1.0.0", installer: installer, website: {
+            order.append("website")
+            return ReleaseVersion(version)!
+        }, github: {
+            order.append("github")
+            throw CheckFailure.rateLimit
         })
         defer { checker.stopForExit() }
-        let background = try XCTUnwrap(checker.checkIfDue())
-        XCTAssertEqual(checker.checkNow(recording: log.current), background)
-        await background.value
-        XCTAssertEqual(checker.status, .gitHubHint(.server, ReleaseVersion("1.2.0")!))
-        XCTAssertFalse(checker.supportsInstallation)
+        await checker.checkIfDue()?.value
+        XCTAssertNil(checker.available)
+        XCTAssertFalse(settings.bool(forKey: "updates.retry"))
+        XCTAssertEqual(settings.string(forKey: "updates.latest"), "1.2.0")
+        XCTAssertEqual(order, ["github", "website"])
+        await checker.checkNow()?.value
+        XCTAssertTrue(checker.showingSkippedVersion)
         XCTAssertNil(checker.menuUpdate)
+        version = "1.3.0"
+        await checker.checkNow()?.value
+        XCTAssertEqual(checker.menuUpdate?.number, version)
+        XCTAssertTrue(installer.versions.isEmpty)
+        checker.reviewUpdate()
+        XCTAssertEqual(installer.sources, [.website])
+        installer.complete?(.dismissed)
+        XCTAssertEqual(order, ["github", "website", "github", "website", "github", "website"])
+    }
+
+    @MainActor func testReviewOfOutdatedBadgeRequiresCheckingAndConfirmingAgain() async {
+        settings.set(true, forKey: "updates.automatic")
+        settings.set("1.1.0", forKey: "updates.latest")
+        let installer = FakeInstaller()
+        let checker = UpdateChecker(defaults: settings, version: "1.0.0", installer: installer,
+                                    fetch: { ReleaseVersion("1.2.0")! })
+        defer { checker.stopForExit() }
+        checker.reviewUpdate()
+        installer.complete?(.releaseChanged)
+        XCTAssertEqual(checker.status, .checkAgain)
         XCTAssertNil(checker.available)
         XCTAssertNil(settings.string(forKey: "updates.latest"))
-        XCTAssertTrue(settings.bool(forKey: "updates.retry"))
-        XCTAssertNil(checker.checkIfDue())
-        checker.skip()
         checker.reviewUpdate()
-        XCTAssertTrue(installer.versions.isEmpty)
-        XCTAssertEqual(settings.string(forKey: "updates.skipped"), "1.2.0")
-        XCTAssertEqual(try savedReport(log)["lastManualUpdateFailure"] as? String, "server")
-        let restarted = UpdateChecker(defaults: settings, version: "1.0.0")
-        XCTAssertNil(restarted.gitHubHint)
-        XCTAssertNil(restarted.menuUpdate)
-
-        websiteAvailable = true
+        XCTAssertEqual(installer.versions, ["1.1.0"])
         await checker.checkNow()?.value
-        XCTAssertEqual(calls, 1)
-        XCTAssertNil(checker.gitHubHint)
-        XCTAssertEqual(checker.menuUpdate?.number, "1.3.0")
-        XCTAssertFalse(settings.bool(forKey: "updates.retry"))
+        XCTAssertEqual(checker.menuUpdate?.number, "1.2.0")
+        XCTAssertEqual(installer.versions, ["1.1.0"])
         checker.reviewUpdate()
-        XCTAssertEqual(installer.versions, ["1.3.0"])
+        XCTAssertEqual(installer.versions, ["1.1.0", "1.2.0"])
     }
 
-    @MainActor func testGitHubHintCannotRelabelOrSkipCachedWebsiteVersion() async {
+    @MainActor func testStaleGitHubResponseCannotClearNewerBadge() async {
         settings.set(true, forKey: "updates.automatic")
         settings.set("1.2.0", forKey: "updates.latest")
-        let installer = FakeInstaller()
-        var tag = "1.3.0"
-        let checker = UpdateChecker(defaults: settings, version: "1.0.0", installer: installer, fallback: {
-            ReleaseVersion(tag)!
-        }, fetch: { throw URLError(.cannotFindHost) })
+        var website = "1.0.0"
+        let checker = UpdateChecker(defaults: settings, version: "1.0.0", fallback: {
+            ReleaseVersion(website)!
+        }, fetch: { ReleaseVersion("1.0.0")! })
         defer { checker.stopForExit() }
         await checker.checkNow()?.value
-        XCTAssertEqual(checker.gitHubHint?.number, tag)
-        checker.reviewUpdate()
-        checker.skip()
-        XCTAssertTrue(installer.versions.isEmpty)
-        XCTAssertNil(settings.string(forKey: "updates.skipped"))
-        XCTAssertEqual(settings.string(forKey: "updates.latest"), "1.2.0")
+        XCTAssertEqual(checker.status, .failed(.invalidVersion))
+        XCTAssertTrue(settings.bool(forKey: "updates.retry"))
         XCTAssertEqual(checker.menuUpdate?.number, "1.2.0")
-        for stale in ["1.2.0", "1.1.0", "1.0.0", "0.9.0"] {
-            tag = stale
-            await checker.checkNow()?.value
-            XCTAssertEqual(checker.status, .failed(.network))
-            XCTAssertNil(checker.gitHubHint)
-            XCTAssertEqual(checker.available?.number, "1.2.0")
-        }
-        checker.reviewUpdate()
-        XCTAssertEqual(installer.versions, ["1.2.0"])
+        website = "1.3.0"
+        await checker.checkNow()?.value
+        XCTAssertEqual(checker.menuUpdate?.number, "1.3.0")
+        XCTAssertFalse(settings.bool(forKey: "updates.retry"))
     }
 
-    @MainActor func testWebsiteAuthenticationCancellationIsSilent() async throws {
+    @MainActor func testLocalListenerFailureCanUseWebsiteButCancellationStops() async throws {
+        let xml = Data("fixture".utf8)
+        let result = try await UpdateInstaller.handoff(xml) { _ in throw URLError(.cannotConnectToHost) }
+        XCTAssertNil(result)
+        do {
+            _ = try await UpdateInstaller.handoff(xml) { _ in throw CancellationError() }
+            XCTFail("Cancellation must not contact the website")
+        } catch is CancellationError {}
+    }
+
+    @MainActor func testStaleWebsiteDoesNotReplaceNewerCachedVersion() async {
+        settings.set(true, forKey: "updates.automatic")
+        settings.set("1.2.0", forKey: "updates.latest")
+        var tag = "1.0.0"
+        let checker = UpdateChecker(defaults: settings, version: "1.0.0", fallback: {
+            ReleaseVersion(tag)!
+        }, fetch: { throw CheckFailure.server })
+        defer { checker.stopForExit() }
+        for stale in ["1.1.0", "1.0.0", "0.9.0"] {
+            tag = stale
+            await checker.checkNow()?.value
+            XCTAssertEqual(checker.status, .failed(.invalidVersion))
+            XCTAssertTrue(settings.bool(forKey: "updates.retry"))
+            XCTAssertEqual(checker.menuUpdate?.number, "1.2.0")
+            XCTAssertEqual(settings.string(forKey: "updates.latest"), "1.2.0")
+        }
+        tag = "1.2.0"
+        await checker.checkNow()?.value
+        XCTAssertEqual(checker.status, .idle)
+        XCTAssertFalse(settings.bool(forKey: "updates.retry"))
+    }
+
+    @MainActor func testPrimaryAuthenticationCancellationIsSilent() async throws {
         let log = recordingLog()
         XCTAssertNotNil(log.begin())
         var calls = 0
@@ -428,7 +506,7 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertFalse(settings.bool(forKey: "updates.retry"))
     }
 
-    @MainActor func testClientCertificateChallengesDoNotStartGitHub() async throws {
+    @MainActor func testClientCertificateChallengesDoNotStartFallback() async throws {
         let log = recordingLog()
         for code: URLError.Code in [.clientCertificateRequired, .clientCertificateRejected] {
             XCTAssertNotNil(log.begin())
@@ -445,7 +523,7 @@ final class UpdateCheckerTests: XCTestCase {
         }
     }
 
-    @MainActor func testServerCertificateFailuresRetainManualGitHubHint() async {
+    @MainActor func testServerCertificateFailuresAllowIndependentWebsiteLookup() async {
         let version = ReleaseVersion("1.2.0")!
         for code: URLError.Code in [.serverCertificateHasBadDate, .serverCertificateUntrusted,
                                      .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid,
@@ -454,12 +532,12 @@ final class UpdateCheckerTests: XCTestCase {
                 version
             }, fetch: { throw URLError(code) })
             await checker.checkNow()?.value
-            XCTAssertEqual(checker.status, .gitHubHint(.tls, version), String(code.rawValue))
-            XCTAssertNil(checker.available)
+            XCTAssertEqual(checker.status, .idle, String(code.rawValue))
+            XCTAssertEqual(checker.available, version)
         }
     }
 
-    @MainActor func testNoGitHubQueryForBackgroundSuccessBlockedOrCancelledChecks() async {
+    @MainActor func testNoFallbackForSuccessBlockedOrCancelledChecks() async {
         let forbidden: () async throws -> ReleaseVersion = {
             XCTFail("Unexpected metadata request")
             throw CheckFailure.unavailable
@@ -472,7 +550,7 @@ final class UpdateCheckerTests: XCTestCase {
             XCTAssertNil(checker.checkNow())
             XCTAssertNil(checker.checkIfDue())
         }
-        var failure: Error? = CheckFailure.server
+        var failure: Error? = CheckFailure.offline
         let checker = UpdateChecker(defaults: settings, version: "1.0.0", fallback: forbidden, fetch: {
             if let failure { throw failure }
             return ReleaseVersion("1.0.0")!
@@ -490,56 +568,75 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertEqual(checker.status, .current)
     }
 
-    @MainActor func testEarlierGitHubTagCannotReplaceHiddenWebsiteVersion() async {
+    @MainActor func testEarlierWebsiteVersionCannotReplaceHiddenGitHubVersion() async {
         settings.set("1.3.0", forKey: "updates.latest")
         settings.set("1.3.0", forKey: "updates.skipped")
         let checker = UpdateChecker(defaults: settings, version: "1.0.0", fallback: {
             ReleaseVersion("1.2.0")!
         }, fetch: { throw CheckFailure.server })
         await checker.checkNow()?.value
-        XCTAssertEqual(checker.status, .failed(.server))
-        XCTAssertNil(checker.gitHubHint)
+        XCTAssertEqual(checker.status, .failed(.invalidVersion))
         XCTAssertNil(checker.available)
         XCTAssertEqual(settings.string(forKey: "updates.skipped"), "1.3.0")
     }
 
-    @MainActor func testUnhelpfulGitHubResponseRetainsWebsiteFailure() async throws {
+    @MainActor func testFallbackCurrentIsSuccessAndManualDiagnosticsDistinguishSources() async throws {
         let log = recordingLog()
-        XCTAssertNotNil(log.begin())
-        var calls = 0
+        var offlineWebsite = false
+        var githubFailure = true
         let checker = UpdateChecker(defaults: settings, version: "1.0.0", fallback: {
-            calls += 1
-            if calls == 1 { return ReleaseVersion("1.0.0")! }
-            if calls == 2 { return ReleaseVersion("0.9.0")! }
-            throw NSError(domain: "Fixture", code: 403, userInfo: [NSLocalizedDescriptionKey: CheckFailureCase.untrusted])
-        }, fetch: { throw URLError(.timedOut) })
-        for expected in 1...3 {
-            await checker.checkNow(recording: log.current)?.value
-            XCTAssertEqual(calls, expected)
-            XCTAssertEqual(checker.status, .failed(.timeout))
-            XCTAssertFalse(checker.busy)
-            XCTAssertNil(checker.available)
-        }
-        XCTAssertEqual(try savedReport(log)["lastManualUpdateFailure"] as? String, "timeout")
+            if offlineWebsite { throw CheckFailure.server }
+            return ReleaseVersion("1.0.0")!
+        }, fetch: {
+            if githubFailure { throw URLError(.timedOut) }
+            return ReleaseVersion("1.0.0")!
+        })
+        XCTAssertNotNil(log.begin())
+        await checker.checkNow(recording: log.current)?.value
+        XCTAssertEqual(checker.status, .current)
+        XCTAssertFalse(settings.bool(forKey: "updates.retry"))
+        let success = try savedReport(log)
+        XCTAssertNil(success["lastManualUpdateFailure"])
+        XCTAssertNil(success["lastManualWebsiteFailure"])
+        XCTAssertEqual(success["lastManualGitHubFailure"] as? String, "timeout")
+
+        offlineWebsite = true
+        XCTAssertNotNil(log.begin())
+        await checker.checkNow(recording: log.current)?.value
+        XCTAssertEqual(checker.status, .failed(.server))
+        XCTAssertTrue(settings.bool(forKey: "updates.retry"))
+        let both = try savedReport(log)
+        XCTAssertEqual(both["lastManualUpdateFailure"] as? String, "server")
+        XCTAssertEqual(both["lastManualWebsiteFailure"] as? String, "server")
+        XCTAssertEqual(both["lastManualGitHubFailure"] as? String, "timeout")
+
+        XCTAssertNotNil(log.begin())
+        await checker.checkNow(recording: log.current)?.value
+        githubFailure = false
+        await checker.checkNow(recording: log.current)?.value
+        let recovered = try savedReport(log)
+        XCTAssertEqual(recovered["lastManualUpdateFailure"] as? String, "server")
+        XCTAssertNil(recovered["lastManualWebsiteFailure"])
+        XCTAssertNil(recovered["lastManualGitHubFailure"])
     }
 
     @MainActor func testFallbackCancellationPreservesEarlierDiagnostic() async throws {
         let log = recordingLog()
         settings.set(true, forKey: "updates.automatic")
         settings.set("1.1.0", forKey: "updates.latest")
-        var website = CheckFailure.offline
+        var primary = CheckFailure.offline
         var secondary: Error = CancellationError()
         var requests = 0
         let checker = UpdateChecker(defaults: settings, version: "1.0.0", fallback: {
             requests += 1
             throw secondary
-        }, fetch: { throw website })
+        }, fetch: { throw primary })
         defer { checker.stopForExit() }
 
         XCTAssertNotNil(log.begin())
         await checker.checkNow(recording: log.current)?.value
         XCTAssertEqual(checker.status, .failed(.offline))
-        website = .timeout
+        primary = .timeout
         for error: Error in [CancellationError(), URLError(.cancelled), URLError(.userCancelledAuthentication)] {
             secondary = error
             await checker.checkNow(recording: log.current)?.value
@@ -553,18 +650,23 @@ final class UpdateCheckerTests: XCTestCase {
             XCTAssertNotNil(log.begin())
             secondary = error
             await checker.checkNow(recording: log.current)?.value
-            XCTAssertEqual(checker.status, .failed(.timeout))
-            XCTAssertEqual(try savedReport(log)["lastManualUpdateFailure"] as? String, "timeout")
+            let reason = try XCTUnwrap(CheckFailure.reason(for: error))
+            XCTAssertEqual(checker.status, .failed(reason))
+            let report = try savedReport(log)
+            XCTAssertEqual(report["lastManualUpdateFailure"] as? String, reason.rawValue)
+            XCTAssertEqual(report["lastManualGitHubFailure"] as? String, "timeout")
+            XCTAssertEqual(report["lastManualWebsiteFailure"] as? String, reason.rawValue)
         }
         XCTAssertEqual(requests, 6)
         XCTAssertEqual(checker.menuUpdate?.number, "1.1.0")
         XCTAssertTrue(settings.bool(forKey: "updates.retry"))
     }
 
-    @MainActor func testDelayedGitHubReplyRespectsRecordingAndExit() async throws {
+    @MainActor func testDelayedWebsiteReplyRespectsRecordingAndExit() async throws {
         let log = recordingLog()
         for exit in [false, true] {
-            let started = expectation(description: "GitHub request")
+            let settings = AppPreferences()
+            let started = expectation(description: "Website request")
             var reply: CheckedContinuation<ReleaseVersion, Never>?
             let checker = UpdateChecker(defaults: settings, version: "1.0.0", fallback: {
                 await withCheckedContinuation {
@@ -575,7 +677,7 @@ final class UpdateCheckerTests: XCTestCase {
             XCTAssertNotNil(log.begin())
             let pending = try XCTUnwrap(checker.checkNow(recording: log.current))
             await fulfillment(of: [started], timeout: 3)
-            XCTAssertEqual(checker.status, .checkingGitHub)
+            XCTAssertEqual(checker.status, .checkingWebsite)
             XCTAssertTrue(checker.busy)
             XCTAssertNil(try savedReport(log)["lastManualUpdateFailure"])
             XCTAssertNotNil(log.begin())
@@ -584,9 +686,11 @@ final class UpdateCheckerTests: XCTestCase {
             reply?.resume(returning: ReleaseVersion("1.2.0")!)
             await pending.value
             XCTAssertFalse(checker.busy)
-            XCTAssertEqual(checker.status, exit ? .idle : .gitHubHint(.invalid, ReleaseVersion("1.2.0")!))
-            XCTAssertNil(try savedReport(log)["lastManualUpdateFailure"])
-            XCTAssertNil(settings.string(forKey: "updates.latest"))
+            XCTAssertEqual(checker.status, .idle)
+            let report = try savedReport(log)
+            XCTAssertNil(report["lastManualUpdateFailure"])
+            XCTAssertNil(report["lastManualGitHubFailure"])
+            XCTAssertEqual(settings.string(forKey: "updates.latest"), exit ? nil : "1.2.0")
         }
     }
 

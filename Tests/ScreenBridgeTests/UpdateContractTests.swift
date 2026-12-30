@@ -74,10 +74,10 @@ final class UpdateContractTests: XCTestCase {
         preferences.set("1.1.0", forKey: "updates.latest")
         preferences.set(now.addingTimeInterval(-37), forKey: "updates.lastAttempt")
         let installer = FakeInstaller()
-        let checker = UpdateChecker(defaults: preferences, version: "1.0.0", installer: installer, now: { now }) {
+        let checker = UpdateChecker(defaults: preferences, version: "1.0.0", installer: installer, now: { now }, fetch: {
             XCTFail("An early check or held update must not fetch")
             throw URLError(.cancelled)
-        }
+        })
         defer { checker.stopForExit() }
 
         func expectDelay(_ seconds: TimeInterval, line: UInt = #line) throws {

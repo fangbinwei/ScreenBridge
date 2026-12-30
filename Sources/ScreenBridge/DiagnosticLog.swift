@@ -33,6 +33,8 @@ final class DiagnosticLog {
         var failed = false
         var failureReason = ""
         var lastManualUpdateFailure: CheckFailure?
+        var lastManualGitHubFailure: CheckFailure?
+        var lastManualWebsiteFailure: CheckFailure?
     }
 
     final class Recording {

@@ -57,5 +57,5 @@
   "platform": "macOS 13+ · One download for Apple silicon and Intel Macs",
   "viewSource": "View on GitHub",
   "notes": "Release notes on GitHub",
-  "privacy": "Pointer correction works offline. ScreenBridge only goes online to check for or download updates and asks before installing. If a manual check fails, it may also check GitHub. It doesn’t record keystrokes or pointer paths."
+  "privacy": "Pointer correction works offline. ScreenBridge doesn’t record keystrokes or pointer paths. It only goes online for updates, checks GitHub or the ScreenBridge website without signing in, and asks before downloading an update."
 }

@@ -7,7 +7,7 @@ enum CheckFailure: String, Error, Encodable, CaseIterable {
 
     var messageKey: String { "updates.failure." + rawValue }
 
-    var allowsGitHubFallback: Bool {
+    var allowsFallback: Bool {
         switch self {
         case .offline, .authenticationRequired, .proxyConnection: return false
         default: return true

@@ -31,6 +31,17 @@ struct ReleaseVersion: Comparable {
     }
 }
 
+/// Pair a version with its own installation source. Only the version number
+/// survives a relaunch. Never attach a different release's XML to a cached badge.
+struct UpdateOffer: Equatable {
+    enum Source: Equatable {
+        case github(Data), website, cached
+    }
+
+    let version: ReleaseVersion
+    let source: Source
+}
+
 enum UpdateFeed {
     // A fork must set its own release source before enabling update checks.
     static let repository = "fangbinwei/ScreenBridge"
@@ -55,13 +66,13 @@ enum UpdateFeed {
         return URLSession(configuration: config)
     }
 
-    static func fetch() async throws -> ReleaseVersion {
+    static func fetchWebsite() async throws -> ReleaseVersion {
         let session = makeSession(timeout: 15, wait: true)
         defer { session.invalidateAndCancel() }
         return try await read(from: session)
     }
 
-    static func fetchGitHub() async throws -> ReleaseVersion {
+    static func fetchGitHub() async throws -> UpdateOffer {
         let session = makeSession(timeout: 6, wait: false)
         defer { session.invalidateAndCancel() }
         return try await readGitHub(from: session)
@@ -75,11 +86,12 @@ enum UpdateFeed {
         return version
     }
 
-    /// Only a stable tag is useful here. Ignore asset URLs, descriptions and release links.
-    static func readGitHub(from session: URLSession) async throws -> ReleaseVersion {
+    /// Ignore release links and asset URLs. Sparkle must still verify the recovered XML.
+    static func readGitHub(from session: URLSession) async throws -> UpdateOffer {
         struct Release: Decodable {
             let tag_name: String
             let draft, prerelease: Bool
+            let body: String?
         }
         let data = try await readData(from: session, endpoint: github, accept: "application/vnd.github+json",
                                       byteLimit: 128 * 1024)
@@ -88,7 +100,24 @@ enum UpdateFeed {
               let version = ReleaseVersion(String(release.tag_name.dropFirst())) else {
             throw CheckFailure.invalidVersion
         }
-        return version
+        let source = release.body.flatMap(embeddedFeed).map(UpdateOffer.Source.github) ?? .website
+        return UpdateOffer(version: version, source: source)
+    }
+
+    /// Same marker and size limit as scripts/sign-appcast.py. Only the exact
+    /// bytes are passed to Sparkle. Release notes are never treated as a URL.
+    static func embeddedFeed(_ notes: String) -> Data? {
+        let prefix = "<!-- screenbridge-appcast-v1:"
+        let suffix = " -->"
+        let lines = notes.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        let markers = lines.filter { $0.contains(prefix) }
+        guard markers.count == 1, let line = markers.first,
+              line.hasPrefix(prefix), line.hasSuffix(suffix) else { return nil }
+        let encoded = String(line.dropFirst(prefix.count).dropLast(suffix.count))
+        guard !encoded.isEmpty, encoded.utf8.count <= 4 * ((16384 + 2) / 3),
+              let xml = Data(base64Encoded: encoded), xml.count <= 16384,
+              xml.base64EncodedString() == encoded else { return nil }
+        return xml
     }
 
     private static func readData(from session: URLSession, endpoint: URL, accept: String,
@@ -105,6 +134,9 @@ enum UpdateFeed {
         case 301, 302, 303, 307, 308: throw CheckFailure.sourceRejected
         case 401, 511: throw CheckFailure.authenticationRequired
         case 407: throw CheckFailure.proxyConnection
+        case 403 where http.value(forHTTPHeaderField: "X-RateLimit-Remaining") == "0"
+                    || http.value(forHTTPHeaderField: "Retry-After") != nil:
+            throw CheckFailure.rateLimit
         case 429: throw CheckFailure.rateLimit
         case 500...599: throw CheckFailure.server
         default: throw CheckFailure.http
@@ -122,8 +154,7 @@ enum UpdateFeed {
 @MainActor
 final class UpdateChecker: ObservableObject {
     enum Status: Equatable {
-        case idle, checking, checkingGitHub, current, failed(CheckFailure), skipped, installing, staged, installFailed
-        case gitHubHint(CheckFailure, ReleaseVersion)
+        case idle, checking, checkingWebsite, current, failed(CheckFailure), skipped, installing, staged, installFailed, checkAgain
     }
     @Published private(set) var status: Status = .idle {
         didSet {
@@ -132,7 +163,8 @@ final class UpdateChecker: ObservableObject {
     }
     var onInstallerClosed: (() -> Void)?
     @Published private(set) var automatic: Bool
-    @Published private(set) var available: ReleaseVersion? {
+    var available: ReleaseVersion? { offer?.version }
+    @Published private var offer: UpdateOffer? {
         didSet { onAvailabilityChange?() }
     }
     var onAvailabilityChange: (() -> Void)?
@@ -145,18 +177,13 @@ final class UpdateChecker: ObservableObject {
     let installed: ReleaseVersion?
     let canCheck: Bool
     private let installer: UpdateInstalling?
-    /// A manual hint has no path to the installer, badge or persistent update preferences.
-    var gitHubHint: ReleaseVersion? {
-        guard case .gitHubHint(_, let version) = status else { return nil }
-        return version
-    }
-    var supportsInstallation: Bool { canCheck && installer != nil && gitHubHint == nil }
+    var supportsInstallation: Bool { canCheck && installer != nil }
     var holdsUpdateFiles: Bool { status == .installing || status == .staged }
-    private var checking: Bool { status == .checking || status == .checkingGitHub }
+    private var checking: Bool { status == .checking || status == .checkingWebsite }
     var busy: Bool { checking || holdsUpdateFiles }
     private let defaults: AppPreferences
-    private let fetch: () async throws -> ReleaseVersion
-    private let fallback: (() async throws -> ReleaseVersion)?
+    private let github: () async throws -> UpdateOffer
+    private let website: (() async throws -> ReleaseVersion)?
     private let now: () -> Date
     private var timer: Timer?
 
@@ -179,21 +206,20 @@ final class UpdateChecker: ObservableObject {
                   version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
                   repository: Bundle.main.object(forInfoDictionaryKey: "ScreenBridgeRepository") as? String ?? "",
                   development: AppEdition.isDev || rehearsal,
-                  installer: rehearsal ? nil : UpdateInstaller(),
-                  fallback: UpdateFeed.fetchGitHub)
+                  installer: rehearsal ? nil : UpdateInstaller())
     }
 
     init(defaults: AppPreferences, version: String?,
          repository: String = UpdateFeed.repository, development: Bool = false,
          installer: UpdateInstalling? = nil,
-         fallback: (() async throws -> ReleaseVersion)? = nil,
+         website: (() async throws -> ReleaseVersion)? = UpdateFeed.fetchWebsite,
          now: @escaping () -> Date = Date.init,
-         fetch: @escaping () async throws -> ReleaseVersion = UpdateFeed.fetch) {
+         github: @escaping () async throws -> UpdateOffer = UpdateFeed.fetchGitHub) {
         self.defaults = defaults
         self.installer = installer
         self.now = now
-        self.fetch = fetch
-        self.fallback = fallback
+        self.github = github
+        self.website = website
         installed = version.flatMap(ReleaseVersion.init)
         canCheck = !development && installed != nil && repository.lowercased() == UpdateFeed.repository.lowercased()
         automatic = canCheck && defaults.bool(forKey: "updates.automatic")
@@ -204,7 +230,7 @@ final class UpdateChecker: ObservableObject {
         if let installed, let value = defaults.string(forKey: "updates.latest"),
            let cached = ReleaseVersion(value), cached > installed,
            value != defaults.string(forKey: "updates.skipped") {
-            available = cached
+            if available != cached { offer = UpdateOffer(version: cached, source: .cached) }
         }
     }
 
@@ -230,13 +256,12 @@ final class UpdateChecker: ObservableObject {
         defaults.set(enabled, forKey: "updates.automatic")
         if enabled {
             if case .failed = status { status = .idle }
-            if gitHubHint != nil { status = .idle }
             restoreNotice()
             checkIfDue()
         } else {
             timer?.invalidate()
             timer = nil
-            available = nil
+            offer = nil
             if request?.attempt.manual != true {
                 if request != nil { defaults.removeObject(forKey: "updates.lastAttempt") }
                 request?.task.cancel()
@@ -247,9 +272,9 @@ final class UpdateChecker: ObservableObject {
     }
 
     func skip() {
-        guard let available, !busy, gitHubHint == nil else { return }
+        guard let available, !busy else { return }
         defaults.set(available.number, forKey: "updates.skipped")
-        self.available = nil
+        self.offer = nil
         status = .skipped
     }
 
@@ -258,10 +283,10 @@ final class UpdateChecker: ObservableObject {
     func reviewUpdate() {
         if status == .installing { installer?.focus(); return }
         guard supportsInstallation, let installer, !defaults.cleared, !busy,
-              let installed, let available, available > installed else { return }
+              let installed, let offer, offer.version > installed else { return }
         status = .installing
         do {
-            try installer.present(available) { [weak self] result in
+            try installer.present(offer) { [weak self] result in
                 guard let self, !self.defaults.cleared else { return }
                 switch result {
                 case .skipped:
@@ -270,6 +295,12 @@ final class UpdateChecker: ObservableObject {
                 case .dismissed: self.status = .idle
                 case .staged: self.status = .staged
                 case .failed: self.status = .installFailed
+                case .releaseChanged:
+                    // Don't keep offering the same stale badge or install another
+                    // version without asking the user to review it first.
+                    self.defaults.removeObject(forKey: "updates.latest")
+                    self.offer = nil
+                    self.status = .checkAgain
                 }
             }
         } catch {
@@ -305,6 +336,17 @@ final class UpdateChecker: ObservableObject {
         start(manually: true, recording: recording)
     }
 
+    private func fail(_ attempt: Attempt, github: CheckFailure, website: CheckFailure? = nil) {
+        guard attempt.manual else { status = .idle; return }
+        let cause = website ?? github
+        attempt.recording?.record {
+            $0.lastManualUpdateFailure = cause
+            $0.lastManualGitHubFailure = github
+            $0.lastManualWebsiteFailure = website
+        }
+        status = .failed(cause)
+    }
+
     private func start(manually: Bool, recording: DiagnosticLog.Recording? = nil) -> Task<Void, Never>? {
         guard !defaults.cleared, canCheck, !holdsUpdateFiles, let installed else { return nil }
         if let request, !request.task.isCancelled {
@@ -321,7 +363,7 @@ final class UpdateChecker: ObservableObject {
         // An interrupted or failed check at login should not cost a whole day.
         defaults.set(true, forKey: "updates.retry")
         if automatic { schedule(after: cadence.retryInterval) }
-        let task = Task { [weak self, fetch, fallback] in
+        let task = Task { [weak self, github, website] in
             // A cancelled transport may finish after a replacement has already started.
             defer {
                 if let self, self.request?.attempt === attempt {
@@ -330,49 +372,59 @@ final class UpdateChecker: ObservableObject {
                 }
             }
             guard !Task.isCancelled else { return }
-            let latest: ReleaseVersion
+            let cached = self?.defaults.string(forKey: "updates.latest").flatMap(ReleaseVersion.init)
+            let result: UpdateOffer
+            var primaryFailure: CheckFailure?
             do {
-                latest = try await fetch()
+                let primary = try await github()
+                if let cached, cached > installed, primary.version < cached {
+                    throw CheckFailure.invalidVersion
+                }
+                result = primary
             } catch {
                 guard !Task.isCancelled else { return }
-                guard attempt.manual, let reason = CheckFailure.reason(for: error) else {
+                guard let reason = CheckFailure.reason(for: error) else {
                     self?.status = .idle
                     return
                 }
-
-                // Keep the website failure and its retry schedule even if GitHub responds.
-                var hint: ReleaseVersion?
-                if let fallback, reason.allowsGitHubFallback {
-                    self?.status = .checkingGitHub
-                    do {
-                        hint = try await fallback()
-                    } catch {
-                        // Cancellation ends the entire check. Other fallback errors
-                        // leave the original website diagnosis intact.
-                        guard !Task.isCancelled else { return }
-                        if CheckFailure.reason(for: error) == nil {
-                            self?.status = .idle
-                            return
-                        }
+                primaryFailure = reason
+                guard let website, reason.allowsFallback else {
+                    self?.fail(attempt, github: reason)
+                    return
+                }
+                self?.status = .checkingWebsite
+                do {
+                    let version = try await website()
+                    guard !Task.isCancelled else { return }
+                    // A Pages deployment can trail a published release. Never erase a
+                    // newer known release or claim an older build is up to date.
+                    guard version >= max(installed, cached ?? installed) else {
+                        self?.fail(attempt, github: reason, website: .invalidVersion)
+                        return
                     }
+                    result = UpdateOffer(version: version, source: .website)
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    guard let secondary = CheckFailure.reason(for: error) else {
+                        self?.status = .idle
+                        return
+                    }
+                    self?.fail(attempt, github: reason, website: secondary)
+                    return
                 }
-                guard !Task.isCancelled, let self else { return }
-                attempt.recording?.record { $0.lastManualUpdateFailure = reason }
-                let previous = self.defaults.string(forKey: "updates.latest").flatMap(ReleaseVersion.init)
-                if let hint, hint > installed, hint >= (previous ?? installed), hint != self.available {
-                    self.status = .gitHubHint(reason, hint)
-                } else {
-                    self.status = .failed(reason)
-                }
-                return
             }
             guard !Task.isCancelled, let self else { return }
+            attempt.recording?.record {
+                $0.lastManualGitHubFailure = primaryFailure
+                $0.lastManualWebsiteFailure = nil
+            }
+            let latest = result.version
             let manual = attempt.manual
             self.defaults.removeObject(forKey: "updates.retry")
             if self.automatic { self.schedule(after: self.cadence.regularInterval) }
             self.defaults.set(latest.number, forKey: "updates.latest")
             let skipped = self.defaults.string(forKey: "updates.skipped") == latest.number
-            self.available = latest > installed && (manual || !skipped) ? latest : nil
+            self.offer = latest > installed && (manual || !skipped) ? result : nil
             self.status = latest <= installed ? .current : (self.available == nil ? .skipped : .idle)
         }
         request = (attempt, task)

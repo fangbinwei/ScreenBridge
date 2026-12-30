@@ -45,9 +45,13 @@ Use a higher stable `X.Y.Z` for every published fix. The app compares those thre
 
 每次发布修复都要提高正式版本号 `X.Y.Z`。应用比较这三个数字，只改构建号不会触发提醒。只有同时提供匹配的 `--release` 和 `--base-url` 才生成 `appcast.json`。应用从官网根目录直接读取版本文件，不跟随重定向。文件只提供版本号。构建时写入的仓库名（CI 使用 `GITHUB_REPOSITORY`，本地默认为 `fangbinwei/ScreenBridge`）必须与 `UpdateChecker.swift` 中的仓库一致，应用才会检查更新。分发自己的分支时，请同时修改该文件内的版本文件地址与仓库名，本地构建也需设置 `GITHUB_REPOSITORY`。Pages 上传前会核对两项配置，上传后会检查官网是否直接返回 HTTP 200 和本次生成的版本文件。上线后检查失败不会自动回退部署。
 
-In v0.6.5 and later, a failed manual check can make one anonymous GitHub latest-release request, except when offline, cancelled or asked to authenticate. Cancelling authentication ends the check silently. Only HTTP 407 identifies a proxy challenge. Automatic checks use the website alone. Test the fallback with fixtures. A newer stable GitHub tag may show a link but must never change the saved version, badge, skipped version or Sparkle input. A successful website response, even a stale one, skips GitHub.
+**v0.6.6 and later** — Both manual and automatic checks query `GET /repos/fangbinwei/ScreenBridge/releases/latest` anonymously on `api.github.com`. Test both paths with fixtures. A stable tag ends the lookup unless it predates a newer cached offer. Stale responses must not clear an update notification. On failure, try the website’s `appcast.json` once unless offline, cancelled or asked to authenticate, including by a proxy. Either source can offer an update for review. Automatic checks remain opt-in and run every 24 hours, with a one-hour retry after a failed check.
 
-从 v0.6.5 起，手动检查失败后可匿名查询一次 GitHub 最新正式版。断网、取消或需要身份验证时跳过。取消身份验证时静默结束。只有 HTTP 407 会提示代理需要身份验证。自动检查只访问官网。用模拟响应验收备用查询，确认新的正式版标签只提供链接，不改变缓存、菜单提醒、已跳过版本或传给 Sparkle 的版本。官网正常返回版本号时，即使内容滞后，也不会查询 GitHub。
+**v0.6.6 及以上版本**　手动和自动检查都先匿名请求上面的 GitHub 最新正式版接口。用模拟响应分别验证两个渠道。如果正式版标签早于已缓存的可用版本，改查官网，保留已有的更新提醒。其余有效正式版标签可直接使用。请求失败时改查一次官网的 `appcast.json`，断网、取消或需要身份验证（包括代理认证）时跳过。两个渠道查到新版后，用户都可点「查看更新…」。自动检查仍默认关闭，开启后每 24 小时检查一次，失败后约一小时重试。
+
+Keep both website feeds available for older clients. In v0.6.5, automatic checks only use the website. A manual check can fall back to a GitHub link, but in-app updates still require the website.
+
+请保留官网的两份更新文件，供旧客户端使用。v0.6.5 自动检查只访问官网。手动检查失败时可通过 GitHub 提供发布页链接，应用内更新仍需访问官网。
 
 ### Signed updates · 更新签名
 
@@ -63,9 +67,13 @@ Keep the Sparkle private key in Keychain with a secure backup. Only the public k
 
 用钥匙串保管 Sparkle 私钥并安全备份。仓库仅保存公钥。GitHub 的 `release-signing` 环境只允许受保护的 `v*.*.*` 标签使用，私钥以 Base64 格式保存在该环境的 `SPARKLE_PRIVATE_KEY` 中，普通分支和 PR 均不使用它。密钥丢失时需要安排手动升级。
 
-The tag workflow signs the universal ZIP and `appcast.xml` with the pinned Sparkle tool. The release description includes the public, signed XML as a Base64 HTML comment so Pages can rebuild after Actions artifacts expire. **Preserve the `screenbridge-appcast-v1` comment when editing release notes.** Pages verifies the feed and the downloaded ZIP against the pinned public key before deploying the XML unchanged alongside the JSON file. Missing, duplicate or invalid metadata stops deployment. Releases v0.6.0 through v0.6.2 still use their original XML attachment. Keep those assets available.
+The tag workflow signs the universal ZIP and `appcast.xml` with the pinned Sparkle tool. The release notes include the Base64-encoded XML in an HTML comment. No separate XML asset is needed. **Preserve the `screenbridge-appcast-v1` comment when editing release notes.** Pages verifies the feed and the downloaded ZIP against the pinned public key before deploying the XML unchanged alongside the JSON file. Missing, duplicate or invalid metadata stops deployment. Releases v0.6.0 through v0.6.2 still use their original XML attachment. Keep those assets available.
 
-标签工作流用固定版本的 Sparkle 工具签署安装包和 `appcast.xml`。发布说明中的 HTML 注释保存一份 Base64 编码的公开签名清单，方便 CI 产物过期后重新部署。**编辑发布说明时请保留 `screenbridge-appcast-v1` 注释。** Pages 先用固定公钥校验清单和下载的安装包，再将原始 XML 和 JSON 一起部署。清单缺失、重复或无效时，部署会中止。v0.6.0 至 v0.6.2 仍从原有附件读取清单，请保留旧版文件。
+标签工作流用固定版本的 Sparkle 工具签署安装包和 `appcast.xml`。发布说明中的 HTML 注释保存一份 Base64 编码的签名清单，无需额外上传 XML 附件。**编辑发布说明时请保留 `screenbridge-appcast-v1` 注释。** Pages 先用固定公钥校验清单和下载的安装包，再将原始 XML 和 JSON 一起部署。清单缺失、重复或无效时，部署会中止。v0.6.0 至 v0.6.2 仍从原有附件读取清单，请保留旧版文件。
+
+For v0.6.6 and later, test **Review Update…** with the website unreachable. ScreenBridge serves the signed XML from the release notes to Sparkle temporarily on `127.0.0.1`. Check that the listener closes after the update session. Test the website fallback with the GitHub API unavailable. Both paths require a signed feed matching the expected version, a higher build number and the exact GitHub Releases URL for the universal ZIP. Confirm that Sparkle waits for approval before downloading and verifies the ZIP before extraction.
+
+验收 v0.6.6 及以上版本时，先在官网不可达的情况下点「查看更新…」。应用会通过 `127.0.0.1` 临时将发布说明中的签名清单提供给 Sparkle。确认更新会话结束后不再监听。再模拟 GitHub API 不可用，验证官网备用渠道。两个渠道都要求清单签名有效、版本匹配、构建号递增，且通用 ZIP 的下载地址与 GitHub Releases 的固定地址完全一致。确认 Sparkle 在用户同意后才下载，并在解压前验证安装包签名。
 
 ## App signing · 应用签名
 

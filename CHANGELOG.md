@@ -2,6 +2,13 @@
 
 [English README](README.md) · [中文说明](README.zh-CN.md)
 
+## 0.6.6 (49) · Check GitHub first · 优先从 GitHub 检查更新
+
+- ScreenBridge checks GitHub first and falls back to the website. If the website is blocked, you can still review and install signed updates from GitHub.
+- ScreenBridge 优先从 GitHub 检查更新，查询失败时会尝试官网。即使官网被拦截，也能通过 GitHub 查看并安装签名更新。
+- Diagnostic recordings now show which source failed during a manual check, even if the other source succeeded.
+- 手动检查时，即使备用查询成功，诊断摘要也会标明哪个渠道查询失败。
+
 ## 0.6.5 (48) · Update checks and diagnostics · 更新检查与诊断
 
 - When a manual update check fails, General explains why. If GitHub lists a newer stable version, you may also see a link to its release notes. In-app installation still requires the signed update feed.

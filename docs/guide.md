@@ -34,9 +34,10 @@ Choose an action for a corner of the main display in **Hot Corners**, then slide
 
 ## Updates
 
-Choose **Check for Updates** in the menu bar or **General**. Automatic checks are off by default. If enabled, ScreenBridge checks daily while running and shows a dot by its menu bar icon when an update is available.
+Choose **Check for Updates** in the menu bar or **General**. Automatic checks are off by default. If enabled, ScreenBridge checks daily while running, retries failed checks after an hour and shows a dot by its menu bar icon when an update is available.
 
-Starting with v0.6.5, if a manual check fails, General shows the reason. ScreenBridge may then check GitHub once for a newer stable release. It skips this step if you’re offline, authentication is required or you cancel the check. Cancelling authentication ends the check without logging a failure. A GitHub result only links to the release page. It won’t replace a saved version or enable in-app installation. To install in the app, check again when the website is available.
+- **v0.6.6 and later** — Manual and automatic checks ask GitHub for the latest stable release first. No account or token is needed. If that check fails, ScreenBridge tries the website unless you’re offline, authentication is required or you cancel. Either source can offer an in-app update.
+- **v0.6.5** — Automatic checks use only the website. If a manual check fails, ScreenBridge may find a newer release on GitHub and show a link. To update in the app, check again when the website is reachable.
 
 - **Upgrading from v0.5.0?** This version can only notify you. Choose **View on GitHub**, download and unzip the `-universal.zip` file, quit ScreenBridge and replace the copy in Applications.
 - **In v0.6.0 or later**, open **General → Review Update…** when a newer version is available. Confirm in the Sparkle dialog to download and install it. Checking for updates alone never downloads or installs the app. You can still use **View on GitHub** to update manually.
@@ -58,7 +59,10 @@ Debug Mode is off by default in v0.6.0 and later, including ScreenBridge Dev. Th
 2. Reproduce the issue. For pointer issues, make sure **Enable ScreenBridge** is on. The menu bar icon shows **REC** while recording. Pausing tracking or closing Settings leaves the recording open.
 3. Click **Stop and Save** or choose **Stop Debugging and Save Log** from the menu bar. Finder selects `last-session.json`.
 
-To troubleshoot an update check, start recording **before** clicking **Check for Updates** and wait for the result before saving. In v0.6.5 and later, `lastManualUpdateFailure` records only the most recent manual website check failure category, even when GitHub returns a result. URLs, proxy settings and raw errors are excluded. Automatic checks and cancellations leave this field unchanged.
+To troubleshoot an update check, start recording **before** clicking **Check for Updates** and wait for the result before saving. Automatic checks and cancellations leave these fields unchanged. The log excludes URLs, proxy settings and raw errors.
+
+- **v0.6.6 and later** — `lastManualUpdateFailure` records the most recent failure of a manual check as a whole. The two source fields, `lastManualGitHubFailure` and `lastManualWebsiteFailure`, cover the last completed manual check. Each appears only if that source failed. For example, if GitHub times out but the website succeeds, the log records the timeout under `lastManualGitHubFailure`.
+- **v0.6.5** — `lastManualUpdateFailure` records only the most recent website failure during a manual check, even if GitHub responded.
 
 Quitting normally during a recording also saves it. Each save replaces the previous summary. It includes macOS and app versions, recording times, Accessibility and tracking status, display counts, crossing settings, event counts, timing and errors. ScreenBridge never uploads the log. Review it before sharing it in a [bug report](../CONTRIBUTING.md).
 
@@ -88,7 +92,9 @@ Clearing the release app’s data also removes the Sparkle update cache in `~/Li
 
 Pointer alignment and hot corners work offline. Even in Debug Mode, ScreenBridge doesn’t record keystrokes, pointer paths or screen contents.
 
-Update checks fetch [appcast.json](https://screenbridge.nicelittle.app/appcast.json) and compare versions on your Mac. Automatic checks contact only the website. Starting with v0.6.5, a failed manual check may also request `api.github.com/repos/fangbinwei/ScreenBridge/releases/latest` without signing in. Neither request includes your installed version, display layout, preferences or diagnostics. In v0.6.0 or later, clicking **Review Update…** asks Sparkle to verify the signed `appcast.xml` from the same site. If you confirm, Sparkle downloads the universal ZIP from GitHub Releases and verifies its signature before unpacking it.
+ScreenBridge compares versions on your Mac. Requests to the [GitHub Releases API](https://api.github.com/repos/fangbinwei/ScreenBridge/releases/latest) and the website’s [appcast.json](https://screenbridge.nicelittle.app/appcast.json) omit your installed version, display layout, preferences and diagnostics.
+
+In v0.6.6 and later, clicking **Review Update…** lets Sparkle read the signed `appcast.xml` from the GitHub release notes through a temporary address on your Mac (`127.0.0.1`). No service stays running. The website fallback and earlier versions with in-app updates use the website’s signed XML. Sparkle verifies the feed, waits for your confirmation, then downloads the universal ZIP from GitHub Releases and checks its signature before unpacking it.
 
 The website uses [Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/) for aggregate page views and referrals. Selecting the app download shows the installation guide and links directly to GitHub Releases. The app doesn’t report installations or launches.
 

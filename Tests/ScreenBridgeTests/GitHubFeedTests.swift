@@ -44,6 +44,11 @@ private final class GitHubFeedFixture: URLProtocol {
             return
         case "partial": status = 206
         case "rate": status = 429
+        case "exhausted": status = 403; headers["X-RateLimit-Remaining"] = "0"
+        case "retryAfter": status = 403; headers["Retry-After"] = "60"
+        case "forbidden": status = 403
+        case "embedded": release["body"] = "Notes\r\n<!-- screenbridge-appcast-v1:PGZlZWQvPg== -->\r\n"
+        case "corrupt": release["body"] = "<!-- screenbridge-appcast-v1:!! -->"
         case "maintenance": status = 503
         case "draft": release["draft"] = true
         case "prerelease": release["prerelease"] = true
@@ -70,7 +75,7 @@ private final class GitHubFeedFixture: URLProtocol {
 }
 
 final class GitHubFeedTests: XCTestCase {
-    private func load(_ fixture: String) async throws -> ReleaseVersion {
+    private func load(_ fixture: String) async throws -> UpdateOffer {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [GitHubFeedFixture.self]
         config.httpAdditionalHeaders = ["X-Fixture": fixture]
@@ -81,11 +86,71 @@ final class GitHubFeedTests: XCTestCase {
 
     func testOnlyStableTagSuppliesVersionAndLinkAtOrBelowLimit() async throws {
         for fixture in ["stable", "limit"] {
-            let version = try await load(fixture)
+            let version = try await load(fixture).version
             XCTAssertEqual(version.number, "1.10.0")
             XCTAssertEqual(version.releaseURL.absoluteString,
                            "https://github.com/\(UpdateFeed.repository)/releases/tag/v1.10.0")
         }
+    }
+
+    func testOnlyOneCanonicalMarkerSuppliesXML() async throws {
+        let embedded = try await load("embedded")
+        XCTAssertEqual(embedded.source, .github(Data("<feed/>".utf8)))
+        for fixture in ["stable", "corrupt"] {
+            let release = try await load(fixture)
+            XCTAssertEqual(release.source, .website)
+        }
+        let prefix = "<!-- screenbridge-appcast-v1:"
+        let marker = prefix + "YQ== -->"
+        for notes in ["", prefix + " -->", marker + "\n" + marker, marker + "\n" + prefix,
+                      " " + marker, marker + " extra", prefix + "YR== -->", prefix + "Y Q== -->",
+                      prefix + "https://example.invalid -->"] {
+            XCTAssertNil(UpdateFeed.embeddedFeed(notes), notes)
+        }
+        for size in [16384, 16385] {
+            let xml = Data(repeating: 42, count: size)
+            let notes = prefix + xml.base64EncodedString() + " -->"
+            XCTAssertEqual(UpdateFeed.embeddedFeed(notes), size == 16384 ? xml : nil)
+        }
+    }
+
+    func testRateLimitIsDistinguishedFromOrdinaryForbidden() async {
+        for name in ["exhausted", "retryAfter", "rate", "forbidden"] {
+            do {
+                _ = try await load(name)
+                XCTFail("Unexpected success: " + name)
+            } catch {
+                XCTAssertEqual(CheckFailure.reason(for: error), name == "forbidden" ? .http : .rateLimit)
+            }
+        }
+    }
+
+    func testReviewReusesExactXMLAndRechecksCachedVersionOnly() async throws {
+        let embedded = try await load("embedded")
+        let website = try await load("stable")
+        let cached = UpdateOffer(version: embedded.version, source: .cached)
+        let blocked: () async throws -> UpdateOffer = {
+            XCTFail("Unexpected GitHub request")
+            throw CheckFailure.offline
+        }
+        let fromMemory = try await embedded.xmlForReview(github: blocked)
+        XCTAssertEqual(fromMemory, Data("<feed/>".utf8))
+        let fromWebsite = try await website.xmlForReview(github: blocked)
+        XCTAssertNil(fromWebsite)
+        let refreshed = try await cached.xmlForReview { embedded }
+        XCTAssertEqual(refreshed, fromMemory)
+        let fallback = try await cached.xmlForReview { throw CheckFailure.rateLimit }
+        XCTAssertNil(fallback)
+        for reason in [CheckFailure.authenticationRequired, .proxyConnection, .offline] {
+            do {
+                _ = try await cached.xmlForReview { throw reason }
+                XCTFail("Must stop on authentication or offline")
+            } catch { XCTAssertEqual(error as? CheckFailure, reason) }
+        }
+        do {
+            _ = try await cached.xmlForReview { try await self.load("v1.11.0") }
+            XCTFail("Should not open a different release")
+        } catch { XCTAssertEqual(error as? CheckFailure, .invalidVersion) }
     }
 
     func testRejectsUntrustedResponsesAndExcessBytes() async {

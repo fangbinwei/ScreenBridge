@@ -22,7 +22,7 @@ If the pointer still jumps, open **Settings → Displays**. Drag an orange displ
 
 ## Update or uninstall
 
-- **Updating?** [Review and confirm updates in General](docs/guide.md#updates) in v0.6.0 or later. If a manual check fails, v0.6.5 can also look up the release on GitHub.
+- **Updating?** [Review and confirm updates in General](docs/guide.md#updates) in v0.6.0 or later. Starting with v0.6.6, ScreenBridge checks GitHub first and falls back to the website.
 - **Uninstalling?** See [how to keep or clear your data](docs/guide.md#uninstall) before moving the app to the Trash.
 
 ## Build from source
