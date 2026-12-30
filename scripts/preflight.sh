@@ -38,6 +38,14 @@ if $release; then
     [[ $(git rev-parse HEAD) == "$commit" ]] || { echo 'HEAD changed during checkout.' >&2; exit 1; }
 fi
 
+# UpdateSchedule comes from AppleComponents. See CONTRIBUTING.md for the upstream digest.
+schedule=Sources/UpdatePolicy/UpdateSchedule.swift
+if [[ ! -f $schedule || -L $schedule || -L Sources/UpdatePolicy || -L Sources ]]; then
+    echo 'Expected a local UpdateSchedule source file.' >&2
+    exit 1
+fi
+printf '%s  %s\n' '7eb7a40eb00dd0f8092746e1b5e8931c7fe9dc81f6d60979582096c31b93d668' "$schedule" | shasum -a 256 -c -
+
 echo 'Checking the Git index, website and release workflows…'
 git diff --check HEAD
 python3 scripts/check-privacy.py

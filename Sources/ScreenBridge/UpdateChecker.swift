@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import UpdatePolicy
 
 /// Only stable tags can be published. Keep this grammar in sync with render-site.py.
 struct ReleaseVersion: Comparable {
@@ -171,8 +172,7 @@ final class UpdateChecker: ObservableObject {
         }
     }
     private var request: (attempt: Attempt, task: Task<Void, Never>)?
-    private let day: TimeInterval = 24 * 60 * 60
-    private let retry: TimeInterval = 60 * 60
+    private let cadence = UpdateSchedule()
 
     convenience init(defaults: AppPreferences, rehearsal: Bool = false) {
         self.init(defaults: defaults,
@@ -282,14 +282,13 @@ final class UpdateChecker: ObservableObject {
     @discardableResult
     func checkIfDue() -> Task<Void, Never>? {
         guard automatic, installed != nil else { return nil }
-        if holdsUpdateFiles { schedule(after: retry); return nil }
-        if let last = defaults.object(forKey: "updates.lastAttempt") as? Date {
-            let elapsed = now().timeIntervalSince(last)
-            let interval = defaults.bool(forKey: "updates.retry") ? retry : day
-            if elapsed >= 0, elapsed < interval {
-                schedule(after: interval - elapsed)
-                return nil
-            }
+        if holdsUpdateFiles { schedule(after: cadence.retryInterval); return nil }
+        let last = defaults.object(forKey: "updates.lastAttempt") as? Date
+        let delay = cadence.remainingDelay(elapsedSeconds: last.map { now().timeIntervalSince($0) },
+                                           retry: defaults.bool(forKey: "updates.retry"))
+        if delay > 0 {
+            schedule(after: delay)
+            return nil
         }
         return start(manually: false)
     }
@@ -312,7 +311,7 @@ final class UpdateChecker: ObservableObject {
             if manually { request.attempt.join(recording) }
             // Automatic checks may have just been enabled during a manual one.
             // A clock rollback can make it due immediately, with no timer yet.
-            if automatic && timer?.isValid != true { schedule(after: retry) }
+            if automatic && timer?.isValid != true { schedule(after: cadence.retryInterval) }
             return request.task
         }
         let attempt = Attempt()
@@ -321,7 +320,7 @@ final class UpdateChecker: ObservableObject {
         defaults.set(now(), forKey: "updates.lastAttempt")
         // An interrupted or failed check at login should not cost a whole day.
         defaults.set(true, forKey: "updates.retry")
-        if automatic { schedule(after: retry) }
+        if automatic { schedule(after: cadence.retryInterval) }
         let task = Task { [weak self, fetch, fallback] in
             // A cancelled transport may finish after a replacement has already started.
             defer {
@@ -370,7 +369,7 @@ final class UpdateChecker: ObservableObject {
             guard !Task.isCancelled, let self else { return }
             let manual = attempt.manual
             self.defaults.removeObject(forKey: "updates.retry")
-            if self.automatic { self.schedule(after: self.day) }
+            if self.automatic { self.schedule(after: self.cadence.regularInterval) }
             self.defaults.set(latest.number, forKey: "updates.latest")
             let skipped = self.defaults.string(forKey: "updates.skipped") == latest.number
             self.available = latest > installed && (manual || !skipped) ? latest : nil
