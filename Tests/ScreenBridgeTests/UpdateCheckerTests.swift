@@ -679,6 +679,32 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertEqual(settings.string(forKey: "updates.skipped"), "0.6.1")
     }
 
+    @MainActor func testFractionalCheckBoundaries() async throws {
+        let now = Date(timeIntervalSinceReferenceDate: 1_000_000)
+        let installed = try XCTUnwrap(ReleaseVersion("1.0.0"))
+        for (elapsed, retry, due) in [(86_399.75, false, false), (3_599.75, true, false),
+                                      (-0.25, false, true), (-0.25, true, true)] {
+            let defaults = AppPreferences()
+            defaults.set(true, forKey: "updates.automatic")
+            defaults.set(retry, forKey: "updates.retry")
+            defaults.set(now.addingTimeInterval(-elapsed), forKey: "updates.lastAttempt")
+            var calls = 0
+            let checker = UpdateChecker(defaults: defaults, version: installed.number, now: { now }) {
+                calls += 1
+                return installed
+            }
+            defer { checker.stopForExit() }
+            await checker.checkIfDue()?.value
+            XCTAssertEqual(calls, due ? 1 : 0, "elapsed=\(elapsed) retry=\(retry)")
+        }
+    }
+
+    func testInstallReplyUsesExistingFallback() {
+        XCTAssertEqual(UpdateOutcome.outcome(for: .install, stage: .notDownloaded), .dismissed)
+        XCTAssertEqual(UpdateOutcome.outcome(for: .install, stage: .downloaded), .dismissed)
+        XCTAssertEqual(UpdateOutcome.outcome(for: .install, stage: .installing), .dismissed)
+    }
+
     @MainActor func testInstallingChoiceAndDeferredUpdateRetainCache() async {
         XCTAssertEqual(UpdateOutcome.outcome(for: .skip, stage: .notDownloaded), .skipped)
         XCTAssertEqual(UpdateOutcome.outcome(for: .skip, stage: .installing), .dismissed)
