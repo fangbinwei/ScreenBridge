@@ -32,6 +32,8 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      - name: Check the UpdateSchedule snapshot
+        run: bash scripts/check-schedule.sh
       - name: Check tracked files for private data
         run: python3 scripts/check-privacy.py
       - name: Test both site languages

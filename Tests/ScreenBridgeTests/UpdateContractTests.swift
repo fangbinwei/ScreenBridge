@@ -54,6 +54,57 @@ final class UpdateContractTests: XCTestCase {
         return cases
     }
 
+    func testReviewedScheduleSnapshot() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let check = Process()
+        check.executableURL = URL(fileURLWithPath: "/bin/bash")
+        check.arguments = [root.appendingPathComponent("scripts/check-schedule.sh").path]
+        check.environment = ["PATH": "/usr/bin:/bin"]
+        try check.run()
+        check.waitUntilExit()
+        XCTAssertEqual(check.terminationReason, .exit)
+        XCTAssertEqual(check.terminationStatus, 0, "UpdateSchedule snapshot check failed")
+    }
+
+    @MainActor func testRemainingDelayAndHeldUpdates() throws {
+        let now = Date(timeIntervalSinceReferenceDate: 1_000_000)
+        let preferences = AppPreferences()
+        preferences.set(true, forKey: "updates.automatic")
+        preferences.set("1.1.0", forKey: "updates.latest")
+        preferences.set(now.addingTimeInterval(-37), forKey: "updates.lastAttempt")
+        let installer = FakeInstaller()
+        let checker = UpdateChecker(defaults: preferences, version: "1.0.0", installer: installer, now: { now }) {
+            XCTFail("An early check or held update must not fetch")
+            throw URLError(.cancelled)
+        }
+        defer { checker.stopForExit() }
+
+        func expectDelay(_ seconds: TimeInterval, line: UInt = #line) throws {
+            let start = Date()
+            XCTAssertNil(checker.checkIfDue(), line: line)
+            let end = Date()
+            let timer = try XCTUnwrap(Mirror(reflecting: checker).children
+                .first { $0.label == "timer" }?.value as? Timer, line: line)
+            XCTAssertTrue(timer.isValid, line: line)
+            XCTAssertGreaterThanOrEqual(timer.fireDate, start.addingTimeInterval(seconds - 0.1), line: line)
+            XCTAssertLessThanOrEqual(timer.fireDate, end.addingTimeInterval(seconds + 0.1), line: line)
+            timer.invalidate() // Simulate a one-shot timer firing before the next check.
+        }
+
+        try expectDelay(86_400 - 37)
+        preferences.set(true, forKey: "updates.retry")
+        try expectDelay(3_600 - 37)
+        preferences.removeObject(forKey: "updates.retry")
+        preferences.removeObject(forKey: "updates.lastAttempt")
+        checker.reviewUpdate()
+        XCTAssertEqual(checker.status, .installing)
+        try expectDelay(3_600)
+        installer.complete?(.staged)
+        XCTAssertEqual(checker.status, .staged)
+        try expectDelay(3_600)
+    }
+
     func testMissingElapsedSecondsCannotStandForNoHistory() {
         let incomplete = Data(#"{"id":"due.first","retry":false,"due":true}"#.utf8)
         XCTAssertThrowsError(try JSONDecoder().decode(Contract.Check.self, from: incomplete)) { error in

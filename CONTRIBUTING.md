@@ -48,12 +48,12 @@ For website changes, run `python3 scripts/render-site.py` and try both keyboard 
 
 ### Update timing · 更新检查时机
 
-The local `UpdatePolicy` target contains only [UpdateSchedule](Sources/UpdatePolicy/UpdateSchedule.swift). Its source is lines 1–24 of AppleComponents’ `Sources/UpdatePolicy/UpdatePolicy.swift`, including the final LF. When syncing, review both the upstream file and the extracted bytes. Preflight checks the snapshot locally. ScreenBridge owns the timer, update feed and installation decisions.
+The local `UpdatePolicy` target contains only [UpdateSchedule](Sources/UpdatePolicy/UpdateSchedule.swift). Its source is lines 1–24 of AppleComponents’ `Sources/UpdatePolicy/UpdatePolicy.swift`, including the final LF. When syncing, review both the upstream file and the extracted bytes. CI, preflight and Swift tests all run the same local snapshot check. ScreenBridge owns the timer, update feed and installation decisions.
 
-本仓的 `UpdatePolicy` 目标只包含 [UpdateSchedule](Sources/UpdatePolicy/UpdateSchedule.swift)。源码取自 AppleComponents 的 `Sources/UpdatePolicy/UpdatePolicy.swift` 第 1–24 行，保留末尾换行。同步时请复核原文件和截取内容。预检仅在本仓校验快照。定时器、更新源和安装决策仍由 ScreenBridge 管理。
+本仓的 `UpdatePolicy` 目标只包含 [UpdateSchedule](Sources/UpdatePolicy/UpdateSchedule.swift)。源码取自 AppleComponents 的 `Sources/UpdatePolicy/UpdatePolicy.swift` 第 1–24 行，保留末尾换行。同步时请复核原文件和截取内容。CI、预检和 Swift 测试使用同一份本地校验脚本。定时器、更新源和安装决策仍由 ScreenBridge 管理。
 
 - Upstream SHA-256 · 原文件 `e9852fb2ae9efaca0a6aa2395a3e8711487b38557f5d3c535c116487c6f9c041`
-- [Snapshot SHA-256 · 快照校验值](scripts/preflight.sh)
+- [Snapshot SHA-256 · 快照校验值](scripts/check-schedule.sh)
 
 ### Test alongside a release · 切换开发版
 
