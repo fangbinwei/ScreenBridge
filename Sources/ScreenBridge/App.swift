@@ -60,11 +60,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var item: NSStatusItem!
     private var window: NSWindow!
     private lazy var updates = UpdateChecker(defaults: model.defaults, rehearsal: model.rehearsal)
-    private let model: Model = {
+    private let model: Model
+    private let confirmDiscard: () -> Bool
+    private let terminateForHandoff: () -> Void
+
+    override convenience init() {
         let rehearsal = CommandLine.arguments.contains("--dry-arrange")
-        return Model(arranger: rehearsal ? RefusingArranger() : SystemArranger(), rehearsal: rehearsal,
-                     defaults: .standard, diagnostics: DiagnosticLog())
-    }()
+        let model = Model(arranger: rehearsal ? RefusingArranger() : SystemArranger(), rehearsal: rehearsal,
+                          defaults: .standard, diagnostics: DiagnosticLog())
+        self.init(model: model, confirmDiscard: {
+            let alert = NSAlert()
+            alert.messageText = tr("debug.saveFailed")
+            alert.addButton(withTitle: tr("button.cancel"))
+            alert.addButton(withTitle: tr("debug.discard"))
+            return alert.runModal() == .alertSecondButtonReturn
+        }, terminateForHandoff: {
+            if NSApp.modalWindow != nil { NSApp.abortModal() }
+            NSApp.terminate(nil)
+        })
+    }
+
+    init(model: Model, confirmDiscard: @escaping () -> Bool, terminateForHandoff: @escaping () -> Void) {
+        self.model = model
+        self.confirmDiscard = confirmDiscard
+        self.terminateForHandoff = terminateForHandoff
+        super.init()
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         NSApp.mainMenu = mainMenu()
@@ -249,18 +271,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         handingOffToRelease = true
         model.cancelArrangement()
         model.pause()
-        if NSApp.modalWindow != nil { NSApp.abortModal() }
-        NSApp.terminate(nil)
+        terminateForHandoff()
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        if model.recordingDiagnostics, (try? model.saveDiagnostics()) == nil, !handingOffToRelease {
-            let alert = NSAlert()
-            alert.messageText = tr("debug.saveFailed")
-            alert.addButton(withTitle: tr("button.cancel"))
-            alert.addButton(withTitle: tr("debug.discard"))
-            guard alert.runModal() == .alertSecondButtonReturn || handingOffToRelease else { return .terminateCancel }
+        let mayQuit = model.saveDiagnosticsBeforeQuit {
+            if handingOffToRelease { return true }
+            return confirmDiscard() || handingOffToRelease
         }
+        guard mayQuit else { return .terminateCancel }
         model.cancelArrangement()
         model.pause()
         // A display write already submitted to macOS must finish or roll back

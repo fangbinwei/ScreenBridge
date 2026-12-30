@@ -12,9 +12,11 @@ final class Model: ObservableObject {
     @Published var config: BridgeConfiguration
     @Published var enabled = false
     @Published var status = tr("status.paused")
-    @Published var trusted = AXIsProcessTrusted()
+    @Published var trusted: Bool
     var stateChanged: (() -> Void)?
     private let engine: CursorEngine
+    private let observeSystem: Bool
+    private var accessGranted: Bool { observeSystem ? AXIsProcessTrusted() : trusted }
     @Published private(set) var recordingDiagnostics = false {
         didSet { stateChanged?() }
     }
@@ -32,7 +34,7 @@ final class Model: ObservableObject {
     @Published var showsOffsetCalibration = false
     @Published var editingCornerZones = false { didSet { refreshCornerZones() } }
     /// System Settings' hot corners, re-read every 2 s, to warn about double triggers.
-    @Published private(set) var systemCorners = HotCornerSupport.systemCorners()
+    @Published private(set) var systemCorners: [ScreenCorner: CornerSetting]
     var cornerConflicts: [ScreenCorner: String] {
         HotCornerSupport.conflicts(screens: nodes, configuration: config, system: systemCorners)
     }
@@ -445,7 +447,12 @@ final class Model: ObservableObject {
     }
 
     init(arranger: DisplayArranger, rehearsal: Bool, defaults: AppPreferences, diagnostics: DiagnosticLog,
+         observeSystem: Bool = true,
          readDisplays: @escaping () -> [Display] = Display.all) {
+        // Isolated model tests supply their own displays, settings and trust state.
+        self.observeSystem = observeSystem
+        trusted = observeSystem && AXIsProcessTrusted()
+        systemCorners = observeSystem ? HotCornerSupport.systemCorners() : [:]
         // Simulation starts from the user's preferences but never writes back
         // settings, calibration, startup choices or the last selected tab.
         engine = CursorEngine(diagnostics: diagnostics)
@@ -470,7 +477,7 @@ final class Model: ObservableObject {
             config.correctCursor = !found.isEmpty && found.allSatisfy(\.sizeTrusted)
         }
         // First run with own hot corners: start from what System Settings has.
-        if config.corners == nil { config.corners = HotCornerSupport.imported() }
+        if config.corners == nil { config.corners = observeSystem ? HotCornerSupport.imported() : [:] }
         reloadDisplays(initial: true)
         // A write that was cut short (a crash, a forced quit): when the arrangement it set
         // out for is there, store the calibration that goes with it. Nothing is written
@@ -491,6 +498,16 @@ final class Model: ObservableObject {
         engine.onFailure = { [weak self] message in
             self?.pause(message: message)
         }
+        if observeSystem { startSystemObservation() }
+        if wantsEnabled { resume() }
+        // @Published emits before the value is stored; hop to the next turn of the
+        // main queue so saveAndApply reads the new configuration.
+        configChanges = $config.dropFirst().removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.saveAndApply() }
+    }
+
+    private func startSystemObservation() {
         observer = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
             object: nil, queue: .main) { [weak self] _ in
                 self?.sizeRereads = 5
@@ -507,12 +524,6 @@ final class Model: ObservableObject {
             }
             self.refreshAccess(AXIsProcessTrusted())
         }
-        if wantsEnabled { resume() }
-        // @Published emits before the value is stored; hop to the next turn of the
-        // main queue so saveAndApply reads the new configuration.
-        configChanges = $config.dropFirst().removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.saveAndApply() }
     }
 
     deinit {
@@ -665,7 +676,7 @@ final class Model: ObservableObject {
         let converted = config.convertingAlignments(for: links)
         if converted != config { config = converted }
         guard !initial && (enabled || waitingForDisplays) else { return saveAndApply() }
-        guard AXIsProcessTrusted() else {
+        guard accessGranted else {
             pause(message: tr("status.revoked"))
             return saveAndApply()
         }
@@ -685,13 +696,13 @@ final class Model: ObservableObject {
         releaseStaleScreenSaverHold()
         if enabled {
             if let error = validation { pause(message: error) }
-            else if !AXIsProcessTrusted() { pause(message: tr("status.revoked")) }
+            else if !accessGranted { pause(message: tr("status.revoked")) }
             else {
                 engine.systemCorners = systemCorners
                 engine.router = router
                 if enabled { status = runningStatus }
             }
-        } else if waitingForDisplays && validation == nil && AXIsProcessTrusted() {
+        } else if waitingForDisplays && validation == nil && accessGranted {
             // The arrangement recovered, or a settings fix made it valid again.
             return start()
         }
@@ -699,6 +710,7 @@ final class Model: ObservableObject {
     }
     /// Release the hold if a corner changes action or returns to macOS control.
     private func releaseStaleScreenSaverHold() {
+        guard observeSystem else { return }
         let acting = HotCornerSupport.read(screens: nodes, configuration: config, system: systemCorners)
         ScreenSaverHold.shared.release(unlessHeldBy: Set(acting.targets.filter { $0.action == 6 }.map(\.corner)),
                                        in: acting.bounds)
@@ -714,7 +726,10 @@ final class Model: ObservableObject {
     }
     /// The menu bar and General share the same explicit request to enable.
     /// Remember it while macOS handles permission, without starting the tap early.
-    func toggle(requestAccess: () -> Bool = Model.requestAccess) {
+    func toggle() {
+        toggle { observeSystem ? Self.requestAccess() : trusted }
+    }
+    func toggle(requestAccess: () -> Bool) {
         // Pausing while displays reconnect cancels automatic resume.
         if enabled || waitingForDisplays { wantsEnabled = false; pause(); return }
         wantsEnabled = true
@@ -726,7 +741,7 @@ final class Model: ObservableObject {
         waitingForDisplays = false
         engine.systemCorners = systemCorners
         engine.router = router
-        enabled = engine.start()
+        enabled = observeSystem && engine.start()
         status = enabled ? runningStatus : tr("status.failed")
         refreshGuides()
         stateChanged?()
@@ -735,6 +750,7 @@ final class Model: ObservableObject {
     /// or protection is not on (first run, or the user left it paused).
     var needsAttention: Bool { !trusted || !(enabled || waitingForDisplays) }
     private func refreshCornerZones() {
+        guard observeSystem else { return }
         guard showCornerZones || editingCornerZones else { return cornerZones.hide() }
         cornerZones.show(corners: HotCornerSupport.overview(screens: nodes, configuration: config), band: config.corner,
                          trigger: config.trigger, conflicts: cornerConflicts)
@@ -742,6 +758,7 @@ final class Model: ObservableObject {
     /// Correction is in effect only while protection runs with correction on.
     var correctionActive: Bool { enabled && config.correctCursor }
     private func refreshGuides() {
+        guard observeSystem else { return }
         guard canShowGuides else { return guides.hide() }
         let mainBounds = CGDisplayBounds(CGMainDisplayID())
         // During a drag, preview the corrected landing positions for the proposed
@@ -759,7 +776,7 @@ final class Model: ObservableObject {
     func pause(message: String = tr("status.paused")) {
         waitingForDisplays = false
         engine.stop(); enabled = false; status = message
-        ScreenSaverHold.shared.release()
+        if observeSystem { ScreenSaverHold.shared.release() }
         refreshGuides()
         stateChanged?()
     }
@@ -785,6 +802,10 @@ final class Model: ObservableObject {
         let file = try engine.finishDiagnostics()
         recordingDiagnostics = false
         return file
+    }
+
+    func saveDiagnosticsBeforeQuit(discardOnFailure: () -> Bool) -> Bool {
+        !recordingDiagnostics || (try? saveDiagnostics()) != nil || discardOnFailure()
     }
 
     var canClearLocalData: Bool { !rehearsal && !arranging && defaults.canClear }

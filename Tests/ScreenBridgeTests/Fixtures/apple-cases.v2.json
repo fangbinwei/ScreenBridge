@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 2,
+  "sourceSHA256": "a2e822227af116dea102bb5745c8f7c7244742b5983818a104eccb436195b794",
+  "diagnosticExport": [
+    {
+      "id": "report.url",
+      "input": "https://route-ax31.invalid/path-kd42?session=value-qz24",
+      "forbidden": [
+        "route-ax31",
+        "path-kd42",
+        "value-qz24"
+      ]
+    },
+    {
+      "id": "report.proxy",
+      "input": "http://agent-rt72:example-np62@relay-wh91.invalid:3128",
+      "forbidden": [
+        "agent-rt72",
+        "example-np62",
+        "relay-wh91"
+      ]
+    },
+    {
+      "id": "report.path",
+      "input": "~/team-sj53/\u76ee\u5f55 ew46/item-mf37.txt",
+      "forbidden": [
+        "team-sj53",
+        "\u76ee\u5f55 ew46",
+        "item-mf37"
+      ]
+    },
+    {
+      "id": "report.identity",
+      "input": "device-uk15 (name-bw26)",
+      "forbidden": [
+        "device-uk15",
+        "name-bw26"
+      ]
+    },
+    {
+      "id": "report.network",
+      "input": "{\"peer\":\"lan-kx63.invalid\",\"interface\":\"link-zr83\"}",
+      "forbidden": [
+        "lan-kx63",
+        "link-zr83"
+      ]
+    },
+    {
+      "id": "report.vehicle",
+      "input": "vehicle-fn89 at place-tv47",
+      "forbidden": [
+        "vehicle-fn89",
+        "place-tv47"
+      ]
+    },
+    {
+      "id": "report.error",
+      "input": "unexpected error-pd81\n--task=job-vk23 \"\u8c03\u8bd5\u793a\u4f8b\"",
+      "forbidden": [
+        "error-pd81",
+        "job-vk23",
+        "\u8c03\u8bd5\u793a\u4f8b"
+      ]
+    }
+  ]
+}

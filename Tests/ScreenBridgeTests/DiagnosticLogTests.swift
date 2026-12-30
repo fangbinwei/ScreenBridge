@@ -2,6 +2,14 @@ import XCTest
 @testable import ScreenBridge
 
 final class DiagnosticLogTests: XCTestCase {
+    static let summaryKeys: Set<String> = [
+        "version", "build", "commit", "edition", "macOS", "startedAt", "endedAt", "tapLocation",
+        "trackingSessions", "positionCorrection", "cornerActivations", "beyondDisabled", "resistanceHolds",
+        "mouseEvents", "corrections", "holds", "staleEvents", "timeoutRecoveries", "buttonResyncs",
+        "configurationUpdates", "convertedTimestamps", "unknownTimestamps", "pointerPlacements",
+        "cornerBarrierHolds", "releasedCrossings", "maxCallbackMS", "failed", "failureReason"
+    ]
+
     private let fm = FileManager.default
     private let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     private var folder: URL { root.appendingPathComponent("ScreenBridge") }
@@ -38,13 +46,7 @@ final class DiagnosticLogTests: XCTestCase {
         XCTAssertEqual(session["mouseEvents"] as? Int, 10)
         XCTAssertNotNil(session["startedAt"])
         XCTAssertNotNil(session["endedAt"])
-        XCTAssertEqual(Set(session.keys), [
-            "version", "build", "commit", "edition", "macOS", "startedAt", "endedAt", "tapLocation",
-            "trackingSessions", "positionCorrection", "cornerActivations", "beyondDisabled", "resistanceHolds",
-            "mouseEvents", "corrections", "holds", "staleEvents", "timeoutRecoveries", "buttonResyncs",
-            "configurationUpdates", "convertedTimestamps", "unknownTimestamps", "pointerPlacements",
-            "cornerBarrierHolds", "releasedCrossings", "maxCallbackMS", "failed", "failureReason"
-        ])
+        XCTAssertEqual(Set(session.keys), Self.summaryKeys)
 
         XCTAssertTrue(engine.beginDiagnostics())
         first.record { $0.mouseEvents += 100 }

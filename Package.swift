@@ -17,6 +17,6 @@ let package = Package(
                           linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
         .executableTarget(name: "MappingChecks", dependencies: ["BridgeCore"], path: "Tests/BridgeCoreTests"),
         .testTarget(name: "ScreenBridgeTests", dependencies: ["ScreenBridge", "BridgeCore"],
-                    resources: [.copy("Fixtures/apple-cases.v1.json")])
+                    resources: [.copy("Fixtures/apple-cases.v1.json"), .copy("Fixtures/apple-cases.v2.json")])
     ]
 )
