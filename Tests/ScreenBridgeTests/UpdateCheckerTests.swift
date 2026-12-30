@@ -568,6 +568,296 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertEqual(checker.status, .current)
     }
 
+    @MainActor func testManualConsensusAfterSkippedReleaseIsWithdrawn() async {
+        let defaults = AppPreferences()
+        defaults.set(true, forKey: "updates.automatic")
+        let installer = FakeInstaller()
+        let source = UpdateOffer.Source.github(Data("fixture".utf8))
+        var latest = "0.6.8"
+        let checker = UpdateChecker(defaults: defaults, version: "0.6.6", installer: installer,
+                                    website: { ReleaseVersion("0.6.7")! }, github: {
+            UpdateOffer(version: ReleaseVersion(latest)!, source: source)
+        })
+        defer { checker.stopForExit() }
+
+        await checker.checkNow()?.value
+        XCTAssertEqual(checker.menuUpdate?.number, "0.6.8")
+        checker.skip()
+        latest = "0.6.7"
+        checker.onAvailabilityChange = { [weak checker] in XCTAssertNil(checker?.menuUpdate) }
+        for _ in 0..<2 {
+            await checker.checkNow()?.value
+            XCTAssertEqual(checker.status, .idle)
+            XCTAssertEqual(checker.available?.number, "0.6.7")
+            XCTAssertFalse(checker.showingSkippedVersion)
+            XCTAssertNil(checker.menuUpdate)
+            XCTAssertEqual(defaults.string(forKey: "updates.latest"), "0.6.8")
+            XCTAssertEqual(defaults.string(forKey: "updates.skipped"), "0.6.8")
+            XCTAssertTrue(installer.versions.isEmpty)
+        }
+        checker.reviewUpdate()
+        XCTAssertEqual(installer.versions, ["0.6.7"])
+        XCTAssertEqual(installer.sources, [source])
+        installer.complete?(.skipped)
+        XCTAssertNil(checker.available)
+        XCTAssertEqual(defaults.string(forKey: "updates.skipped"), "0.6.8")
+
+        checker.onAvailabilityChange = nil
+        latest = "0.6.9"
+        await checker.checkNow()?.value
+        XCTAssertEqual(checker.menuUpdate?.number, "0.6.9")
+    }
+
+    @MainActor func testInstalledConsensusAfterWithdrawalResumesDailyChecks() async throws {
+        for manual in [true, false] {
+            let defaults = AppPreferences()
+            defaults.set(true, forKey: "updates.automatic")
+            defaults.set("0.6.8", forKey: "updates.latest")
+            defaults.set("0.6.8", forKey: "updates.skipped")
+            var now = Date()
+            var calls: [String] = []
+            let checker = UpdateChecker(defaults: defaults, version: "0.6.7", fallback: {
+                calls.append("website")
+                return ReleaseVersion("0.6.7")!
+            }, now: { now }, fetch: {
+                calls.append("github")
+                return ReleaseVersion("0.6.7")!
+            })
+            defer { checker.stopForExit() }
+            let log = recordingLog()
+            XCTAssertNotNil(log.begin())
+            let task = try XCTUnwrap(manual ? checker.checkNow(recording: log.current) : checker.checkIfDue())
+            await task.value
+            XCTAssertEqual(checker.status, .current, "manual = \(manual)")
+            XCTAssertNil(checker.available)
+            XCTAssertNil(checker.menuUpdate)
+            XCTAssertFalse(defaults.bool(forKey: "updates.retry"))
+            XCTAssertEqual(calls, ["github", "website"])
+            let report = try savedReport(log)
+            XCTAssertNil(report["lastManualUpdateFailure"])
+            XCTAssertNil(report["lastManualGitHubFailure"])
+            XCTAssertNil(report["lastManualWebsiteFailure"])
+            now.addTimeInterval(3600)
+            if let early = checker.checkIfDue() {
+                XCTFail("Unexpected hourly retry, manual = \(manual)")
+                await early.value
+                continue
+            }
+            now.addTimeInterval(23 * 3600)
+            let daily = try XCTUnwrap(checker.checkIfDue())
+            await daily.value
+            XCTAssertEqual(calls, ["github", "website", "github", "website"])
+            XCTAssertEqual(checker.status, .current)
+            XCTAssertNil(checker.available)
+            XCTAssertEqual(defaults.string(forKey: "updates.latest"), "0.6.8")
+            XCTAssertEqual(defaults.string(forKey: "updates.skipped"), "0.6.8")
+        }
+    }
+
+    @MainActor func testFailedManualAlternativeNeedsFreshAgreementOnNextCheck() async throws {
+        settings.set(true, forKey: "updates.automatic")
+        settings.set("0.6.8", forKey: "updates.latest")
+        settings.set("0.6.8", forKey: "updates.skipped")
+        let installer = FakeInstaller()
+        let offered = try XCTUnwrap(ReleaseVersion("0.6.7"))
+        let source = UpdateOffer.Source.github(Data("fixture".utf8))
+        var website = offered
+        var calls: [String] = []
+        let checker = UpdateChecker(defaults: settings, version: "0.6.6", installer: installer, website: {
+            calls.append("website")
+            return website
+        }, github: {
+            calls.append("github")
+            return UpdateOffer(version: offered, source: source)
+        })
+        defer { checker.stopForExit() }
+        await checker.checkNow()?.value
+        checker.reviewUpdate()
+        XCTAssertEqual(checker.status, .installing)
+        // A mismatched Sparkle item ends the cycle with an error, even if signed.
+        let other = try XCTUnwrap(ReleaseVersion("0.6.8"))
+        XCTAssertFalse(offered.accepts(displayVersion: other.number, build: "51", installedBuild: 49,
+                                       url: other.archiveURL, signed: true, installationType: "application"))
+        installer.complete?(.failed)
+        XCTAssertEqual(checker.status, .installFailed)
+        XCTAssertFalse(checker.holdsUpdateFiles)
+        XCTAssertEqual(checker.installed?.number, "0.6.6")
+        XCTAssertEqual(checker.available, offered)
+        XCTAssertNil(checker.menuUpdate)
+        XCTAssertEqual(settings.string(forKey: "updates.latest"), "0.6.8")
+        XCTAssertEqual(settings.string(forKey: "updates.skipped"), "0.6.8")
+
+        // Retrying the same review must not silently switch to another feed.
+        checker.reviewUpdate()
+        XCTAssertEqual(installer.sources, [source, source])
+        XCTAssertNil(checker.menuUpdate)
+        installer.complete?(.failed)
+
+        website = try XCTUnwrap(ReleaseVersion("0.6.6"))
+        let retry = try XCTUnwrap(checker.checkNow())
+        XCTAssertNil(checker.available)
+        await retry.value
+        XCTAssertEqual(checker.status, .failed(.invalidVersion))
+        XCTAssertNil(checker.available)
+        checker.reviewUpdate()
+        website = offered
+        await checker.checkNow()?.value
+        XCTAssertEqual(checker.available, offered)
+        XCTAssertNil(checker.menuUpdate)
+        XCTAssertEqual(calls, ["github", "website", "github", "website", "github", "website"])
+        XCTAssertEqual(installer.versions, ["0.6.7", "0.6.7"])
+        XCTAssertEqual(settings.string(forKey: "updates.latest"), "0.6.8")
+        XCTAssertEqual(settings.string(forKey: "updates.skipped"), "0.6.8")
+    }
+
+    @MainActor func testManualAlternativeRequiresFreshAgreementAboveInstalled() async {
+        settings.set("0.6.9", forKey: "updates.latest")
+        settings.set("0.6.9", forKey: "updates.skipped")
+        let installer = FakeInstaller()
+        var primary: String? = "0.6.7"
+        var secondary: String? = "0.6.7"
+        var source = UpdateOffer.Source.website
+        let checker = UpdateChecker(defaults: settings, version: "0.6.6", installer: installer, website: {
+            guard let secondary else { throw CheckFailure.invalidVersion }
+            return ReleaseVersion(secondary)!
+        }, github: {
+            guard let primary else { throw CheckFailure.invalidVersion }
+            return UpdateOffer(version: ReleaseVersion(primary)!, source: source)
+        })
+        await checker.checkNow()?.value
+        XCTAssertTrue(checker.showingManualAlternative)
+        checker.reviewUpdate()
+        XCTAssertEqual(installer.sources, [.website])
+        installer.complete?(.releaseChanged)
+        XCTAssertNil(checker.available)
+        XCTAssertEqual(settings.string(forKey: "updates.latest"), "0.6.9")
+        await checker.checkNow()?.value
+        XCTAssertTrue(checker.showingManualAlternative)
+
+        let pairs: [(String?, String?)] = [
+            (nil, "0.6.7"), ("0.6.7", nil), ("0.6.7", "0.6.8"), ("0.6.8", "0.6.7"),
+            (nil, "0.6.6"), ("0.6.6", nil), ("0.6.6", "0.6.7"), ("0.6.7", "0.6.6"),
+            ("0.6.5", "0.6.5")
+        ]
+        for pair in pairs {
+            (primary, secondary) = pair
+            await checker.checkNow()?.value
+            XCTAssertEqual(checker.status, .failed(.invalidVersion))
+            XCTAssertNil(checker.available)
+        }
+        source = .cached
+        for cached in ["0.6.6", "0.6.7"] {
+            primary = cached
+            secondary = cached
+            await checker.checkNow()?.value
+            XCTAssertEqual(checker.status, .failed(.invalidVersion))
+            XCTAssertNil(checker.available)
+        }
+        XCTAssertEqual(settings.string(forKey: "updates.latest"), "0.6.9")
+        XCTAssertEqual(settings.string(forKey: "updates.skipped"), "0.6.9")
+    }
+
+    @MainActor func testAgreementCannotReplaceVisibleOrUnskippedRelease() async {
+        await verifyHigherReleasePreserved(installed: "0.6.6")
+        await verifyHigherReleasePreserved(installed: "0.6.7")
+    }
+
+    @MainActor private func verifyHigherReleasePreserved(installed: String) async {
+        for skipped in [true, false] {
+            settings.set("0.6.8", forKey: "updates.latest")
+            settings.set(skipped ? "0.6.8" : "0.6.7", forKey: "updates.skipped")
+            var primary = "0.6.7"
+            let checker = UpdateChecker(defaults: settings, version: installed, fallback: {
+                ReleaseVersion("0.6.7")!
+            }, fetch: { ReleaseVersion(primary)! })
+            if !skipped {
+                // Automatic notices are off, but the high-water release was never skipped.
+                await checker.checkNow()?.value
+                XCTAssertEqual(checker.status, .failed(.invalidVersion))
+                XCTAssertNil(checker.available)
+            }
+            primary = "0.6.8"
+            await checker.checkNow()?.value
+            XCTAssertEqual(checker.showingSkippedVersion, skipped)
+            primary = "0.6.7"
+            await checker.checkNow()?.value
+            XCTAssertEqual(checker.status, .failed(.invalidVersion))
+            XCTAssertEqual(checker.available?.number, "0.6.8")
+            XCTAssertFalse(checker.showingManualAlternative)
+        }
+    }
+
+    @MainActor func testOnlyLiveManualJoinCanRevealEarlierConsensus() async throws {
+        try await verifyDelayedConsensus(installed: "0.6.6")
+        try await verifyDelayedConsensus(installed: "0.6.7")
+    }
+
+    @MainActor private func verifyDelayedConsensus(installed: String) async throws {
+        enum Action: CaseIterable { case background, join, cancel, exit, replace, changeSkip, changeLatest, changeBoth }
+        for action in Action.allCases {
+            let defaults = AppPreferences()
+            defaults.set(true, forKey: "updates.automatic")
+            defaults.set("0.6.8", forKey: "updates.latest")
+            defaults.set("0.6.8", forKey: "updates.skipped")
+            let started = expectation(description: "Awaiting website")
+            var reply: CheckedContinuation<ReleaseVersion, Never>?
+            var primary = "0.6.7"
+            let checker = UpdateChecker(defaults: defaults, version: installed, fallback: {
+                await withCheckedContinuation {
+                    reply = $0
+                    started.fulfill()
+                }
+            }, fetch: { ReleaseVersion(primary)! })
+            defer { checker.stopForExit() }
+            let pending = try XCTUnwrap(checker.checkIfDue())
+            await fulfillment(of: [started], timeout: 3)
+            let response = try XCTUnwrap(reply)
+            let log = recordingLog()
+            XCTAssertNotNil(log.begin())
+            if action != .background {
+                XCTAssertEqual(checker.checkNow(recording: log.current), pending)
+            }
+            switch action {
+            case .cancel: pending.cancel()
+            case .exit: checker.stopForExit()
+            case .replace:
+                pending.cancel()
+                primary = "0.6.9"
+                await checker.checkNow()?.value
+            case .changeSkip: defaults.removeObject(forKey: "updates.skipped")
+            case .changeLatest, .changeBoth:
+                defaults.set("0.6.9", forKey: "updates.latest")
+                if action == .changeBoth { defaults.set("0.6.9", forKey: "updates.skipped") }
+            case .join, .background: break
+            }
+            response.resume(returning: ReleaseVersion("0.6.7")!)
+            await pending.value
+            let report = try savedReport(log)
+            XCTAssertEqual(checker.menuUpdate?.number, action == .replace ? "0.6.9" : nil)
+            let newer = action == .replace || action == .changeLatest || action == .changeBoth
+            XCTAssertEqual(defaults.string(forKey: "updates.latest"), newer ? "0.6.9" : "0.6.8")
+            let current = installed == "0.6.7"
+            if action == .join || (action == .background && current) {
+                XCTAssertEqual(checker.status, current ? .current : .idle)
+                XCTAssertEqual(checker.available?.number, current ? nil : "0.6.7")
+                XCTAssertEqual(checker.showingManualAlternative, !current)
+                XCTAssertNil(report["lastManualGitHubFailure"])
+                XCTAssertNil(report["lastManualWebsiteFailure"])
+                XCTAssertNil(report["lastManualUpdateFailure"])
+                XCTAssertFalse(defaults.bool(forKey: "updates.retry"))
+                checker.stopForExit()
+                XCTAssertNil(checker.available)
+            } else {
+                XCTAssertEqual(checker.available?.number, action == .replace ? "0.6.9" : nil)
+                if action == .changeSkip || action == .changeLatest || action == .changeBoth {
+                    XCTAssertEqual(checker.status, .failed(.invalidVersion))
+                } else {
+                    XCTAssertEqual(checker.status, .idle)
+                }
+            }
+        }
+    }
+
     @MainActor func testEarlierWebsiteVersionCannotReplaceHiddenGitHubVersion() async {
         settings.set("1.3.0", forKey: "updates.latest")
         settings.set("1.3.0", forKey: "updates.skipped")

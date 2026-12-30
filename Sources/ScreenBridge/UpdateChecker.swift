@@ -163,8 +163,14 @@ final class UpdateChecker: ObservableObject {
     }
     var onInstallerClosed: (() -> Void)?
     @Published private(set) var automatic: Bool
-    var available: ReleaseVersion? { offer?.version }
-    @Published private var offer: UpdateOffer? {
+    // Publish the scope and the release together so observers never badge a manual alternative.
+    private struct Notice {
+        let offer: UpdateOffer
+        var belowSkippedVersion = false
+    }
+    var available: ReleaseVersion? { notice?.offer.version }
+    var showingManualAlternative: Bool { notice?.belowSkippedVersion == true }
+    @Published private var notice: Notice? {
         didSet { onAvailabilityChange?() }
     }
     var onAvailabilityChange: (() -> Void)?
@@ -173,7 +179,16 @@ final class UpdateChecker: ObservableObject {
         guard let available else { return false }
         return available.number == defaults.string(forKey: "updates.skipped")
     }
-    var menuUpdate: ReleaseVersion? { automatic && !showingSkippedVersion ? available : nil }
+    var menuUpdate: ReleaseVersion? {
+        automatic && !showingSkippedVersion && !showingManualAlternative ? available : nil
+    }
+
+    private var hiddenSkippedVersion: ReleaseVersion? {
+        guard notice == nil, let latest = defaults.string(forKey: "updates.latest"),
+              latest == defaults.string(forKey: "updates.skipped") else { return nil }
+        return ReleaseVersion(latest)
+    }
+
     let installed: ReleaseVersion?
     let canCheck: Bool
     private let installer: UpdateInstalling?
@@ -230,7 +245,7 @@ final class UpdateChecker: ObservableObject {
         if let installed, let value = defaults.string(forKey: "updates.latest"),
            let cached = ReleaseVersion(value), cached > installed,
            value != defaults.string(forKey: "updates.skipped") {
-            if available != cached { offer = UpdateOffer(version: cached, source: .cached) }
+            if available != cached { notice = Notice(offer: UpdateOffer(version: cached, source: .cached)) }
         }
     }
 
@@ -247,6 +262,7 @@ final class UpdateChecker: ObservableObject {
         request?.task.cancel()
         request = nil
         automatic = false
+        if showingManualAlternative { notice = nil }
         if checking { status = .idle }
     }
 
@@ -261,7 +277,7 @@ final class UpdateChecker: ObservableObject {
         } else {
             timer?.invalidate()
             timer = nil
-            offer = nil
+            notice = nil
             if request?.attempt.manual != true {
                 if request != nil { defaults.removeObject(forKey: "updates.lastAttempt") }
                 request?.task.cancel()
@@ -273,8 +289,9 @@ final class UpdateChecker: ObservableObject {
 
     func skip() {
         guard let available, !busy else { return }
-        defaults.set(available.number, forKey: "updates.skipped")
-        self.offer = nil
+        // Sparkle can also return .skipped from its own dialog.
+        if !showingManualAlternative { defaults.set(available.number, forKey: "updates.skipped") }
+        notice = nil
         status = .skipped
     }
 
@@ -283,10 +300,10 @@ final class UpdateChecker: ObservableObject {
     func reviewUpdate() {
         if status == .installing { installer?.focus(); return }
         guard supportsInstallation, let installer, !defaults.cleared, !busy,
-              let installed, let offer, offer.version > installed else { return }
+              let installed, let notice, notice.offer.version > installed else { return }
         status = .installing
         do {
-            try installer.present(offer) { [weak self] result in
+            try installer.present(notice.offer) { [weak self, preserveLatest = notice.belowSkippedVersion] result in
                 guard let self, !self.defaults.cleared else { return }
                 switch result {
                 case .skipped:
@@ -298,8 +315,8 @@ final class UpdateChecker: ObservableObject {
                 case .releaseChanged:
                     // Don't keep offering the same stale badge or install another
                     // version without asking the user to review it first.
-                    self.defaults.removeObject(forKey: "updates.latest")
-                    self.offer = nil
+                    if !preserveLatest { self.defaults.removeObject(forKey: "updates.latest") }
+                    self.notice = nil
                     self.status = .checkAgain
                 }
             }
@@ -356,6 +373,9 @@ final class UpdateChecker: ObservableObject {
             if automatic && timer?.isValid != true { schedule(after: cadence.retryInterval) }
             return request.task
         }
+        // Each new request needs fresh agreement, even after a previous manual success.
+        if showingManualAlternative { notice = nil }
+        let hiddenAtStart = hiddenSkippedVersion
         let attempt = Attempt()
         if manually { attempt.join(recording) }
         status = .checking
@@ -373,14 +393,19 @@ final class UpdateChecker: ObservableObject {
             }
             guard !Task.isCancelled else { return }
             let cached = self?.defaults.string(forKey: "updates.latest").flatMap(ReleaseVersion.init)
-            let result: UpdateOffer
+            let result: Notice
+            var earlier: UpdateOffer?
             var primaryFailure: CheckFailure?
             do {
                 let primary = try await github()
                 if let cached, cached > installed, primary.version < cached {
+                    // Only a parsed live release can corroborate an earlier website version.
+                    if cached == hiddenAtStart, primary.version >= installed, primary.source != .cached {
+                        earlier = primary
+                    }
                     throw CheckFailure.invalidVersion
                 }
-                result = primary
+                result = Notice(offer: primary)
             } catch {
                 guard !Task.isCancelled else { return }
                 guard let reason = CheckFailure.reason(for: error) else {
@@ -398,11 +423,19 @@ final class UpdateChecker: ObservableObject {
                     guard !Task.isCancelled else { return }
                     // A Pages deployment can trail a published release. Never erase a
                     // newer known release or claim an older build is up to date.
-                    guard version >= max(installed, cached ?? installed) else {
+                    if version >= max(installed, cached ?? installed) {
+                        result = Notice(offer: UpdateOffer(version: version, source: .website))
+                    } else if let earlier, version == earlier.version,
+                              version == installed || attempt.manual,
+                              self?.hiddenSkippedVersion == hiddenAtStart {
+                        // Both sources can confirm the installed version on any check. Only a
+                        // manual check (including a late join) may offer a newer one below the skip.
+                        result = Notice(offer: earlier, belowSkippedVersion: true)
+                        primaryFailure = nil
+                    } else {
                         self?.fail(attempt, github: reason, website: .invalidVersion)
                         return
                     }
-                    result = UpdateOffer(version: version, source: .website)
                 } catch {
                     guard !Task.isCancelled else { return }
                     guard let secondary = CheckFailure.reason(for: error) else {
@@ -413,18 +446,19 @@ final class UpdateChecker: ObservableObject {
                     return
                 }
             }
-            guard !Task.isCancelled, let self else { return }
+            guard !Task.isCancelled, let self, self.request?.attempt === attempt,
+                  !self.defaults.cleared else { return }
             attempt.recording?.record {
                 $0.lastManualGitHubFailure = primaryFailure
                 $0.lastManualWebsiteFailure = nil
             }
-            let latest = result.version
+            let latest = result.offer.version
             let manual = attempt.manual
             self.defaults.removeObject(forKey: "updates.retry")
             if self.automatic { self.schedule(after: self.cadence.regularInterval) }
-            self.defaults.set(latest.number, forKey: "updates.latest")
+            if !result.belowSkippedVersion { self.defaults.set(latest.number, forKey: "updates.latest") }
             let skipped = self.defaults.string(forKey: "updates.skipped") == latest.number
-            self.offer = latest > installed && (manual || !skipped) ? result : nil
+            self.notice = latest > installed && (manual || !skipped) ? result : nil
             self.status = latest <= installed ? .current : (self.available == nil ? .skipped : .idle)
         }
         request = (attempt, task)

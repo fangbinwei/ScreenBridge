@@ -124,7 +124,7 @@ struct GeneralPane: View {
                         Spacer()
                         if updates.showingSkippedVersion {
                             Text(tr("updates.alreadySkipped")).foregroundStyle(.secondary)
-                        } else {
+                        } else if !updates.showingManualAlternative {
                             Button(tr("updates.skip")) { updates.skip() }
                                 .disabled(updates.busy)
                         }
