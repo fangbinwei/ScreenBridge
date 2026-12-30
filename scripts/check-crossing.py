@@ -88,9 +88,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--move-pointer', action='store_true', help='Only after explicit consent and hands off the mouse/trackpad')
     args = parser.parse_args()
+    run([sys.executable, '-B', '-I', 'scripts/check_app_services.py'])
     OUT.mkdir(parents=True, exist_ok=True)
-    run(['swift', 'build'])
-    run(['swift', 'run', 'MappingChecks'])
+    run(['swift', 'build', '--disable-automatic-resolution'])
+    run(['swift', 'run', '--disable-automatic-resolution', 'MappingChecks'])
     run(['clang', 'Tests/LiveChecks/CrossingProbe.c', '-framework', 'ApplicationServices', '-framework', 'IOKit',
          '-Wno-deprecated-declarations', '-o', OUT / 'CrossingProbe'])
     run([OUT / 'CrossingProbe', '--self-check'])

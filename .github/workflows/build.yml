@@ -32,8 +32,6 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - name: Check the UpdateSchedule snapshot
-        run: bash scripts/check-schedule.sh
       - name: Check tracked files for private data
         run: python3 scripts/check-privacy.py
       - name: Test both site languages
@@ -85,7 +83,7 @@ jobs:
         run: |
           swift --version
           python3 scripts/check-crossing.py
-          swift test
+          swift test --disable-automatic-resolution
       - name: Exercise signing and verification with disposable keys
         if: needs.checks.outputs.mac == 'full'
         run: |

@@ -57,7 +57,7 @@ verify "$stage/ScreenBridge.app"
 git archive --format=zip --prefix=ScreenBridge/ -o "$stage/site/ScreenBridge-source.zip" "$commit" -- \
     .gitignore LICENSE NOTICE README.md README.zh-CN.md CHANGELOG.md CONTRIBUTING.md SECURITY.md \
     VERSION docs/guide.md docs/guide.zh-CN.md docs/display-arrangement.md docs/localization.md docs/releasing.md \
-    docs/assets Package.swift Resources Sources \
+    docs/assets Package.swift Package.resolved Resources Sources \
     Tests/BridgeCoreTests Tests/ScreenBridgeTests Tests/LiveChecks/*.swift Tests/LiveChecks/*.c Tests/LiveChecks/README.md scripts site
 python3 scripts/render-site.py --output "$stage/site" --downloads "$@"
 check_tree

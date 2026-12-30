@@ -38,8 +38,6 @@ if $release; then
     [[ $(git rev-parse HEAD) == "$commit" ]] || { echo 'HEAD changed during checkout.' >&2; exit 1; }
 fi
 
-bash scripts/check-schedule.sh
-
 echo 'Checking the Git index, website and release workflows…'
 git diff --check HEAD
 python3 scripts/check-privacy.py
@@ -50,7 +48,7 @@ python3 .github/tests/test-retry.py
 
 echo 'Checking pointer mapping, app behavior and Sparkle signatures…'
 python3 scripts/check-crossing.py
-swift test
+swift test --disable-automatic-resolution
 tools=(.build/artifacts/*/Sparkle/bin/sign_update)
 if [[ ${#tools[@]} -ne 1 || ! -x "${tools[0]}" ]]; then
     echo 'Expected one Sparkle sign_update executable from SwiftPM.' >&2

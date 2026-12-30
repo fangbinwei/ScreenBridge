@@ -61,9 +61,11 @@ revision() {
         git rev-parse --verify HEAD
     fi
 }
+# SwiftPM can reuse a populated .build even when the lock is absent.
+python3 -B -I scripts/check_app_services.py
 commit=$(revision)
-swift build -c release --product ScreenBridge "${archs[@]}"
-bin="$(swift build -c release --product ScreenBridge "${archs[@]}" --show-bin-path)/ScreenBridge"
+swift build --disable-automatic-resolution -c release --product ScreenBridge "${archs[@]}"
+bin="$(swift build --disable-automatic-resolution -c release --product ScreenBridge "${archs[@]}" --show-bin-path)/ScreenBridge"
 [[ $commit == "$(revision)" ]] || { echo 'Sources changed during build' >&2; exit 1; }
 
 mkdir -p dist

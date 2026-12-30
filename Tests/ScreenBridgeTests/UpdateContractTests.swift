@@ -54,17 +54,20 @@ final class UpdateContractTests: XCTestCase {
         return cases
     }
 
-    func testReviewedScheduleSnapshot() throws {
+    func testReviewedScheduleDependency() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-        let check = Process()
-        check.executableURL = URL(fileURLWithPath: "/bin/bash")
-        check.arguments = [root.appendingPathComponent("scripts/check-schedule.sh").path]
-        check.environment = ["PATH": "/usr/bin:/bin"]
-        try check.run()
-        check.waitUntilExit()
-        XCTAssertEqual(check.terminationReason, .exit)
-        XCTAssertEqual(check.terminationStatus, 0, "UpdateSchedule snapshot check failed")
+        let data = try Data(contentsOf: root.appendingPathComponent("Package.resolved"))
+        let lock = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let pins = try XCTUnwrap(lock["pins"] as? [[String: Any]])
+        let selected = pins.filter { $0["identity"] as? String == "swift-app-services" }
+        XCTAssertEqual(selected.count, 1)
+        let pin = try XCTUnwrap(selected.first)
+        XCTAssertEqual(pin["kind"] as? String, "remoteSourceControl")
+        XCTAssertEqual(pin["location"] as? String, "https://github.com/fangbinwei/swift-app-services.git")
+        let state = try XCTUnwrap(pin["state"] as? [String: String])
+        XCTAssertEqual(state["version"], "0.1.0")
+        XCTAssertEqual(state["revision"], "ca0bb65c793a043d1c877dc8694145ae8bdb1bc1")
     }
 
     @MainActor func testRemainingDelayAndHeldUpdates() throws {

@@ -1,0 +1,14 @@
+{
+  "pins" : [
+    {
+      "identity" : "swift-app-services",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/fangbinwei/swift-app-services.git",
+      "state" : {
+        "revision" : "ca0bb65c793a043d1c877dc8694145ae8bdb1bc1",
+        "version" : "0.1.0"
+      }
+    }
+  ],
+  "version" : 2
+}
