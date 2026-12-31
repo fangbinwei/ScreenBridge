@@ -9,6 +9,7 @@ from urllib.parse import urljoin, urlsplit
 
 SITE = Path(__file__).resolve().parents[1] / 'site'
 LANGUAGES = {'en': 'English', 'zh-Hans': '简体中文'}
+HOME_PATHS = {'en': '', 'zh-Hans': 'zh-Hans/'}
 TOKEN = re.compile(r'{{(js:)?(\w+)}}')
 MARKUP = {'[br]': '<br>', '[mark]': '<mark>', '[/mark]': '</mark>',
           '{command}': '<code>bash scripts/build-app.sh</code>', '{folder}': '<code>dist</code>'}
@@ -34,8 +35,11 @@ def render(template, lang, messages, root, base, repository, tag, downloads, ver
     def section(match):
         return match[2] if sections[match[1]] else ''
     template = re.sub(r'<!--if (\w+)-->(.*?)<!--end-->', section, template, flags=re.S)
+    prefix = urlsplit(base).path
+    homes = {code: base + HOME_PATHS[code] if base else f'{root}{code}/index.html' for code in LANGUAGES}
     data = dict(messages, lang=lang, other=other, root=root, language=LANGUAGES[other],
-                languageUrl=root + other + ('/' if base else '/index.html'),
+                languageUrl=prefix + HOME_PATHS[other] if base else homes[other],
+                guidePath=f'{prefix}{lang}/install',
                 version=version, repository=repository)
     if tag:
         data.update(appUrl=f'{repository}/releases/download/{tag}/ScreenBridge-{version}-universal.zip',
@@ -45,12 +49,10 @@ def render(template, lang, messages, root, base, repository, tag, downloads, ver
         data.update(appUrl=root + 'ScreenBridge.zip', sourceUrl=root + 'ScreenBridge-source.zip')
     else:
         data['download'] = messages['instructions']
-    prefix = html.escape(base) if base else root
-    suffix = '' if base else 'index.html'
-    canonical = f'{prefix}{lang}/{suffix}'
+    canonical = html.escape(homes[lang])
     links = [f'<link rel="canonical" href="{canonical}">']
-    for code in LANGUAGES:
-        links.append(f'<link rel="alternate" hreflang="{code}" href="{prefix}{code}/{suffix}">')
+    for code, url in homes.items():
+        links.append(f'<link rel="alternate" hreflang="{code}" href="{html.escape(url)}">')
     if not base:
         links.append('<meta name="robots" content="noindex">')
     else:
@@ -68,10 +70,10 @@ def render(template, lang, messages, root, base, repository, tag, downloads, ver
                 links.append(f'<meta name="{name}" content="{value}">')
         product = {'@context': 'https://schema.org', '@type': 'SoftwareApplication',
                    'name': 'ScreenBridge', 'applicationCategory': 'UtilitiesApplication',
-                   'operatingSystem': 'macOS 13+', 'inLanguage': lang, 'url': base + lang + '/',
+                   'operatingSystem': 'macOS 13+', 'inLanguage': lang, 'url': homes[lang],
                    'description': data['description']}
         if sections['app']:
-            product.update(softwareVersion=version, downloadUrl=urljoin(base + lang + '/', data['appUrl']))
+            product.update(softwareVersion=version, downloadUrl=urljoin(homes[lang], data['appUrl']))
         schema = json.dumps(product, ensure_ascii=False).replace('<', r'\u003c')
         links.append(f'<script type="application/ld+json">{schema}</script>')
 
@@ -90,6 +92,19 @@ def render(template, lang, messages, root, base, repository, tag, downloads, ver
     return TOKEN.sub(substitute, template)
 
 
+def pages_routes(output, base):
+    # Exact rules take precedence over static files on Pages. Keep the files
+    # themselves so the site still works on hosts without Pages redirects.
+    prefix = urlsplit(base).path
+    aliases = {'': ('en', 'en/', 'en/index.html', 'index.html'),
+               'zh-Hans/': ('playground', 'playground.html', 'playground/', 'zh-hans', 'zh-hans/')}
+    rules = (f'{prefix}{alias} {prefix}{target} 301' for target, names in aliases.items() for alias in names)
+    (output / '_redirects').write_text('\n'.join(rules) + '\n', encoding='utf-8')
+    # Without a top-level 404, Pages serves the English homepage for unknown paths.
+    missing = (SITE / '404.html').read_text(encoding='utf-8')
+    (output / '404.html').write_text(missing.replace('{{root}}', html.escape(prefix)), encoding='utf-8')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, default=Path('dist/preview'))
@@ -106,6 +121,8 @@ def main():
                 or url.fragment or any(c.isspace() for c in base) or '\\' in base):
             parser.error('Expected an absolute HTTPS base URL without credentials, query or fragment')
         base = base.rstrip('/') + '/'
+        if any(token in urlsplit(base).path for token in ('//', '*', ':')):
+            parser.error('Expected a static path prefix for Pages redirects')
     version = (SITE.parent / 'VERSION').read_text(encoding='utf-8').splitlines()[0]
     part = r'(?:0|[1-9][0-9]{0,8})'
     if not re.fullmatch(rf'{part}\.{part}\.{part}', version):
@@ -118,7 +135,7 @@ def main():
     if args.release is not None and (not repository or args.release != 'v' + version):
         parser.error('--release requires --repository and the tag matching VERSION')
     template = (SITE / 'template.html').read_text(encoding='utf-8')
-    generated = {'lang', 'other', 'root', 'language', 'metadata', 'languageUrl', 'repository',
+    generated = {'lang', 'other', 'root', 'language', 'metadata', 'languageUrl', 'guidePath', 'repository',
                  'version', 'sourceUrl', 'appUrl', 'notesUrl'}
     required = {key for _, key in TOKEN.findall(template)} - generated
     catalogs = {lang: read_messages(lang, required | {'instructions'}) for lang in LANGUAGES}
@@ -142,12 +159,13 @@ def main():
         else:
             guide.unlink(missing_ok=True)
     if base:
-        paths = ''.join(f'<url><loc>{html.escape(base)}{lang}/</loc></url>' for lang in LANGUAGES)
+        pages_routes(args.output, base)
+        paths = ''.join(f'<url><loc>{html.escape(base + path)}</loc></url>' for path in HOME_PATHS.values())
         (args.output / 'sitemap.xml').write_text(
             f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{paths}</urlset>\n', encoding='utf-8')
         (args.output / 'robots.txt').write_text(f'User-agent: *\nAllow: /\nSitemap: {base}sitemap.xml\n', encoding='utf-8')
     else:
-        for name in ('sitemap.xml', 'robots.txt'):
+        for name in ('sitemap.xml', 'robots.txt', '_redirects', '404.html'):
             (args.output / name).unlink(missing_ok=True)
     # Keep the public IndexNow ownership file at the URL sent to the search engine.
     proof = args.output / 'verify-indexnow.txt'
