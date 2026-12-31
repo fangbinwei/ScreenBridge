@@ -1,4 +1,5 @@
 """Consumer guard for the approved update library. Review these values together on upgrade."""
+import hashlib
 import json
 from pathlib import Path
 import runpy
@@ -33,6 +34,10 @@ def main():
     path = script.parents[1] / "Package.resolved"
     if any(not item.is_file() or item.resolve() != item for item in (script, checker, path)):
         raise ValueError("expected local dependency checkers and lock")
+    adapter = script.parents[1] / "Sources/ScreenBridge/SparkleUpdateCycle.swift"
+    if (not adapter.is_file() or adapter.resolve() != adapter
+            or hashlib.sha256(adapter.read_bytes()).hexdigest() != "9919e4e20cd39e21faa0bac97e12a5cd656d2fb76509dbd78f78a0cc42807838"):
+        raise ValueError("unexpected Sparkle adapter")
     original = path.read_bytes()
     check_pin(original)
     runpy.run_path(str(checker))["check"](path, IDENTITY)

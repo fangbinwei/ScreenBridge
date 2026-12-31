@@ -37,15 +37,11 @@ extension UpdateOffer {
     }
 }
 
-enum UpdateOutcome: Equatable {
+enum UpdateOutcome: Equatable, SparkleUpdateResult {
     case dismissed, skipped, staged, failed, releaseChanged
 
-    // Once installation is staged, "skip" cancels only this installation.
-    // Dismissing it instead leaves Sparkle's install-on-quit helper running.
     static func outcome(for choice: SPUUserUpdateChoice, stage: SPUUserUpdateStage) -> Self {
-        if choice == .skip { return stage == .installing ? .dismissed : .skipped }
-        if choice == .dismiss && stage == .installing { return .staged }
-        return .dismissed
+        selection(choice, stage: stage)
     }
 }
 
@@ -55,20 +51,6 @@ protocol UpdateInstalling: AnyObject {
     func focus()
 }
 
-/// Sparkle reports the first prompt to the updater delegate. The final
-/// install-and-relaunch reply only passes through the user driver.
-@MainActor
-private final class UpdateDialog: SPUStandardUserDriver {
-    var onReadyChoice: ((SPUUserUpdateChoice) -> Void)?
-
-    override func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
-        super.showReady(toInstallAndRelaunch: { [weak self] choice in
-            self?.onReadyChoice?(choice)
-            reply(choice)
-        })
-    }
-}
-
 /// Created only for the release app. Leave Sparkle dormant until the user opens
 /// an update, so it never schedules a second check or downloads silently.
 @MainActor
@@ -76,12 +58,12 @@ final class UpdateInstaller: NSObject, UpdateInstalling, SPUUpdaterDelegate {
     private static let feed = "https://screenbridge.nicelittle.app/appcast.xml"
     private let build: Int
     private var updater: SPUUpdater?
-    private var userDriver: SPUUserDriver?
+    private var userDriver: SparkleUpdateDialog?
     private var bridge: UpdateFeedBridge?
     private var activeFeed: URL?
     private var expected: ReleaseVersion?
     private var completion: ((UpdateOutcome) -> Void)?
-    private var outcome = UpdateOutcome.dismissed
+    private var cycle: SparkleUpdateCycle<UpdateOutcome>?
 
     init?(bundle: Bundle = .main) {
         guard bundle.bundleIdentifier == AppEdition.releaseID,
@@ -106,7 +88,6 @@ final class UpdateInstaller: NSObject, UpdateInstalling, SPUUpdaterDelegate {
     func present(_ offer: UpdateOffer, completion: @escaping (UpdateOutcome) -> Void) throws {
         guard expected == nil else { throw URLError(.cannotLoadFromNetwork) }
         expected = offer.version
-        outcome = .dismissed
         self.completion = completion
         Task { [weak self] in
             guard let self else { return }
@@ -141,22 +122,22 @@ final class UpdateInstaller: NSObject, UpdateInstalling, SPUUpdaterDelegate {
 
     private func openDialog() throws {
         if updater == nil {
-            let driver = UpdateDialog(hostBundle: .main, delegate: nil)
-            driver.onReadyChoice = { [weak self] choice in
-                self?.outcome = .outcome(for: choice, stage: .installing)
-            }
+            let driver = SparkleUpdateDialog(hostBundle: .main, delegate: nil)
             let instance = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: driver, delegate: self)
             instance.userAgentString = "ScreenBridge"
             try instance.start()
             updater = instance
             userDriver = driver
         }
-        guard let updater, updater.canCheckForUpdates else { throw URLError(.cannotLoadFromNetwork) }
+        guard let updater, let userDriver, updater.canCheckForUpdates else { throw URLError(.cannotLoadFromNetwork) }
+        let current = SparkleUpdateCycle<UpdateOutcome>()
+        cycle = current
+        userDriver.readyChoice = current.recordReady
         updater.checkForUpdates()
     }
 
     func focus() {
-        userDriver?.showUpdateInFocus?()
+        userDriver?.showUpdateInFocus()
     }
 
     func feedURLString(for updater: SPUUpdater) -> String? { activeFeed?.absoluteString ?? Self.feed }
@@ -167,15 +148,19 @@ final class UpdateInstaller: NSObject, UpdateInstalling, SPUUpdaterDelegate {
         guard updateCheck == .updates, expected != nil else { throw URLError(.cancelled) }
     }
 
+    private func matchesExpected(_ item: SUAppcastItem) -> Bool {
+        guard let expected else { return false }
+        return expected.accepts(displayVersion: item.displayVersionString, build: item.versionString,
+                                installedBuild: build, url: item.fileURL,
+                                signed: item.signingValidationStatus == .succeeded,
+                                installationType: item.installationType)
+    }
+
     func updater(_ updater: SPUUpdater, shouldProceedWithUpdate item: SUAppcastItem,
                  updateCheck: SPUUpdateCheck) throws {
         bridge?.stop()
         bridge = nil
-        guard updateCheck == .updates, let expected,
-              expected.accepts(displayVersion: item.displayVersionString, build: item.versionString,
-                               installedBuild: build, url: item.fileURL,
-                               signed: item.signingValidationStatus == .succeeded,
-                               installationType: item.installationType) else {
+        guard updateCheck == .updates, matchesExpected(item) else {
             throw NSError(domain: "ScreenBridge.Update", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: tr("updates.mismatch")])
         }
@@ -183,15 +168,17 @@ final class UpdateInstaller: NSObject, UpdateInstalling, SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice,
                  forUpdate item: SUAppcastItem, state: SPUUserUpdateState) {
-        outcome = .outcome(for: choice, stage: state.stage)
+        cycle?.record(choice, stage: state.stage, matchesExpected: matchesExpected(item))
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
-        guard updateCheck == .updates else { return }
-        finish(error == nil ? outcome : .failed)
+        guard let result = cycle?.finish(updateCheck, error: error) else { return }
+        finish(result)
     }
 
     private func finish(_ result: UpdateOutcome) {
+        cycle = nil
+        userDriver?.readyChoice = nil
         bridge?.stop()
         bridge = nil
         activeFeed = nil
