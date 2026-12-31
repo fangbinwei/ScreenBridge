@@ -45,6 +45,34 @@ enum UpdateOutcome: Equatable, SparkleUpdateResult {
     }
 }
 
+/// Sparkle may resume an older item while the app is offering a newer release.
+protocol UpdateItem {
+    var displayVersionString: String { get }
+    var versionString: String { get }
+    var fileURL: URL? { get }
+    var signingValidationStatus: SPUAppcastSigningValidationStatus { get }
+    var installationType: String { get }
+}
+
+extension SUAppcastItem: UpdateItem {}
+
+private extension UpdateItem {
+    func matches(_ expected: ReleaseVersion?, installedBuild: Int) -> Bool {
+        guard let expected else { return false }
+        return expected.accepts(displayVersion: displayVersionString, build: versionString,
+                                installedBuild: installedBuild, url: fileURL,
+                                signed: signingValidationStatus == .succeeded,
+                                installationType: installationType)
+    }
+}
+
+extension SparkleUpdateCycle where Result == UpdateOutcome {
+    func recordFound(_ choice: SPUUserUpdateChoice, stage: SPUUserUpdateStage, item: any UpdateItem,
+                     expected: ReleaseVersion?, installedBuild: Int) {
+        record(choice, stage: stage, matchesExpected: item.matches(expected, installedBuild: installedBuild))
+    }
+}
+
 @MainActor
 protocol UpdateInstalling: AnyObject {
     func present(_ offer: UpdateOffer, completion: @escaping (UpdateOutcome) -> Void) throws
@@ -148,19 +176,11 @@ final class UpdateInstaller: NSObject, UpdateInstalling, SPUUpdaterDelegate {
         guard updateCheck == .updates, expected != nil else { throw URLError(.cancelled) }
     }
 
-    private func matchesExpected(_ item: SUAppcastItem) -> Bool {
-        guard let expected else { return false }
-        return expected.accepts(displayVersion: item.displayVersionString, build: item.versionString,
-                                installedBuild: build, url: item.fileURL,
-                                signed: item.signingValidationStatus == .succeeded,
-                                installationType: item.installationType)
-    }
-
     func updater(_ updater: SPUUpdater, shouldProceedWithUpdate item: SUAppcastItem,
                  updateCheck: SPUUpdateCheck) throws {
         bridge?.stop()
         bridge = nil
-        guard updateCheck == .updates, matchesExpected(item) else {
+        guard updateCheck == .updates, item.matches(expected, installedBuild: build) else {
             throw NSError(domain: "ScreenBridge.Update", code: 1,
                           userInfo: [NSLocalizedDescriptionKey: tr("updates.mismatch")])
         }
@@ -168,7 +188,7 @@ final class UpdateInstaller: NSObject, UpdateInstalling, SPUUpdaterDelegate {
 
     func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice,
                  forUpdate item: SUAppcastItem, state: SPUUserUpdateState) {
-        cycle?.record(choice, stage: state.stage, matchesExpected: matchesExpected(item))
+        cycle?.recordFound(choice, stage: state.stage, item: item, expected: expected, installedBuild: build)
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
