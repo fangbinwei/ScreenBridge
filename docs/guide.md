@@ -1,6 +1,6 @@
 # ScreenBridge user guide
 
-[Install and build](../README.md) · [简体中文](guide.zh-CN.md) · [Try the demo](https://screenbridge.nicelittle.app/en/)
+[Install and build](../README.md) · [简体中文](guide.zh-CN.md) · [Try the demo](https://screenbridge.nicelittle.app/)
 
 ## What if the pointer still jumps?
 

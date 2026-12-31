@@ -4,7 +4,7 @@
 
 **Make two screens feel like one.** ScreenBridge is a Mac menu bar app that keeps your pointer moving straight across displays of different sizes and scales. It also makes hot corners easier to reach along shared edges.
 
-[Download for Mac](https://github.com/fangbinwei/ScreenBridge/releases/latest) · [Try the demo](https://screenbridge.nicelittle.app/en/) · [User guide](docs/guide.md)
+[Download for Mac](https://github.com/fangbinwei/ScreenBridge/releases/latest) · [Try the demo](https://screenbridge.nicelittle.app/) · [User guide](docs/guide.md)
 
 ![The pointer jumps at the seam by default and moves straight across with ScreenBridge.](docs/assets/crossing.gif)
 

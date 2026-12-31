@@ -461,7 +461,7 @@ footer .brand svg{width:32px;height:32px}
   // The guide is a real, shareable page. Keep the GitHub link native, even
   // without JavaScript or Web Analytics. Never start a download on page load.
   const home=new URL($('link[rel="canonical"]').href).pathname;
-  const guide=home+'install';
+  const guide={{js:guidePath}};
   function showGuide() {
     const visible=location.pathname===guide;
     $('#install-brief').hidden=visible;
