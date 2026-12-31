@@ -66,8 +66,8 @@ final class UpdateContractTests: XCTestCase {
         XCTAssertEqual(pin["kind"] as? String, "remoteSourceControl")
         XCTAssertEqual(pin["location"] as? String, "https://github.com/fangbinwei/swift-app-services.git")
         let state = try XCTUnwrap(pin["state"] as? [String: String])
-        XCTAssertEqual(state["version"], "0.1.0")
-        XCTAssertEqual(state["revision"], "ca0bb65c793a043d1c877dc8694145ae8bdb1bc1")
+        XCTAssertEqual(state["version"], "0.4.0")
+        XCTAssertEqual(state["revision"], "1faf889859e085da99e3bdc1395a4e495f33ffe0")
     }
 
     @MainActor func testRemainingDelayAndHeldUpdates() throws {

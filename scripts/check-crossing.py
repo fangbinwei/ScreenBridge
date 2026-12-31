@@ -14,24 +14,30 @@ OUT = ROOT / '.build/live-checks'
 
 
 def engine_link_flags():
-    """Link the harness against the BridgeCore/PointerTransport that `swift build` just produced.
+    """Link the harness against the targets that `swift build` just produced.
 
     SwiftPM's newer build system (Swift 6.4+) writes .build/debug -> out/Products/Debug with one
     prelinked object per target; the older one wrote per-file objects under .build/debug. An old
     layout can linger next to the new one, so never fall back to objects older than this build.
     """
     debug = (ROOT / '.build/debug').resolve()
-    if (debug / 'BridgeCore.o').exists():
-        objects = [debug / 'BridgeCore.o', debug / 'PointerTransport.o']
+    targets = ('BridgeCore', 'PointerTransport', 'DiagnosticPolicy')
+    if debug == (ROOT / '.build/out/Products/Debug').resolve() or (debug / 'BridgeCore.o').exists():
+        objects = [debug / f'{name}.o' for name in targets]
         modulemap = ROOT / '.build/out/Intermediates.noindex/GeneratedModuleMaps/PointerTransport.modulemap'
         include = debug
     else:
-        objects = sorted((debug / 'BridgeCore.build').glob('*.o')) + sorted((debug / 'PointerTransport.build').glob('*.o'))
+        objects = []
+        for name in targets:
+            files = sorted((debug / f'{name}.build').glob('*.o'))
+            if not files:
+                raise RuntimeError(f'Missing build products for {name}')
+            objects.extend(files)
         modulemap = debug / 'PointerTransport.build/module.modulemap'
         include = debug / 'Modules'
     built = (debug / 'MappingChecks').stat().st_mtime
-    stale = [o for o in objects if not o.exists() or o.stat().st_mtime < built - 600]
-    if not objects or stale or not modulemap.exists():
+    stale = [o for o in objects if not o.is_file() or o.stat().st_mtime < built - 600]
+    if stale or not modulemap.is_file():
         raise RuntimeError(f'Build products missing or older than this build: {stale or modulemap}')
     return ['swiftc', '-I', include, '-Xcc', f'-fmodule-map-file={modulemap}',
             '-I', 'Sources/PointerTransport/include', *objects]

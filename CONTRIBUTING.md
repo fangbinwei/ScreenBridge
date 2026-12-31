@@ -46,11 +46,11 @@ For website changes, run `python3 scripts/render-site.py` and try both keyboard 
 
 ## Local builds · 本地构建
 
-### Update timing · 更新检查时机
+### Shared libraries · 公共组件
 
-The [Swift App Services](https://github.com/fangbinwei/swift-app-services) dependency supplies only the timing calculation. Review the exact tag and commit before updating the manifest, lock and dependency test together. ScreenBridge controls scheduling, network requests and installation.
+ScreenBridge uses [Swift App Services](https://github.com/fangbinwei/swift-app-services) for update timing and diagnostic version and build validation. Review the exact tag and commit in the manifest, lock, dependency guard and test together. Keep the diagnostic fixture in the test target and run `python3 scripts/check-crossing.py` to verify both standalone harnesses without moving the pointer.
 
-更新计时使用 Swift App Services 的 `UpdateSchedule`。升级时一起复核清单、依赖锁和依赖测试中的标签与提交号。定时器、网络请求和安装仍由 ScreenBridge 管理。
+更新时间计算使用 `UpdateSchedule`，诊断中的版本和构建号使用 `DiagnosticMetadata`。升级时一起复核清单、依赖锁、检查脚本和测试中的标签与提交号。诊断样本仅供测试。运行 `python3 scripts/check-crossing.py` 验证两个独立测试程序能链接，不移动指针。定时器、网络请求和安装仍由 ScreenBridge 管理。
 
 ### Test alongside a release · 切换开发版
 

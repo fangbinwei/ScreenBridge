@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 4,
+  "diagnosticMetadata": [
+    {"id": "release", "version": "1.2.3", "build": "42", "keepVersion": true, "keepBuild": true},
+    {"id": "zeroParts", "version": "0.0.0", "build": "1", "keepVersion": true, "keepBuild": true},
+    {"id": "upperParts", "version": "999999999.999999999.999999999", "build": "18446744073709551616", "keepVersion": true, "keepBuild": true},
+    {"id": "missing", "version": null, "build": null, "keepVersion": false, "keepBuild": false},
+    {"id": "onlyVersion", "version": "1.2.3", "build": null, "keepVersion": true, "keepBuild": false},
+    {"id": "onlyBuild", "version": null, "build": "12", "keepVersion": false, "keepBuild": true},
+    {"id": "empty", "version": "", "build": "", "keepVersion": false, "keepBuild": false},
+    {"id": "untrustedVersion", "version": "1.2.3\nsynthetic-a3.invalid", "build": "8", "keepVersion": false, "keepBuild": true},
+    {"id": "untrustedBuild", "version": "3.1.4", "build": "8\r\nsynthetic-b4.invalid", "keepVersion": true, "keepBuild": false},
+    {"id": "partial", "version": "1.2", "build": "0002", "keepVersion": false, "keepBuild": false},
+    {"id": "extra", "version": "1.2.3.4", "build": "1.2", "keepVersion": false, "keepBuild": false},
+    {"id": "emptyPart", "version": "1..3", "build": "0", "keepVersion": false, "keepBuild": false},
+    {"id": "leadingZero", "version": "01.0.1", "build": "01", "keepVersion": false, "keepBuild": false},
+    {"id": "trailingSpace", "version": "1.2.3 ", "build": " 9", "keepVersion": false, "keepBuild": false},
+    {"id": "trailingNewline", "version": "1.2.3\n", "build": "5\n", "keepVersion": false, "keepBuild": false},
+    {"id": "signed", "version": "+1.2.3", "build": "-2", "keepVersion": false, "keepBuild": false},
+    {"id": "digits", "version": "１.2.3", "build": "١٢", "keepVersion": false, "keepBuild": false},
+    {"id": "invisible", "version": "1.2.3\u200b", "build": "9\u202e", "keepVersion": false, "keepBuild": false},
+    {"id": "overlongPart", "version": "1.1000000000.3", "build": "123", "keepVersion": false, "keepBuild": true},
+    {"id": "url", "version": "https://synthetic.invalid/a", "build": "~/fixture/marker", "keepVersion": false, "keepBuild": false},
+    {"id": "suffix", "version": "1.2.3-preview", "build": "7N", "keepVersion": false, "keepBuild": false}
+  ]
+}

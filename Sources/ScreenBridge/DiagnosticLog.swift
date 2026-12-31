@@ -1,5 +1,6 @@
-import Foundation
 import Darwin
+import DiagnosticPolicy
+import Foundation
 
 /// One explicitly requested recording, independent of pointer-session restarts.
 /// The event thread never touches the filesystem or waits for disk I/O.
@@ -12,9 +13,23 @@ final class DiagnosticLog {
     }
 
     struct Summary: Encodable {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
-        let commit = Bundle.main.object(forInfoDictionaryKey: "ScreenBridgeCommit") as? String ?? "unknown"
+        let version, build, commit: String
+
+        init(bundle: Bundle) {
+            let metadata = DiagnosticMetadata(
+                version: bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                build: bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+            )
+            version = metadata.version ?? "dev"
+            build = metadata.build ?? "unknown"
+            let revision = bundle.object(forInfoDictionaryKey: "ScreenBridgeCommit") as? String
+            if let revision, revision == "dirty" || revision.wholeMatch(of: #/(?:[0-9a-f]{40}|[0-9a-f]{64})/#) != nil {
+                commit = revision
+            } else {
+                commit = "unknown"
+            }
+        }
+
         let edition = AppEdition.name
         let macOS = ProcessInfo.processInfo.operatingSystemVersionString
         var initialState: State?
@@ -39,8 +54,11 @@ final class DiagnosticLog {
 
     final class Recording {
         private let lock = NSLock()
-        private var summary = Summary()
+        private var summary: Summary
+
         private var closed = false
+
+        fileprivate init(bundle: Bundle) { summary = Summary(bundle: bundle) }
 
         func record(_ edit: (inout Summary) -> Void) {
             lock.withLock { if !closed { edit(&summary) } }
@@ -55,6 +73,7 @@ final class DiagnosticLog {
         }
     }
 
+    private let bundle: Bundle
     private let folder: URL
     private let fileName = "last-session.json"
     var fileURL: URL { folder.appendingPathComponent(fileName) }
@@ -64,14 +83,15 @@ final class DiagnosticLog {
     var isEnabled: Bool { current != nil }
 
     init(folder: URL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Logs").appendingPathComponent(AppEdition.name)) {
+        .appendingPathComponent("Library/Logs").appendingPathComponent(AppEdition.name), bundle: Bundle = .main) {
+        self.bundle = bundle
         self.folder = folder
     }
 
     func begin() -> Recording? {
         lock.withLock {
             guard recording == nil else { return nil }
-            recording = Recording()
+            recording = Recording(bundle: bundle)
             return recording
         }
     }

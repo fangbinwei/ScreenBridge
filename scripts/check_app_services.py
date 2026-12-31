@@ -7,7 +7,7 @@ import sys
 
 IDENTITY = "swift-app-services"
 SOURCE = "https://github.com/fangbinwei/swift-app-services.git"
-APPROVED = {"version": "0.1.0", "revision": "ca0bb65c793a043d1c877dc8694145ae8bdb1bc1"}
+APPROVED = {"version": "0.4.0", "revision": "1faf889859e085da99e3bdc1395a4e495f33ffe0"}
 
 
 def unique(fields):
