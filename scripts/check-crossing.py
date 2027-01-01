@@ -4,13 +4,15 @@ import argparse
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 import sys
 from datetime import datetime, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / '.build/live-checks'
+SCRATCH = ROOT / (os.environ.get('SWIFTPM_BUILD_DIR') or '.build')
+OUT = SCRATCH / 'live-checks'
 
 
 def engine_link_flags():
@@ -20,11 +22,11 @@ def engine_link_flags():
     prelinked object per target; the older one wrote per-file objects under .build/debug. An old
     layout can linger next to the new one, so never fall back to objects older than this build.
     """
-    debug = (ROOT / '.build/debug').resolve()
+    debug = (SCRATCH / 'debug').resolve()
     targets = ('BridgeCore', 'PointerTransport', 'DiagnosticPolicy')
-    if debug == (ROOT / '.build/out/Products/Debug').resolve() or (debug / 'BridgeCore.o').exists():
+    if debug == (SCRATCH / 'out/Products/Debug').resolve() or (debug / 'BridgeCore.o').exists():
         objects = [debug / f'{name}.o' for name in targets]
-        modulemap = ROOT / '.build/out/Intermediates.noindex/GeneratedModuleMaps/PointerTransport.modulemap'
+        modulemap = SCRATCH / 'out/Intermediates.noindex/GeneratedModuleMaps/PointerTransport.modulemap'
         include = debug
     else:
         objects = []
@@ -97,6 +99,7 @@ def main():
     run([sys.executable, '-B', '-I', 'scripts/check_app_services.py'])
     OUT.mkdir(parents=True, exist_ok=True)
     run(['swift', 'build', '--disable-automatic-resolution'])
+    run([sys.executable, '-B', '-I', 'scripts/check_app_services.py', '--scratch-path', SCRATCH])
     run(['swift', 'run', '--disable-automatic-resolution', 'MappingChecks'])
     run(['clang', 'Tests/LiveChecks/CrossingProbe.c', '-framework', 'ApplicationServices', '-framework', 'IOKit',
          '-Wno-deprecated-declarations', '-o', OUT / 'CrossingProbe'])

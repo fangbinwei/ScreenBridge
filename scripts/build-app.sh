@@ -63,9 +63,11 @@ revision() {
 }
 # SwiftPM can reuse a populated .build even when the lock is absent.
 python3 -B -I scripts/check_app_services.py
+scratch=${SWIFTPM_BUILD_DIR:-"$PWD/.build"}
 commit=$(revision)
 swift build --disable-automatic-resolution -c release --product ScreenBridge "${archs[@]}"
 bin="$(swift build --disable-automatic-resolution -c release --product ScreenBridge "${archs[@]}" --show-bin-path)/ScreenBridge"
+python3 -B -I scripts/check_app_services.py --scratch-path "$scratch"
 [[ $commit == "$(revision)" ]] || { echo 'Sources changed during build' >&2; exit 1; }
 
 mkdir -p dist
@@ -75,7 +77,7 @@ app="$work/$name.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
 # SwiftPM verifies the pinned archive. Copy the intact, universal framework,
 # including its signed nested helpers and symlinks, for both app editions.
-sparkle=(.build/artifacts/*/Sparkle)
+sparkle=("$scratch"/artifacts/*/Sparkle)
 [[ ${#sparkle[@]} == 1 && -f "${sparkle[0]}/LICENSE" ]] || {
     echo "Expected one Sparkle artifact from SwiftPM." >&2
     exit 1

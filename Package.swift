@@ -7,7 +7,7 @@ let package = Package(
     platforms: [.macOS(.v13)],
     products: [.executable(name: "ScreenBridge", targets: ["ScreenBridge"])],
     dependencies: [
-        .package(url: "https://github.com/fangbinwei/swift-app-services.git", exact: "0.4.0")
+        .package(url: "https://github.com/fangbinwei/swift-app-services.git", .upToNextMinor(from: "0.8.0"))
     ],
     targets: [
         .binaryTarget(name: "Sparkle",
