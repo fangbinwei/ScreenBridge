@@ -2,6 +2,13 @@
 
 [English README](README.md) · [中文说明](README.zh-CN.md)
 
+## 0.6.7 (50) · More reliable update reminders · 修复更新提醒
+
+- If an older update reappears while a newer version is available, skipping the older one now leaves the newer reminder in place.
+- 如果旧版的更新窗口再次出现，跳过它后，新版本的更新提醒会保留。
+- If a release you skipped is withdrawn, **Check for Updates** can show another version newer than the one you have installed when GitHub and the website agree. Your skip preference stays intact.
+- 如果你跳过的版本被撤回，点「检查更新」时，只要 GitHub 和官网提供的版本一致，且比已安装的版本新，你仍能看到这次更新。之前的跳过设置会保留。
+
 ## 0.6.6 (49) · Check GitHub first · 优先从 GitHub 检查更新
 
 - ScreenBridge checks GitHub first and falls back to the website. If the website is blocked, you can still review and install signed updates from GitHub.
