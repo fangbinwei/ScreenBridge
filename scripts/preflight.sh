@@ -49,7 +49,7 @@ python3 .github/tests/test-retry.py
 echo 'Checking pointer mapping, app behavior and Sparkle signatures…'
 python3 scripts/check-crossing.py
 swift test --disable-automatic-resolution
-tools=(.build/artifacts/*/Sparkle/bin/sign_update)
+tools=("${SWIFTPM_BUILD_DIR:-.build}/artifacts/swift-app-services-sparkle/Sparkle"/bin/sign_update)
 if [[ ${#tools[@]} -ne 1 || ! -x "${tools[0]}" ]]; then
     echo 'Expected one Sparkle sign_update executable from SwiftPM.' >&2
     exit 1

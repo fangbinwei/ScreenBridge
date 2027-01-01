@@ -77,7 +77,7 @@ app="$work/$name.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
 # SwiftPM verifies the pinned archive. Copy the intact, universal framework,
 # including its signed nested helpers and symlinks, for both app editions.
-sparkle=("$scratch"/artifacts/*/Sparkle)
+sparkle=("$scratch/artifacts/swift-app-services-sparkle/Sparkle")
 [[ ${#sparkle[@]} == 1 && -f "${sparkle[0]}/LICENSE" ]] || {
     echo "Expected one Sparkle artifact from SwiftPM." >&2
     exit 1
@@ -86,6 +86,20 @@ framework="$app/Contents/Frameworks/Sparkle.framework"
 ditto "${sparkle[0]}/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" "$framework"
 codesign --verify --deep --strict "$framework"
 cp "${sparkle[0]}/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE"
+# Begin AppSparkle license
+adapter_license="$scratch/checkouts/swift-app-services-sparkle/LICENSE"
+adapter_notice="$app/Contents/Resources/AppSparkle-LICENSE"
+adapter_digest=cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+verify_adapter_notice() {
+    [[ -f "$1" && ! -L "$1" && "$(shasum -a 256 < "$1" | awk '{print $1}')" == "$adapter_digest" ]] || {
+        echo "Missing or unexpected AppSparkle license" >&2
+        exit 1
+    }
+}
+verify_adapter_notice "$adapter_license"
+cp "$adapter_license" "$adapter_notice"
+verify_adapter_notice "$adapter_notice"
+# End AppSparkle license
 cp "$bin" "$app/Contents/MacOS/$executable"
 # Remove the linker's debug map, which records absolute source and object paths.
 # Strip only the bundle copy. SwiftPM keeps its symbols for local debugging.

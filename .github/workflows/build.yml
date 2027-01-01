@@ -87,7 +87,7 @@ jobs:
       - name: Exercise signing and verification with disposable keys
         if: needs.checks.outputs.mac == 'full'
         run: |
-          tools=(.build/artifacts/*/Sparkle/bin/sign_update)
+          tools=("${SWIFTPM_BUILD_DIR:-.build}/artifacts/swift-app-services-sparkle/Sparkle"/bin/sign_update)
           test "${#tools[@]}" -eq 1 && test -x "${tools[0]}" || exit 1
           python3 scripts/test-appcast.py --tool "${tools[0]}"
       - name: Build both architectures and test installation in isolation

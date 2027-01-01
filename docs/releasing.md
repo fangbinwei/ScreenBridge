@@ -17,7 +17,7 @@ python3 scripts/check-privacy.py
 python3 .github/tests/test-retry.py
 python3 scripts/check-crossing.py
 swift test
-python3 scripts/test-appcast.py --tool .build/artifacts/*/Sparkle/bin/sign_update
+python3 scripts/test-appcast.py --tool "${SWIFTPM_BUILD_DIR:-.build}/artifacts/swift-app-services-sparkle/Sparkle/bin/sign_update"
 python3 scripts/test-site.py
 python3 scripts/test-appcast.py --verify-only
 python3 .github/tests/test-release.py
@@ -59,7 +59,7 @@ Local signature tests use Homebrew’s `openssl@3` on macOS. Pages verification 
 
 macOS 本地验签测试需要通过 Homebrew 安装的 `openssl@3`，Pages 工作流使用 Ubuntu 自带的 OpenSSL 3。上面的独立验签命令无需安装 Sparkle。
 
-Starting with 0.6.0, also increment the build number on every release. The opt-in smoke test `python3 scripts/test-upgrade.py --sparkle-dir .build/artifacts/*/Sparkle` runs on a logged-in Mac. It updates a disposable app against a signed loopback feed. It cannot test an actual user's Accessibility grant.
+Starting with 0.6.0, also increment the build number on every release. The opt-in smoke test `python3 scripts/test-upgrade.py --sparkle-dir "${SWIFTPM_BUILD_DIR:-.build}/artifacts/swift-app-services-sparkle/Sparkle"` runs on a logged-in Mac. It updates a disposable app against a signed loopback feed. It cannot test an actual user's Accessibility grant.
 
 从 0.6.0 开始，每次发版还需增加构建号。登录 Mac 桌面后，可运行上面的升级测试命令。测试通过本机临时服务和一次性密钥升级测试应用，不会验证真实用户的辅助功能权限。
 

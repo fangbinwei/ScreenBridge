@@ -35,7 +35,7 @@ verify() {
     }
     cmp LICENSE "$bundle/Contents/Resources/LICENSE"
     cmp NOTICE "$bundle/Contents/Resources/NOTICE"
-    local licenses=(.build/artifacts/*/Sparkle/LICENSE)
+    local licenses=("${SWIFTPM_BUILD_DIR:-.build}/artifacts/swift-app-services-sparkle/Sparkle"/LICENSE)
     test "${#licenses[@]}" -eq 1
     cmp "${licenses[0]}" "$bundle/Contents/Resources/Sparkle-LICENSE"
     local framework="$bundle/Contents/Frameworks/Sparkle.framework"

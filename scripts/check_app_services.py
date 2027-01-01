@@ -22,18 +22,38 @@ def main():
     if any(not item.is_file() or item.resolve() != item for item in (script, checker, path, approval)):
         raise ValueError("expected local dependency checkers and lock")
     adapter = script.parents[1] / "Sources/ScreenBridge/SparkleUpdateCycle.swift"
-    if (not adapter.is_file() or adapter.resolve() != adapter
-            or hashlib.sha256(adapter.read_bytes()).hexdigest() != "9919e4e20cd39e21faa0bac97e12a5cd656d2fb76509dbd78f78a0cc42807838"):
-        raise ValueError("unexpected Sparkle adapter")
-    original = path.read_bytes()
-    review = approval.read_bytes()
-    if not isinstance(record := json.loads(review), dict) or record.get("url") != SOURCE:
-        raise ValueError("unexpected Swift App Services source")
-    runpy.run_path(str(checker))["check"](path, IDENTITY, approval=approval, scratch=args.scratch_path)
-    if approval.read_bytes() != review:
-        raise ValueError("approval changed during validation")
-    if original != path.read_bytes():
-        raise ValueError("lock changed during validation")
+    # Reject the former bundled source and the published one even if renamed.
+    copies = {
+        "9919e4e20cd39e21faa0bac97e12a5cd656d2fb76509dbd78f78a0cc42807838",
+        "ab424f4e3dd32ba287b495c80a341f227c9f3f35222b3cb7391a22eb42abdb04",
+    }
+    sources = script.parents[1] / "Sources"
+    # The isolated packaging test stages only the dependency records and scripts.
+    pending = [sources] if sources.exists() or sources.is_symlink() else []
+    while pending:
+        item = pending.pop()
+        if item.is_symlink():
+            raise ValueError("unexpected Sparkle adapter copy or linked source: " + str(item))
+        if item.is_dir():
+            pending.extend(item.iterdir())
+        elif item.suffix.casefold() == ".swift" and (
+                not item.is_file() or item.name.casefold() == adapter.name.casefold()
+                or hashlib.sha256(item.read_bytes()).hexdigest() in copies):
+            raise ValueError("unexpected Sparkle adapter copy: " + str(item))
+    sparkle = script.with_name("app_sparkle.json")
+    if not sparkle.is_file() or sparkle.resolve() != sparkle:
+        raise ValueError("missing Sparkle review")
+    inputs = (path, approval, sparkle)
+    snapshot = {item: item.read_bytes() for item in inputs}
+    check = runpy.run_path(str(checker))["check"]
+    for identity, url, record in ((IDENTITY, SOURCE, approval),
+                                  ("swift-app-services-sparkle", "https://github.com/fangbinwei/swift-app-services-sparkle.git", sparkle)):
+        data = json.loads(snapshot[record])
+        if not isinstance(data, dict) or data.get("url") != url:
+            raise ValueError("unexpected source for " + identity)
+        check(path, identity, approval=record, scratch=args.scratch_path)
+    if any(item.resolve() != item or item.read_bytes() != snapshot[item] for item in inputs):
+        raise ValueError("lock or review changed during validation")
 
 
 if __name__ == "__main__":

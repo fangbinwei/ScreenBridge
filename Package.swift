@@ -7,18 +7,16 @@ let package = Package(
     platforms: [.macOS(.v13)],
     products: [.executable(name: "ScreenBridge", targets: ["ScreenBridge"])],
     dependencies: [
-        .package(url: "https://github.com/fangbinwei/swift-app-services.git", .upToNextMinor(from: "0.8.0"))
+        .package(url: "https://github.com/fangbinwei/swift-app-services.git", .upToNextMinor(from: "0.8.0")),
+        .package(url: "https://github.com/fangbinwei/swift-app-services-sparkle.git", .upToNextMinor(from: "0.1.0"))
     ],
     targets: [
-        .binaryTarget(name: "Sparkle",
-                      url: "https://github.com/sparkle-project/Sparkle/releases/download/2.11.1/Sparkle-for-Swift-Package-Manager.zip",
-                      checksum: "a2117a9371eae8058cee212525e16c0613b553ab068e66e70642e3b0a3ef9628"),
         .target(name: "BridgeCore"),
         .target(name: "PointerTransport", publicHeadersPath: "include", linkerSettings: [.linkedFramework("IOKit")]),
         .executableTarget(
             name: "ScreenBridge",
             dependencies: [
-                "BridgeCore", "PointerTransport", "Sparkle",
+                "BridgeCore", "PointerTransport", .product(name: "AppSparkle", package: "swift-app-services-sparkle"),
                 .product(name: "UpdatePolicy", package: "swift-app-services"),
                 .product(name: "DiagnosticPolicy", package: "swift-app-services")
             ],
@@ -26,7 +24,7 @@ let package = Package(
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]
         ),
         .executableTarget(name: "MappingChecks", dependencies: ["BridgeCore"], path: "Tests/BridgeCoreTests"),
-        .testTarget(name: "ScreenBridgeTests", dependencies: ["ScreenBridge", "BridgeCore", "Sparkle"],
+        .testTarget(name: "ScreenBridgeTests", dependencies: ["ScreenBridge", "BridgeCore", .product(name: "AppSparkle", package: "swift-app-services-sparkle")],
                     resources: [.copy("Fixtures/apple-cases.v1.json"), .copy("Fixtures/apple-cases.v2.json"),
                         .copy("Fixtures/cases.v4.json")])
     ]

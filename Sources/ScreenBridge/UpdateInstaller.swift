@@ -1,3 +1,4 @@
+import AppSparkle
 import Foundation
 import Sparkle
 

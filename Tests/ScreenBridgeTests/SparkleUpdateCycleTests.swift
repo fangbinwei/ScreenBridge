@@ -1,3 +1,4 @@
+import AppSparkle
 @testable import ScreenBridge
 import Sparkle
 import XCTest

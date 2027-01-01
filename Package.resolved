@@ -8,6 +8,15 @@
         "revision" : "b76c831d66d917ab98870044a73c3578217721e5",
         "version" : "0.8.0"
       }
+    },
+    {
+      "identity" : "swift-app-services-sparkle",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/fangbinwei/swift-app-services-sparkle.git",
+      "state" : {
+        "revision" : "acef3017028374a4d6f98d7a433b57c5fed7aa9e",
+        "version" : "0.1.0"
+      }
     }
   ],
   "version" : 2
